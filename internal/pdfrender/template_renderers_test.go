@@ -78,6 +78,27 @@ func TestGenericLayoutHasNoProfileTemplates(t *testing.T) {
 	}
 }
 
+func TestCreateNoticeIconTemplate(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	tpl := CreateNoticeIconTemplate(pdf)
+	if tpl == nil {
+		t.Fatal("CreateNoticeIconTemplate returned nil")
+	}
+	_, size := tpl.Size()
+	if size.Wd != NoticeIconSize || size.Ht != NoticeIconSize {
+		t.Fatalf("unexpected NoticeIcon size: got %+v, want %v×%v", size, NoticeIconSize, NoticeIconSize)
+	}
+	pdf.UseTemplateScaled(tpl, gofpdf.PointType{X: 47, Y: 626}, gofpdf.SizeType{Wd: 16, Ht: 16})
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		t.Fatalf("emit PDF with NoticeIcon: %v", err)
+	}
+	if buf.Len() == 0 {
+		t.Fatal("emitted empty PDF")
+	}
+}
+
 func TestRenderDocTemplateFlowPersistsCursorAcrossCalls(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	first := textDiv(t, "FIRST")
