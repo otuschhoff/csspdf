@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	// Register GIF, JPEG, and PNG decoders for image.DecodeConfig dimension checks.
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"

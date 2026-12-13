@@ -11,17 +11,15 @@ func (*invalidPDFNode) isPDFNode() {}
 
 type characterizationFormatter struct{}
 
-func (characterizationFormatter) FormatCurrency(value float64) string { return "currency" }
+func (characterizationFormatter) FormatCurrency(float64) string { return "currency" }
 func (characterizationFormatter) FormatDate(value string, long bool) string {
 	if long {
 		return "long:" + value
 	}
 	return "short:" + value
 }
-func (characterizationFormatter) FormatDuration(value float64) string { return "duration" }
-func (characterizationFormatter) FormatFloat(value float64, decimals int) string {
-	return "float"
-}
+func (characterizationFormatter) FormatDuration(float64) string   { return "duration" }
+func (characterizationFormatter) FormatFloat(float64, int) string { return "float" }
 
 func TestElementConstructorsAndTypes(t *testing.T) {
 	elements := []struct {
@@ -224,7 +222,7 @@ func TestPreparedParserAndComplexSpanAttributes(t *testing.T) {
 		t.Fatalf("unexpected span text=%q style=%+v", span.Text, span.Style)
 	}
 	var warnings []string
-	elements, err = ParseHTMLDocFlowPreparedWithOptions(`<p><span border-width="-1">legacy</span></p>`, nil, ParseOptions{AllowInvalidSpanAttributes: true, Warnf: func(format string, args ...any) { warnings = append(warnings, format) }})
+	elements, err = ParseHTMLDocFlowPreparedWithOptions(`<p><span border-width="-1">legacy</span></p>`, nil, ParseOptions{AllowInvalidSpanAttributes: true, Warnf: func(format string, _ ...any) { warnings = append(warnings, format) }})
 	if err != nil || len(elements) != 1 || len(warnings) != 1 || !strings.Contains(warnings[0], "ignored") {
 		t.Fatalf("legacy parse = %#v warnings=%#v err=%v", elements, warnings, err)
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+// Default render locale, currency, page format, and orientation values.
 const (
 	DefaultLocale       = "en"
 	DefaultCurrencyCode = "EUR"

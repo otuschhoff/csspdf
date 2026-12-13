@@ -1,3 +1,4 @@
+// Package pdfrender lays out and renders PDF DOM elements onto gofpdf pages.
 package pdfrender
 
 import (

@@ -8,12 +8,14 @@ type PageMargins struct {
 	Left   float64
 }
 
+// Section describes one rendered flow section and its payload transformer.
 type Section struct {
 	Template    string        `json:"template"`
 	Transformer string        `json:"transformer"`
 	Payload     PayloadConfig `json:"payload"`
 }
 
+// PayloadConfig configures how a section's template payload is assembled.
 type PayloadConfig struct {
 	IncludeSource bool              `json:"includeSource"`
 	Runtime       map[string]string `json:"runtime"`
@@ -22,6 +24,7 @@ type PayloadConfig struct {
 	LocalePath    string            `json:"localePath"`
 }
 
+// Flow defines the ordered main-flow sections and page-number overlay section.
 type Flow struct {
 	MainFlow   []Section `json:"mainFlow"`
 	PageNumber Section   `json:"pageNumber"`
@@ -44,6 +47,8 @@ type HTMLLayer struct {
 	Optional bool
 }
 
+// Assets holds resolved HTML templates, CSS stylesheets, flow config, and
+// source data ready for rendering.
 type Assets struct {
 	HTML       string
 	HTMLLayers []HTMLLayer

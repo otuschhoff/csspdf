@@ -1,3 +1,5 @@
+// Package flowrender executes prepared HTML templates and CSS stylesheets into
+// bounded PDF DOM flows.
 package flowrender
 
 import (

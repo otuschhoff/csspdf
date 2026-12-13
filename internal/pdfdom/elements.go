@@ -1,3 +1,4 @@
+// Package pdfdom defines typed PDF DOM elements and HTML/CSS fragment parsers.
 package pdfdom
 
 import "fmt"
@@ -475,7 +476,7 @@ func (e *ElemColgroup) validateChild(child PDFNode) error {
 	return fmt.Errorf("colgroup child must be ElemCol")
 }
 
-func (e *ElemCol) validateChild(child PDFNode) error {
+func (e *ElemCol) validateChild(_ PDFNode) error {
 	return fmt.Errorf("col may not have children")
 }
 

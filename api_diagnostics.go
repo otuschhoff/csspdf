@@ -10,6 +10,7 @@ import (
 // DiagnosticCode is a stable machine-readable render failure category.
 type DiagnosticCode string
 
+// Stable diagnostic codes returned in DiagnosticError.Code.
 const (
 	DiagnosticInvalidInput DiagnosticCode = "DF001"
 	DiagnosticAsset        DiagnosticCode = "DF002"

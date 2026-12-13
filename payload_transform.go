@@ -72,9 +72,9 @@ func buildSectionI18nPayload(section Section, ctx transformContext, payload map[
 		return nil, fmt.Errorf("failed to normalize macro payload: %w", err)
 	}
 	funcs := buildFuncMap(ctx.Input, strings.TrimSpace(ctx.Input.DefaultLocale), locale)
-	rendered, err := renderI18nTemplateNodeWithOptions(i18nData, funcs, map[string]any{
+	rendered, err := renderI18nTemplateNodeWithOptions(ctx.Context, i18nData, funcs, map[string]any{
 		"Source": ctx.Source, "Payload": macroPayload, "locale": locale,
-	}, ctx.Context, ctx.Limits.TemplateOutputBytes)
+	}, ctx.Limits.TemplateOutputBytes)
 	if err != nil {
 		return nil, &DiagnosticError{Code: diagnosticCode(err, DiagnosticTemplate), Stage: "i18n-template", Section: section.Template, Err: fmt.Errorf("%w: %w", errI18nMacroExpansion, err)}
 	}
@@ -102,20 +102,20 @@ func buildImplicitPagePayload(ctx transformContext) map[string]any {
 }
 
 func renderI18nTemplateNode(node any, funcs htmltmpl.FuncMap, data any) (any, error) {
-	return renderI18nTemplateNodeWithOptions(node, funcs, data, context.Background(), 0)
+	return renderI18nTemplateNodeWithOptions(context.Background(), node, funcs, data, 0)
 }
 
-func renderI18nTemplateNodeWithOptions(node any, funcs htmltmpl.FuncMap, data any, ctx context.Context, maxBytes int64) (any, error) {
+func renderI18nTemplateNodeWithOptions(ctx context.Context, node any, funcs htmltmpl.FuncMap, data any, maxBytes int64) (any, error) {
 	remaining := maxBytes
-	return renderI18nTemplateNodeAtPath(node, funcs, data, "root", ctx, &remaining, maxBytes)
+	return renderI18nTemplateNodeAtPath(ctx, node, funcs, data, "root", &remaining, maxBytes)
 }
 
-func renderI18nTemplateNodeAtPath(node any, funcs htmltmpl.FuncMap, data any, path string, ctx context.Context, remaining *int64, limit int64) (any, error) {
+func renderI18nTemplateNodeAtPath(ctx context.Context, node any, funcs htmltmpl.FuncMap, data any, path string, remaining *int64, limit int64) (any, error) {
 	switch typed := node.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(typed))
 		for key, value := range typed {
-			rendered, err := renderI18nTemplateNodeAtPath(value, funcs, data, path+"."+key, ctx, remaining, limit)
+			rendered, err := renderI18nTemplateNodeAtPath(ctx, value, funcs, data, path+"."+key, remaining, limit)
 			if err != nil {
 				return nil, err
 			}
@@ -125,7 +125,7 @@ func renderI18nTemplateNodeAtPath(node any, funcs htmltmpl.FuncMap, data any, pa
 	case []any:
 		out := make([]any, len(typed))
 		for index, value := range typed {
-			rendered, err := renderI18nTemplateNodeAtPath(value, funcs, data, fmt.Sprintf("%s[%d]", path, index), ctx, remaining, limit)
+			rendered, err := renderI18nTemplateNodeAtPath(ctx, value, funcs, data, fmt.Sprintf("%s[%d]", path, index), remaining, limit)
 			if err != nil {
 				return nil, err
 			}
@@ -133,13 +133,13 @@ func renderI18nTemplateNodeAtPath(node any, funcs htmltmpl.FuncMap, data any, pa
 		}
 		return out, nil
 	case string:
-		return renderI18nTemplateString(typed, funcs, data, path, ctx, remaining, limit)
+		return renderI18nTemplateString(ctx, typed, funcs, data, path, remaining, limit)
 	default:
 		return typed, nil
 	}
 }
 
-func renderI18nTemplateString(value string, funcs htmltmpl.FuncMap, data any, path string, ctx context.Context, remaining *int64, limit int64) (string, error) {
+func renderI18nTemplateString(ctx context.Context, value string, funcs htmltmpl.FuncMap, data any, path string, remaining *int64, limit int64) (string, error) {
 	tmpl := htmltmpl.New("i18n-value").Option("missingkey=error")
 	if len(funcs) > 0 {
 		tmpl = tmpl.Funcs(funcs)

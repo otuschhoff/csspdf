@@ -1,3 +1,5 @@
+// Package fileout writes output files atomically while preserving existing
+// destination permissions.
 package fileout
 
 import (

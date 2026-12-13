@@ -6,6 +6,7 @@ import (
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
+// UnsupportedCSSPropertyCode is the diagnostic code for ignored CSS properties.
 const UnsupportedCSSPropertyCode = templateload.UnsupportedCSSPropertyCode
 
 // CSSSupportDiagnostic describes a syntactically valid CSS declaration that

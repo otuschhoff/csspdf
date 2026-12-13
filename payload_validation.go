@@ -19,6 +19,8 @@ func isReservedPayloadRoot(root string) bool {
 	}
 }
 
+// Validate verifies that the flow defines valid main-flow and page-number
+// sections.
 func (f Flow) Validate() error {
 	if len(f.MainFlow) == 0 {
 		return fmt.Errorf("flow must include at least one mainFlow section")
@@ -40,6 +42,7 @@ func (f Flow) Validate() error {
 	return nil
 }
 
+// Validate verifies that a section's payload configuration is well-formed.
 func (s Section) Validate() error {
 	if s.Template == "" {
 		return fmt.Errorf("template must not be empty")

@@ -71,23 +71,23 @@ func (base PDFTextStyle) Merge(override *PDFTextStyle) PDFTextStyle {
 	return res.withDefaults()
 }
 
-func (s PDFTextStyle) withDefaults() PDFTextStyle {
-	if s.FontFace == "" {
-		s.FontFace = "Helvetica"
+func (base PDFTextStyle) withDefaults() PDFTextStyle {
+	if base.FontFace == "" {
+		base.FontFace = "Helvetica"
 	}
-	if s.FontSize <= 0 {
-		s.FontSize = 10
+	if base.FontSize <= 0 {
+		base.FontSize = 10
 	}
-	if s.FontColor == "" {
-		s.FontColor = "#000"
+	if base.FontColor == "" {
+		base.FontColor = "#000"
 	}
-	if s.Align == "" {
-		s.Align = TextAlignLeft
+	if base.Align == "" {
+		base.Align = TextAlignLeft
 	}
-	if s.LineHeight <= 0 {
-		s.LineHeight = 1.2
+	if base.LineHeight <= 0 {
+		base.LineHeight = 1.2
 	}
-	return s
+	return base
 }
 
 // PDFTextBox defines the desired bounding box and fit strategy.

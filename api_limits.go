@@ -107,6 +107,7 @@ func (e *BudgetError) Error() string {
 	return fmt.Sprintf("%s budget exceeded: limit=%d", e.Stage, e.Limit)
 }
 
+// Is reports whether target matches ErrLimitExceeded or another BudgetError.
 func (e *BudgetError) Is(target error) bool {
 	if target == ErrLimitExceeded {
 		return true

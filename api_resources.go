@@ -23,6 +23,7 @@ type ConfinedFileResolver struct {
 	Root string
 }
 
+// ReadFile reads a confined regular file beneath r.Root up to maxBytes.
 func (r ConfinedFileResolver) ReadFile(ctx context.Context, name string, maxBytes int64) ([]byte, error) {
 	if err := validateResourceName(name); err != nil {
 		return nil, err
@@ -40,6 +41,7 @@ func (r ConfinedFileResolver) ReadFile(ctx context.Context, name string, maxByte
 	return readRegularFile(ctx, file, name, maxBytes)
 }
 
+// ReadDir lists directory entries beneath r.Root for a confined relative path.
 func (r ConfinedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.DirEntry, error) {
 	if err := validateResourceName(name); err != nil {
 		return nil, err
@@ -68,6 +70,7 @@ func (r ConfinedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.Di
 // local authoring. It must not be used as a sandbox for tenant-controlled paths.
 type TrustedFileResolver struct{}
 
+// ReadFile reads a regular host file up to maxBytes.
 func (TrustedFileResolver) ReadFile(ctx context.Context, name string, maxBytes int64) ([]byte, error) {
 	//nolint:gosec // TrustedFileResolver intentionally opens caller-supplied host paths
 	file, err := os.Open(name)
@@ -78,6 +81,7 @@ func (TrustedFileResolver) ReadFile(ctx context.Context, name string, maxBytes i
 	return readRegularFile(ctx, file, name, maxBytes)
 }
 
+// ReadDir lists entries in a host directory.
 func (TrustedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.DirEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("read resource directory %q: %w", name, err)
@@ -148,6 +152,7 @@ func (e *LimitError) Error() string {
 	return fmt.Sprintf("resource %q exceeds byte limit %d", e.Resource, e.Limit)
 }
 
+// Is reports whether target matches ErrLimitExceeded or another LimitError.
 func (e *LimitError) Is(target error) bool {
 	if target == ErrLimitExceeded {
 		return true
