@@ -43,47 +43,34 @@ const (
 // ResolveNamedPageSize returns width and height in points for a known CSS
 // named page size, case-insensitive.
 func ResolveNamedPageSize(name string) (float64, float64, bool) {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "a0":
-		return 2383.94, 3370.39, true
-	case "a1":
-		return 1683.78, 2383.94, true
-	case "a2":
-		return 1190.55, 1683.78, true
-	case "a3":
-		return 841.89, 1190.55, true
-	case "a4":
-		return A4Width, A4Height, true
-	case "a5":
-		return 419.53, 595.28, true
-	case "a6":
-		return 297.64, 419.53, true
-	case "b4":
-		return 729.13, 1031.81, true
-	case "b5":
-		return 515.91, 729.13, true
-	case "jis-b4":
-		return 728.50, 1031.81, true
-	case "jis-b5":
-		return 515.91, 728.50, true
-	case "letter":
-		return 612.00, 792.00, true
-	case "legal":
-		return 612.00, 1008.00, true
-	case "tabloid":
-		return 792.00, 1224.00, true
-	case "ledger":
-		return 1224.00, 792.00, true
-	case "executive":
-		return 521.86, 756.00, true
-	case "statement":
-		return 396.00, 612.00, true
-	case "folio":
-		return 612.00, 936.00, true
-	case "quarto":
-		return 610.00, 780.00, true
-	default:
+	named, ok := namedPageSizes()[strings.ToLower(strings.TrimSpace(name))]
+	if !ok {
 		return 0, 0, false
+	}
+	return named[0], named[1], true
+}
+
+func namedPageSizes() map[string][2]float64 {
+	return map[string][2]float64{
+		"a0":        {2383.94, 3370.39},
+		"a1":        {1683.78, 2383.94},
+		"a2":        {1190.55, 1683.78},
+		"a3":        {841.89, 1190.55},
+		"a4":        {A4Width, A4Height},
+		"a5":        {419.53, 595.28},
+		"a6":        {297.64, 419.53},
+		"b4":        {729.13, 1031.81},
+		"b5":        {515.91, 729.13},
+		"jis-b4":    {728.50, 1031.81},
+		"jis-b5":    {515.91, 728.50},
+		"letter":    {612.00, 792.00},
+		"legal":     {612.00, 1008.00},
+		"tabloid":   {792.00, 1224.00},
+		"ledger":    {1224.00, 792.00},
+		"executive": {521.86, 756.00},
+		"statement": {396.00, 612.00},
+		"folio":     {612.00, 936.00},
+		"quarto":    {610.00, 780.00},
 	}
 }
 
