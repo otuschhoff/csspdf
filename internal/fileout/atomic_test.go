@@ -55,6 +55,7 @@ func (f *fakeOutputFile) Close() error {
 func TestWriteAtomically_ReplacesDestinationAndPreservesMode(t *testing.T) {
 	dir := t.TempDir()
 	outputPath := filepath.Join(dir, "document.pdf")
+	//nolint:gosec // test intentionally uses 0o640 to verify destination mode preservation
 	if err := os.WriteFile(outputPath, []byte("old"), 0o640); err != nil {
 		t.Fatalf("write destination: %v", err)
 	}
@@ -62,6 +63,7 @@ func TestWriteAtomically_ReplacesDestinationAndPreservesMode(t *testing.T) {
 	if err := WriteAtomically(outputPath, []byte("new")); err != nil {
 		t.Fatalf("WriteAtomically returned error: %v", err)
 	}
+	//nolint:gosec // outputPath is inside test-owned t.TempDir()
 	data, err := os.ReadFile(outputPath)
 	if err != nil {
 		t.Fatalf("read destination: %v", err)

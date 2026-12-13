@@ -345,8 +345,8 @@ func TestParseHTMLDocFlow_IncludesTopLevelParagraph(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected paragraph to map to *ElemDiv, got %T", elements[0])
 	}
-	if got, ok := paragraph.Attribute("id"); !ok || got != "lead" {
-		t.Fatalf("expected paragraph id=lead, got %q (present=%v)", got, ok)
+	if got, hasID := paragraph.Attribute("id"); !hasID || got != "lead" {
+		t.Fatalf("expected paragraph id=lead, got %q (present=%v)", got, hasID)
 	}
 	children := paragraph.ElementChildren()
 	if len(children) != 1 {
@@ -378,7 +378,7 @@ func TestParseHTMLDocFlow_NestedHeadingAndParagraphInDiv(t *testing.T) {
 	if len(children) != 2 {
 		t.Fatalf("expected 2 nested children, got %d", len(children))
 	}
-	if _, ok := children[0].(*ElemH1); !ok {
+	if _, isH1 := children[0].(*ElemH1); !isH1 {
 		t.Fatalf("expected first nested child to be *ElemH1, got %T", children[0])
 	}
 	paragraph, ok := children[1].(*ElemDiv)
@@ -480,7 +480,7 @@ func TestParseHTMLDocFlow_IncludesInlineCurrencyValueInDiv(t *testing.T) {
 	if len(children) != 2 {
 		t.Fatalf("expected 2 nested children, got %d", len(children))
 	}
-	if _, ok := children[0].(*PDFTextNode); !ok {
+	if _, isText := children[0].(*PDFTextNode); !isText {
 		t.Fatalf("expected first child to be *PDFTextNode, got %T", children[0])
 	}
 	currency, ok := children[1].(*ElemCurrencyValue)

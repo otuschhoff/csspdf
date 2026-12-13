@@ -95,6 +95,7 @@ func (d *boundedDumper) dump(pdfPath string) error {
 }
 
 func readBoundedPDF(pdfPath string, limit int64) ([]byte, error) {
+	//nolint:gosec // caller-supplied PDF path is the intended inspection target
 	file, err := os.Open(pdfPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read PDF: %w", err)

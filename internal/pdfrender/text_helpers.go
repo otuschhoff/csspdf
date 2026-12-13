@@ -204,7 +204,7 @@ func encodePDFTextLatin1(text string) string {
 		switch {
 		case character == '\n' || character == '\r' || character == '\t':
 			builder.WriteRune(character)
-		case character <= 0xFF:
+		case character >= 0 && character <= 0xFF:
 			builder.WriteByte(byte(character))
 		case cp1252[character] != 0:
 			builder.WriteByte(cp1252[character])

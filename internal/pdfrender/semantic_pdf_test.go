@@ -153,9 +153,9 @@ func validateAndExtractPDF(t *testing.T, pdfBytes []byte, wantPages int) []strin
 	}
 	pages := make([]string, pageCount)
 	err = api.ExtractContent(bytes.NewReader(pdfBytes), nil, func(reader io.Reader, page int) error {
-		content, err := io.ReadAll(reader)
-		if err != nil {
-			return err
+		content, readErr := io.ReadAll(reader)
+		if readErr != nil {
+			return readErr
 		}
 		if page < 1 || page > len(pages) {
 			return fmt.Errorf("unexpected page number %d", page)

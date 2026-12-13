@@ -66,7 +66,7 @@ func runOfficeSuite(programName string, args []string, stdout, stderr io.Writer)
 		return 0
 	}
 
-	if err := os.MkdirAll(*outputDir, 0o755); err != nil {
+	if err := os.MkdirAll(*outputDir, 0o750); err != nil {
 		fmt.Fprintf(stderr, "Error creating output directory: %v\n", err)
 		return 1
 	}
@@ -137,6 +137,7 @@ func resolveOfficeSuiteBaseDir() (string, error) {
 }
 
 func loadOfficeSuiteCatalog(baseDir string) (officeSuiteCatalog, error) {
+	//nolint:gosec // CLI example generator reads catalog.json from resolved local example directory
 	data, err := os.ReadFile(filepath.Join(baseDir, "catalog.json"))
 	if err != nil {
 		return officeSuiteCatalog{}, err
@@ -175,6 +176,7 @@ func selectOfficeSuiteCases(cases []officeSuiteCase, caseID string) []officeSuit
 
 func renderOfficeSuiteCase(baseDir, outputDir, logoPath string, example officeSuiteCase) error {
 	dataPath := filepath.Join(baseDir, "data", example.Data)
+	//nolint:gosec // CLI example generator reads fixture data from local example directory
 	dataBytes, err := os.ReadFile(dataPath)
 	if err != nil {
 		return fmt.Errorf("read source data: %w", err)
@@ -252,7 +254,7 @@ func populateOfficeSuiteStressData(caseID string, source map[string]any) {
 }
 
 func writeOfficeSuiteLogo(filename string) error {
-	if err := os.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filename), 0o750); err != nil {
 		return err
 	}
 	canvas := image.NewRGBA(image.Rect(0, 0, 360, 120))
@@ -271,6 +273,7 @@ func writeOfficeSuiteLogo(filename string) error {
 		height := 18 + index*8
 		draw.Draw(canvas, image.Rect(x, 96-height, x+9, 96), &image.Uniform{C: colors[index%len(colors)]}, image.Point{}, draw.Src)
 	}
+	//nolint:gosec // CLI example generator writes generated logo to user-selected output directory
 	file, err := os.Create(filename)
 	if err != nil {
 		return err

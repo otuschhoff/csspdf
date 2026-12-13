@@ -69,6 +69,7 @@ func (r ConfinedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.Di
 type TrustedFileResolver struct{}
 
 func (TrustedFileResolver) ReadFile(ctx context.Context, name string, maxBytes int64) ([]byte, error) {
+	//nolint:gosec // TrustedFileResolver intentionally opens caller-supplied host paths
 	file, err := os.Open(name)
 	if err != nil {
 		return nil, err

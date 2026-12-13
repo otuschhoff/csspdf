@@ -213,7 +213,7 @@ func TestPageNumberTemplateSharesMainFlowComplexityBudget(t *testing.T) {
 		t.Fatalf("build artifact: %v", err)
 	}
 	complexity := &flowrender.ComplexityBudget{}
-	if err := renderMainFlow(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, RenderInput{Assets: assets}); err != nil {
+	if err = renderMainFlow(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, RenderInput{Assets: assets}); err != nil {
 		t.Fatalf("main flow should consume exactly one row: %v", err)
 	}
 	_, err = pageNumberTemplateFlowElements(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, 2, 2, RenderInput{Assets: assets})
@@ -282,6 +282,7 @@ func TestRenderToFileBudgetFailurePreservesDestination(t *testing.T) {
 	if err := RenderToFile(input, output); err == nil {
 		t.Fatal("expected output budget failure")
 	}
+	//nolint:gosec // output is inside test-owned t.TempDir()
 	data, err := os.ReadFile(output)
 	if err != nil || string(data) != "ORIGINAL" {
 		t.Fatalf("destination after failure = %q, %v", data, err)

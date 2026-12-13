@@ -42,12 +42,13 @@ func TestPDFDumpCLIMissingFile(t *testing.T) {
 
 func TestPDFDumpCLIOverLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "oversized.pdf")
+	//nolint:gosec // path is inside test-owned t.TempDir()
 	file, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := file.Truncate((128 << 20) + 1); err != nil {
-		file.Close()
+		_ = file.Close()
 		t.Fatal(err)
 	}
 	if err := file.Close(); err != nil {
