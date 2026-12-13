@@ -1,0 +1,187 @@
+version: "2"
+
+run:
+  timeout: 5m
+  modules-download-mode: readonly
+
+formatters:
+  enable:
+    - gofumpt # Stricter formatting than gofmt
+    - gci     # Deterministic import grouping (stdlib, 3rd-party, otuschhoff, local csspdf)
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/otuschhoff)
+        - prefix(github.com/otuschhoff/csspdf)
+  exclusions:
+    paths:
+      - vendor$
+      - testdata$
+
+linters:
+  default: none # Explicit allowlist prevents surprise breakage on upgrades
+  enable:
+    # Correctness, Errors & Type Safety
+    - govet
+    - staticcheck
+    - errcheck
+    - errorlint
+    - wrapcheck
+    - exhaustive
+    - gochecksumtype
+    - exhaustruct_v5
+    - nilerr
+    - nilnesserr
+    - forcetypeassert
+    - copyloopvar
+    - durationcheck
+    - nilaway
+
+    # Readability, Simplicity & Local Reasoning
+    - gocognit
+    - nestif
+    - gochecknoglobals
+    - gochecknoinits
+    - nonamedreturns
+    - nakedret
+    - interfacebloat
+    - ireturn
+    - revive
+    - gocritic
+
+    # Architecture, Security & Hygiene
+    - depguard
+    - gomodguard_v2
+    - gomoddirectives
+    - forbidigo
+    - gosec
+    - unused
+    - ineffassign
+    - unparam
+    - unconvert
+    - nolintlint
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # Avoid premature struct-layout micro-optimization
+
+    errcheck:
+      exclude-functions:
+        # Formatted output to caller-supplied writers in CLI usage/diagnostic text.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        # Read-only handles: a failed Close after successful reads carries no data.
+        - (*os.File).Close
+        - (*os.Root).Close
+        - (io.ReadCloser).Close
+        - (io/fs.File).Close
+
+    gocognit:
+      min-complexity: 15 # Keeps functions easy to read in a single screen
+
+    nestif:
+      min-complexity: 4  # Encourages early-return guard clauses
+
+    interfacebloat:
+      max: 5 # Enforces small, focused interfaces
+
+    exhaustive:
+      default-signifies-exhaustive: false # Forces every enum case to be listed
+
+    gochecksumtype:
+      default-signifies-exhaustive: false
+
+    exhaustruct_v5:
+      explicit-mode: true # Only enforces structs annotated with //exhaustruct:enforce
+
+    nolintlint:
+      require-explanation: true # Forces a reason on every //nolint comment
+      require-specific: true    # Bans blanket //nolint without a linter name
+
+    forbidigo:
+      forbid:
+        - pattern: '^fmt\.Print.*$'
+          msg: "Write to an explicit io.Writer (e.g. fmt.Fprint*) instead of stdout"
+
+    gomoddirectives:
+      # Local sibling checkout developed alongside csspdf
+      replace-local: true
+      replace-allow-list:
+        - github.com/otuschhoff/gofpdf
+      exclude-forbidden: false
+
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: "io/ioutil"
+              desc: "Deprecated; use io and os packages"
+            - pkg: "math/rand$"
+              desc: "Use math/rand/v2 or crypto/rand"
+            - pkg: "net/http"
+              desc: "csspdf is an offline renderer and must not perform HTTP I/O"
+        templating_isolation:
+          files:
+            - "**/internal/templating/**"
+          deny:
+            - pkg: "github.com/otuschhoff/csspdf/internal/pdfrender"
+              desc: "internal/templating must stay parser/template only"
+            - pkg: "github.com/otuschhoff/csspdf/internal/flowrender"
+              desc: "internal/templating must stay parser/template only"
+            - pkg: "github.com/otuschhoff/csspdf/internal/pdfdom"
+              desc: "internal/templating must stay parser/template only"
+        pdfdom_isolation:
+          files:
+            - "**/internal/pdfdom/**"
+          deny:
+            - pkg: "github.com/otuschhoff/csspdf/internal/pdfrender"
+              desc: "internal/pdfdom must remain independent of PDF rendering"
+            - pkg: "github.com/otuschhoff/csspdf/internal/flowrender"
+              desc: "internal/pdfdom must remain independent of flowrender"
+        flowrender_isolation:
+          files:
+            - "**/internal/flowrender/**"
+          deny:
+            - pkg: "github.com/otuschhoff/csspdf/internal/pdfrender"
+              desc: "internal/flowrender must stay adapter-only without depending on pdfrender"
+        fileout_isolation:
+          files:
+            - "**/internal/fileout/**"
+          deny:
+            - pkg: "github.com/otuschhoff/csspdf"
+              desc: "internal/fileout must remain independent of root and sibling packages"
+
+    custom:
+      nilaway:
+        type: module
+        description: Interprocedural nil-panic static analyzer
+        settings:
+          include-pkgs: github.com/otuschhoff/csspdf
+          pretty-print: "false"
+          group-error-messages: "false"
+          exclude-test-files: "false"
+
+  exclusions:
+    paths:
+      - vendor$
+      - testdata$
+    rules:
+      # go/analysis analyzers idiomatically expose a package-level *analysis.Analyzer.
+      - path: '^internal/errorwrapcheck/'
+        linters:
+          - gochecknoglobals
+      # Relax complexity, global-table, error-wrapping, and test-assertion rules in test files
+      - path: _test\.go
+        linters:
+          - gocognit
+          - gochecknoglobals
+          - wrapcheck
+          - exhaustruct_v5
+          - forbidigo
+          - forcetypeassert
+          - unparam
