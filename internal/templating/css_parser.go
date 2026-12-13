@@ -22,12 +22,13 @@ func validateCSSRulePreludes(text string) error {
 	var prelude cssRulePrelude
 	for {
 		token := scan.Next()
-		switch token.Type {
-		case scanner.TokenEOF:
+		if token.Type == scanner.TokenEOF {
 			return nil
-		case scanner.TokenError:
+		}
+		if token.Type == scanner.TokenError {
 			return fmt.Errorf("tokenizer error: %s", token.String())
-		case scanner.TokenBOM, scanner.TokenS, scanner.TokenComment, scanner.TokenCDO, scanner.TokenCDC:
+		}
+		if token.Type == scanner.TokenBOM || token.Type == scanner.TokenS || token.Type == scanner.TokenComment || token.Type == scanner.TokenCDO || token.Type == scanner.TokenCDC {
 			continue
 		}
 		if err := prelude.consume(token); err != nil {

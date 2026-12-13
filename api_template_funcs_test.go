@@ -2,7 +2,6 @@ package csspdf
 
 import (
 	"encoding/json"
-	htmltmpl "html/template"
 	"testing"
 	"time"
 )
@@ -55,8 +54,6 @@ func TestDefaultTemplateFuncMap_ContainsGenericHelpers(t *testing.T) {
 	if got := sumFn(rows, "Hours"); got != 4.0 {
 		t.Fatalf("unexpected sum: got %v", got)
 	}
-
-	_ = htmltmpl.FuncMap(funcs)
 }
 
 func TestDefaultTemplateFuncMap_SumNumbersAcceptsJSONAndNativeNumbers(t *testing.T) {

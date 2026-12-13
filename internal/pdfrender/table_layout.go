@@ -214,6 +214,7 @@ func sumWidths(widths []float64) float64 {
 	}
 	return total
 }
+
 func sumIndexedWidths(widths []float64, indices []int) float64 {
 	total := 0.0
 	for _, index := range indices {

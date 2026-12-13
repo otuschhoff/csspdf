@@ -96,18 +96,20 @@ func (b *baseElementNode) AddLine(child PDFNode) error {
 
 // --- Element type declarations ---
 
-type ElemDiv struct{ baseElementNode }
-type ElemSpan struct{ baseElementNode }
-type ElemBr struct{ baseElementNode }
-type ElemH1 struct{ baseElementNode }
-type ElemH2 struct{ baseElementNode }
-type ElemH3 struct{ baseElementNode }
-type ElemUl struct{ baseElementNode }
-type ElemOl struct{ baseElementNode }
-type ElemLi struct{ baseElementNode }
-type ElemImg struct{ baseElementNode }
-type ElemUseTemplate struct{ baseElementNode }
-type ElemCreateTemplate struct{ baseElementNode }
+type (
+	ElemDiv            struct{ baseElementNode }
+	ElemSpan           struct{ baseElementNode }
+	ElemBr             struct{ baseElementNode }
+	ElemH1             struct{ baseElementNode }
+	ElemH2             struct{ baseElementNode }
+	ElemH3             struct{ baseElementNode }
+	ElemUl             struct{ baseElementNode }
+	ElemOl             struct{ baseElementNode }
+	ElemLi             struct{ baseElementNode }
+	ElemImg            struct{ baseElementNode }
+	ElemUseTemplate    struct{ baseElementNode }
+	ElemCreateTemplate struct{ baseElementNode }
+)
 
 // ElemCurrencyValue formats a float64 as a locale-aware currency string.
 type ElemCurrencyValue struct {
@@ -136,14 +138,16 @@ type ElemManDaysValue struct {
 	Value float64
 }
 
-type ElemTable struct{ baseElementNode }
-type ElemColgroup struct{ baseElementNode }
-type ElemCol struct{ baseElementNode }
-type ElemThead struct{ baseElementNode }
-type ElemTbody struct{ baseElementNode }
-type ElemTr struct{ baseElementNode }
-type ElemTd struct{ baseElementNode }
-type ElemTh struct{ baseElementNode }
+type (
+	ElemTable    struct{ baseElementNode }
+	ElemColgroup struct{ baseElementNode }
+	ElemCol      struct{ baseElementNode }
+	ElemThead    struct{ baseElementNode }
+	ElemTbody    struct{ baseElementNode }
+	ElemTr       struct{ baseElementNode }
+	ElemTd       struct{ baseElementNode }
+	ElemTh       struct{ baseElementNode }
+)
 
 // --- isPDFNode implementations ---
 

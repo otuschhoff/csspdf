@@ -16,7 +16,7 @@ func TestComposeTemplateCSS_AppendsLegacyAfterLayers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("composeTemplateCSS returned error: %v", err)
 	}
-	if !(containsInOrder(css, "color: red", "color: blue", "color: green")) {
+	if !containsInOrder(css, "color: red", "color: blue", "color: green") {
 		t.Fatalf("expected layer and legacy css to be composed in deterministic order, got %q", css)
 	}
 }
@@ -32,7 +32,7 @@ func TestComposeTemplateHTML_AppendsLegacyAfterLayers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("composeTemplateHTML returned error: %v", err)
 	}
-	if !(containsInOrder(html, `define "doc"`, `define "page-number"`, `define "document-content"`)) {
+	if !containsInOrder(html, `define "doc"`, `define "page-number"`, `define "document-content"`) {
 		t.Fatalf("expected layer and legacy html to be composed in deterministic order, got %q", html)
 	}
 }

@@ -5,11 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otuschhoff/gofpdf"
+
 	"github.com/otuschhoff/csspdf/internal/format"
 	"github.com/otuschhoff/csspdf/internal/i18n"
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
-	"github.com/otuschhoff/gofpdf"
 )
 
 func mustAddNode(t testing.TB, parent pdfdom.PDFElementNode, child pdfdom.PDFNode) pdfdom.PDFElementNode {
@@ -86,8 +87,13 @@ func TestTableDefFromElementInfersOccupiedColumnsFromColspan(t *testing.T) {
 	table.SetAttribute("padding", "4")
 	table.SetAttribute("rowHeightMin", "20")
 	row := pdfdom.NewElemTr()
-	mustAddNode(t, row, pdfdom.NewElemTd().SetAttribute("colspan", "2").SetAttribute("width", "200"))
-	mustAddNode(t, row, pdfdom.NewElemTd().SetAttribute("width", "100"))
+	td1 := pdfdom.NewElemTd()
+	td1.SetAttribute("colspan", "2")
+	td1.SetAttribute("width", "200")
+	mustAddNode(t, row, td1)
+	td2 := pdfdom.NewElemTd()
+	td2.SetAttribute("width", "100")
+	mustAddNode(t, row, td2)
 	mustAddNode(t, table, row)
 
 	layout := &LayoutPDF{}

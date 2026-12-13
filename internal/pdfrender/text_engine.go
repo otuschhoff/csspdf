@@ -4,14 +4,17 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	"github.com/otuschhoff/gofpdf"
+
+	"github.com/otuschhoff/csspdf/internal/pdfdom"
 )
 
-type Translator = pdfdom.Translator
-type PDFTextStyle = pdfdom.PDFTextStyle
-type PDFTextBox = pdfdom.PDFTextBox
-type TextAlign = pdfdom.TextAlign
+type (
+	Translator   = pdfdom.Translator
+	PDFTextStyle = pdfdom.PDFTextStyle
+	PDFTextBox   = pdfdom.PDFTextBox
+	TextAlign    = pdfdom.TextAlign
+)
 
 const (
 	TextAlignLeft   = pdfdom.TextAlignLeft
@@ -21,12 +24,14 @@ const (
 	TextFitWrap     = pdfdom.TextFitWrap
 )
 
-type PDFNode = pdfdom.PDFNode
-type PDFDocumentNode = pdfdom.PDFDocumentNode
-type PDFElementNode = pdfdom.PDFElementNode
-type PDFTextNode = pdfdom.PDFTextNode
-type ElemBr = pdfdom.ElemBr
-type ElemImg = pdfdom.ElemImg
+type (
+	PDFNode         = pdfdom.PDFNode
+	PDFDocumentNode = pdfdom.PDFDocumentNode
+	PDFElementNode  = pdfdom.PDFElementNode
+	PDFTextNode     = pdfdom.PDFTextNode
+	ElemBr          = pdfdom.ElemBr
+	ElemImg         = pdfdom.ElemImg
+)
 
 // PDFTextMetrics contains calculated dimensions and rendering metadata.
 type PDFTextMetrics struct {

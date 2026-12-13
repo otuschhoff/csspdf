@@ -1,8 +1,9 @@
 package main
 
 import (
-	"github.com/otuschhoff/csspdf/internal/errorwrapcheck"
 	"golang.org/x/tools/go/analysis/singlechecker"
+
+	"github.com/otuschhoff/csspdf/internal/errorwrapcheck"
 )
 
 func main() {

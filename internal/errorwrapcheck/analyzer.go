@@ -15,7 +15,15 @@ var Analyzer = &analysis.Analyzer{
 	Run:  run,
 }
 
-var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+var errorType = lookupErrorInterface()
+
+func lookupErrorInterface() *types.Interface {
+	iface, ok := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+	if !ok {
+		panic("universe error type is not an interface")
+	}
+	return iface
+}
 
 func run(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {

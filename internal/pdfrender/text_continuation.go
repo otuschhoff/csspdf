@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	"github.com/otuschhoff/gofpdf"
+
+	"github.com/otuschhoff/csspdf/internal/pdfdom"
 )
 
 type verticalBand struct {

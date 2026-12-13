@@ -3,8 +3,9 @@ package pdfdom
 import (
 	"fmt"
 
-	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 	"golang.org/x/net/html"
+
+	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 type ParseOptions struct {

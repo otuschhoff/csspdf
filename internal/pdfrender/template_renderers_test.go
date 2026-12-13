@@ -11,9 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otuschhoff/gofpdf"
+
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
-	"github.com/otuschhoff/gofpdf"
 )
 
 func TestRenderDocTemplateFlowCancelsDuringLayout(t *testing.T) {
