@@ -127,11 +127,15 @@ func (b *artifactBuilder) prepareLayout(assets Assets, fonts []pdfrender.FontReg
 	if b.input.Now != nil {
 		metadataTime = b.input.Now()
 	}
-	return pdfrender.NewLayoutPDFWithOptions(defaultPage, firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
+	layout, err := pdfrender.NewLayoutPDFWithOptions(defaultPage, firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
 		FontRegistrations: fonts, ImageSearchDirs: resolveImageSearchDirs(b.input),
 		ImageLoader: confinedImageLoader(b.ctx, b.input, b.limits), StrictRenderErrors: !b.input.AllowPartialRender,
 		Context: b.ctx, MaxPages: b.limits.Pages, TemplateFactories: legacyProfileTemplateFactories(), MetadataTime: metadataTime,
 	})
+	if err != nil {
+		return nil, fmt.Errorf("initialize PDF layout: %w", err)
+	}
+	return layout, nil
 }
 
 func toInternalPageMargins(margins PageMargins) templateload.PageMargins {
@@ -176,7 +180,7 @@ func (b *artifactBuilder) renderArtifact(layout *pdfrender.LayoutPDF, assets Ass
 	complexity := &flowrender.ComplexityBudget{}
 	pageNumberRenderError := configurePageNumberRenderer(b.ctx, b.limits, complexity, prepared, layout, assets, sourceData, b.input, b.warnf)
 	if err := layout.BeginPage(1); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("begin first PDF page: %w", err)
 	}
 	if err := renderMainFlowPrepared(b.ctx, b.limits, complexity, prepared, layout, assets, sourceData, b.input); err != nil {
 		if policyErr := handleMainFlowError(err, b.input, b.warnf); policyErr != nil {

@@ -27,7 +27,7 @@ func emitArtifactContext(ctx context.Context, artifact *renderArtifact, out io.W
 func renderMainFlow(renderCtx context.Context, limits RenderLimits, complexity *flowrender.ComplexityBudget, layout *pdfrender.LayoutPDF, assets Assets, source map[string]any, input RenderInput) error {
 	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
 	if err != nil {
-		return err
+		return fmt.Errorf("prepare main flow: %w", err)
 	}
 	return renderMainFlowPrepared(renderCtx, limits, complexity, prepared, layout, assets, source, input)
 }
@@ -87,7 +87,7 @@ func renderMainFlowPrepared(renderCtx context.Context, limits RenderLimits, comp
 func pageNumberTemplateFlowElements(renderCtx context.Context, limits RenderLimits, complexity *flowrender.ComplexityBudget, layout *pdfrender.LayoutPDF, assets Assets, source map[string]any, page, total int, input RenderInput) ([]pdfdom.PDFElementNode, error) {
 	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("prepare page-number flow: %w", err)
 	}
 	return pageNumberTemplateFlowElementsPrepared(renderCtx, limits, complexity, prepared, layout, assets, source, page, total, input)
 }
@@ -116,7 +116,7 @@ func pageNumberTemplateFlowElementsPrepared(renderCtx context.Context, limits Re
 		if errors.As(err, &complexityLimit) {
 			return nil, &BudgetError{Stage: complexityLimit.Kind, Limit: int64(complexityLimit.Limit), Actual: int64(complexityLimit.Actual)}
 		}
-		return nil, err
+		return nil, fmt.Errorf("build page-number template %q: %w", assets.Flow.PageNumber.Template, err)
 	}
 	return elements, nil
 }

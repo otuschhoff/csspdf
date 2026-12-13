@@ -104,7 +104,7 @@ type executionWriter struct {
 
 func (w *executionWriter) Write(data []byte) (int, error) {
 	if err := w.ctx.Err(); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("write template output: %w", err)
 	}
 	if w.limit > 0 && int64(len(data)) > w.remaining {
 		return 0, &OutputLimitError{Limit: w.limit}
@@ -113,5 +113,8 @@ func (w *executionWriter) Write(data []byte) (int, error) {
 	if w.limit > 0 {
 		w.remaining -= int64(written)
 	}
-	return written, err
+	if err != nil {
+		return written, fmt.Errorf("buffer template output: %w", err)
+	}
+	return written, nil
 }

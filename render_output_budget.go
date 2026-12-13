@@ -2,6 +2,7 @@ package csspdf
 
 import (
 	"context"
+	"fmt"
 	"io"
 )
 
@@ -16,7 +17,7 @@ type budgetWriter struct {
 func (w *budgetWriter) Write(data []byte) (int, error) {
 	if w.ctx != nil {
 		if err := w.ctx.Err(); err != nil {
-			return 0, err
+			return 0, fmt.Errorf("write %s: %w", w.stage, err)
 		}
 	}
 	if int64(len(data)) > w.remaining {
@@ -24,8 +25,13 @@ func (w *budgetWriter) Write(data []byte) (int, error) {
 	}
 	written, err := w.writer.Write(data)
 	w.remaining -= int64(written)
-	if err == nil && w.ctx != nil {
-		err = w.ctx.Err()
+	if err != nil {
+		return written, fmt.Errorf("write %s: %w", w.stage, err)
 	}
-	return written, err
+	if w.ctx != nil {
+		if ctxErr := w.ctx.Err(); ctxErr != nil {
+			return written, fmt.Errorf("write %s: %w", w.stage, ctxErr)
+		}
+	}
+	return written, nil
 }

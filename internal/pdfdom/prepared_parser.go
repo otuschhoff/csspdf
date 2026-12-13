@@ -20,7 +20,7 @@ func ParseHTMLDocFlowPrepared(htmlString string, stylesheet *tmpl.PreparedStyles
 func ParseHTMLDocFlowPreparedWithOptions(htmlString string, stylesheet *tmpl.PreparedStylesheet, options ParseOptions) ([]PDFElementNode, error) {
 	document, err := tmpl.ParsePreparedStyledFragment(htmlString, stylesheet)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse prepared styled fragment: %w", err)
 	}
 	return parseHTMLDocFlow(document, options)
 }

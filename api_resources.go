@@ -45,7 +45,7 @@ func (r ConfinedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.Di
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read confined resource directory %q: %w", name, err)
 	}
 	root, err := os.OpenRoot(r.Root)
 	if err != nil {
@@ -72,7 +72,7 @@ func (TrustedFileResolver) ReadFile(ctx context.Context, name string, maxBytes i
 	//nolint:gosec // TrustedFileResolver intentionally opens caller-supplied host paths
 	file, err := os.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open resource %q: %w", name, err)
 	}
 	defer file.Close()
 	return readRegularFile(ctx, file, name, maxBytes)
@@ -80,9 +80,13 @@ func (TrustedFileResolver) ReadFile(ctx context.Context, name string, maxBytes i
 
 func (TrustedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.DirEntry, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read resource directory %q: %w", name, err)
 	}
-	return os.ReadDir(name)
+	entries, err := os.ReadDir(name)
+	if err != nil {
+		return nil, fmt.Errorf("read resource directory %q: %w", name, err)
+	}
+	return entries, nil
 }
 
 func validateResourceName(name string) error {
@@ -107,7 +111,7 @@ func validateResourceName(name string) error {
 
 func readRegularFile(ctx context.Context, file *os.File, name string, maxBytes int64) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read resource %q: %w", name, err)
 	}
 	info, err := file.Stat()
 	if err != nil {
@@ -125,7 +129,7 @@ func readRegularFile(ctx context.Context, file *os.File, name string, maxBytes i
 		return nil, fmt.Errorf("read resource %q: %w", name, err)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read resource %q: %w", name, err)
 	}
 	if maxBytes > 0 && int64(len(data)) > maxBytes {
 		return nil, &LimitError{Resource: name, Limit: maxBytes, Actual: int64(len(data))}
