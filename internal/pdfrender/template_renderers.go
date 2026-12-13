@@ -15,7 +15,7 @@ var runningPositionRe = regexp.MustCompile(`^running\(\s*([a-z0-9_-]+)\s*\)$`)
 // filtered slice without it. When name is empty, the first element with any
 // position="running(...)" value is matched. Returns ("", nil, elements) when
 // no match is found.
-func ExtractRunningFooterElement(elements []pdfdom.PDFElementNode, name string) (matchedName string, elem pdfdom.PDFElementNode, remaining []pdfdom.PDFElementNode) {
+func ExtractRunningFooterElement(elements []pdfdom.PDFElementNode, name string) (string, pdfdom.PDFElementNode, []pdfdom.PDFElementNode) {
 	if len(elements) == 0 {
 		return "", nil, elements
 	}
@@ -330,17 +330,18 @@ func interElementSpacing(previousBottom, currentTop float64, collapse bool) floa
 	return currentTop
 }
 
-func flowBlockMargins(node pdfdom.PDFElementNode, table *TableDef) (top, bottom float64) {
+func flowBlockMargins(node pdfdom.PDFElementNode, table *TableDef) (float64, float64) {
 	if node == nil {
 		return 0, 0
 	}
+	var top, bottom float64
 	switch n := node.(type) {
 	case *pdfdom.ElemDiv:
 		top = htmlLengthToFloat(n, "marginTop", "margin-top")
 		bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
 	case *pdfdom.ElemH1:
-		top = headingDefaultMargin(n, true)
-		bottom = headingDefaultMargin(n, false)
+		top = headingDefaultMargin(n)
+		bottom = headingDefaultMargin(n)
 		if _, ok := n.Attribute("marginTop"); ok {
 			top = htmlLengthToFloat(n, "marginTop", "margin-top")
 		} else if _, ok := n.Attribute("margin-top"); ok {
@@ -365,7 +366,7 @@ func flowBlockMargins(node pdfdom.PDFElementNode, table *TableDef) (top, bottom 
 	return top, bottom
 }
 
-func headingDefaultMargin(node pdfdom.PDFElementNode, top bool) float64 {
+func headingDefaultMargin(node pdfdom.PDFElementNode) float64 {
 	if node == nil {
 		return 0
 	}
@@ -388,15 +389,15 @@ func isVerticalMarginCollapsible(node pdfdom.PDFElementNode) bool {
 	}
 }
 
-func tableBlockMargins(table *TableDef) (top, bottom float64) {
+func tableBlockMargins(table *TableDef) (float64, float64) {
 	if table == nil {
 		return 0, 0
 	}
-	top = table.MarginTop
+	top := table.MarginTop
 	if !table.MarginTopSet {
 		top = defaultTableFontSize
 	}
-	bottom = table.MarginBottom
+	bottom := table.MarginBottom
 	if !table.MarginBottomSet {
 		bottom = defaultTableFontSize
 	}

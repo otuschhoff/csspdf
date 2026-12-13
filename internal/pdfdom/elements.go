@@ -12,6 +12,8 @@ type ValueFormatter interface {
 }
 
 // PDFElementNode is implemented by typed HTML-like container elements.
+//
+//nolint:interfacebloat // core DOM element contract implemented by baseElementNode
 type PDFElementNode interface {
 	PDFNode
 	ElementType() string

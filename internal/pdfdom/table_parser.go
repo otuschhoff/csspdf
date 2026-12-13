@@ -145,7 +145,7 @@ func htmlBuildTableCellChild(node *html.Node, options ParseOptions) (PDFNode, er
 	case "currency-value":
 		return htmlBuildCurrencyValue(node)
 	case "date-value":
-		return htmlBuildDateValue(node)
+		return htmlBuildDateValue(node), nil
 	case "duration-value":
 		return htmlBuildDurationValue(node)
 	case "man-days-value":

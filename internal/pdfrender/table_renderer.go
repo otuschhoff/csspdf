@@ -322,12 +322,12 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func (tr *TableRenderer) applyCellStyle(cell *CellDef) (fontSize float64, lineHeightMul float64) {
+func (tr *TableRenderer) applyCellStyle(cell *CellDef) (float64, float64) {
 	fontFace := defaultTableFontFace
 	fontStyle := ""
-	fontSize = defaultTableFontSize
+	fontSize := defaultTableFontSize
 	fontColor := "#000"
-	lineHeightMul = defaultTableLineHeightMul
+	lineHeightMul := defaultTableLineHeightMul
 
 	if cell != nil {
 		if strings.TrimSpace(cell.FontFace) != "" {

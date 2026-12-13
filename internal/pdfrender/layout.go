@@ -376,17 +376,17 @@ func (l *LayoutPDF) RenderPageNum(page, pageCount int) {
 
 // resolveFlowPlacementWith is the pure-function core of placement resolution.
 // pageW is the reference page/container width used for right-edge calculations.
-func resolveFlowPlacementWith(node pdfdom.PDFElementNode, flowX, flowY, flowW, pageW float64) (x, y, width float64, absolute bool) {
-	x = flowX
-	y = flowY
-	width = flowW
+func resolveFlowPlacementWith(node pdfdom.PDFElementNode, flowX, flowY, flowW, pageW float64) (float64, float64, float64, bool) {
+	x := flowX
+	y := flowY
+	width := flowW
 
 	positionRaw, hasPosition := node.Attribute("position")
 	if !hasPosition || !strings.EqualFold(strings.TrimSpace(positionRaw), "absolute") {
 		return x, y, width, false
 	}
 
-	absolute = true
+	absolute := true
 
 	left := htmlLengthToFloat(node, "left")
 	right := htmlLengthToFloat(node, "right")
@@ -414,7 +414,7 @@ func resolveFlowPlacementWith(node pdfdom.PDFElementNode, flowX, flowY, flowW, p
 
 // ResolveFlowPlacement determines the final position and width of a flow element,
 // applying absolute positioning when declared.
-func (l *LayoutPDF) ResolveFlowPlacement(node pdfdom.PDFElementNode, flowX, flowY, flowW float64) (x, y, width float64, absolute bool) {
+func (l *LayoutPDF) ResolveFlowPlacement(node pdfdom.PDFElementNode, flowX, flowY, flowW float64) (float64, float64, float64, bool) {
 	return resolveFlowPlacementWith(node, flowX, flowY, flowW, l.pageWidth)
 }
 
@@ -457,7 +457,7 @@ func normalizedTemplateFactories(factories map[string]TemplateFactory) map[strin
 // used when the element does not carry explicit x or y attributes.
 // Returns the rendered height, whether an explicit position was given (absolute=true
 // means the caller should NOT advance the flow cursor), and any error.
-func (l *LayoutPDF) RenderUseTemplateElement(elem *pdfdom.ElemUseTemplate, fallbackX, fallbackY float64) (renderedHeight float64, absolute bool, err error) {
+func (l *LayoutPDF) RenderUseTemplateElement(elem *pdfdom.ElemUseTemplate, fallbackX, fallbackY float64) (float64, bool, error) {
 	if elem == nil {
 		return 0, false, fmt.Errorf("use-template element is nil")
 	}
@@ -469,7 +469,7 @@ func (l *LayoutPDF) RenderUseTemplateElement(elem *pdfdom.ElemUseTemplate, fallb
 
 	x, hasX := templateElementLength(elem, "x", fallbackX)
 	y, hasY := templateElementLength(elem, "y", fallbackY)
-	absolute = hasX || hasY
+	absolute := hasX || hasY
 
 	tpl, err := l.TemplateByName(name)
 	if err != nil {

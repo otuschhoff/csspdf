@@ -14,7 +14,6 @@ import (
 var (
 	objRe    = regexp.MustCompile(`(?s)(\d+)\s+0\s+obj\s*(.*?)\s*endobj`)
 	streamRe = regexp.MustCompile(`(?s)stream\s*(.*?)\s*endstream`)
-	useColor = stdoutSupportsColor()
 )
 
 func stdoutSupportsColor() bool {
@@ -33,7 +32,7 @@ func stdoutSupportsColor() bool {
 }
 
 func ansiStyle(s, code string) string {
-	if !useColor {
+	if !stdoutSupportsColor() {
 		return s
 	}
 	return "\x1b[" + code + "m" + s + "\x1b[0m"
@@ -44,7 +43,7 @@ func objectHeader(objNum string, optional bool) string {
 	if optional {
 		banner += " (optional)"
 	}
-	if useColor {
+	if stdoutSupportsColor() {
 		if optional {
 			return ansiStyle("=== "+banner+" ===", "4;36")
 		}
@@ -90,7 +89,7 @@ func commandCommentary(cmdLine string) string {
 	if op == "TJ" {
 		textContent := extractTJText(line)
 		if textContent != "" && isReadable(textContent) {
-			if useColor {
+			if stdoutSupportsColor() {
 				return "\n  " + ansiStyle("# "+textContent, "90")
 			}
 			return "\n  # " + textContent
@@ -98,7 +97,7 @@ func commandCommentary(cmdLine string) string {
 		return ""
 	}
 
-	if useColor {
+	if stdoutSupportsColor() {
 		return "  " + ansiStyle("# "+msg, "90")
 	}
 	return "  # " + msg
@@ -210,7 +209,7 @@ func isReadable(s string) bool {
 
 func objectLabelText(objID string) string {
 	label := "Object: " + objID
-	if useColor {
+	if stdoutSupportsColor() {
 		return ansiStyle(label, "90")
 	}
 	return label

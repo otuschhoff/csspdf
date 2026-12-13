@@ -121,7 +121,7 @@ func htmlLengthToFloat(node PDFElementNode, keys ...string) float64 {
 	return 0
 }
 
-func resolveImageElement(node PDFElementNode, fallbackWidth float64, searchDirs []string, deferResolution bool) (path string, width, height, marginTop, marginBottom float64, err error) {
+func resolveImageElement(node PDFElementNode, fallbackWidth float64, searchDirs []string, deferResolution bool) (string, float64, float64, float64, float64, error) {
 	if node == nil {
 		return "", 0, 0, 0, 0, fmt.Errorf("image node cannot be nil")
 	}
@@ -129,16 +129,17 @@ func resolveImageElement(node PDFElementNode, fallbackWidth float64, searchDirs 
 	if !ok || strings.TrimSpace(source) == "" {
 		return "", 0, 0, 0, 0, fmt.Errorf("img missing src attribute")
 	}
+	var path string
 	if deferResolution {
 		path = strings.TrimSpace(source)
 	} else if path, ok = resolveImagePath(source, searchDirs); !ok {
 		return "", 0, 0, 0, 0, fmt.Errorf("image not found: %s", source)
 	}
-	width = htmlLengthToFloat(node, "width")
+	width := htmlLengthToFloat(node, "width")
 	if width <= 0 {
 		width = fallbackWidth
 	}
-	height = htmlLengthToFloat(node, "height")
+	height := htmlLengthToFloat(node, "height")
 	if height <= 0 {
 		height = width
 	}
@@ -232,7 +233,9 @@ func htmlNormaliseTextAlign(value string) TextAlign {
 	}
 }
 
-func htmlParseBorderShorthand(value string) (width float64, style, color string) {
+func htmlParseBorderShorthand(value string) (float64, string, string) {
+	var width float64
+	var style, color string
 	for _, part := range strings.Fields(strings.ToLower(strings.TrimSpace(value))) {
 		switch part {
 		case "none", "solid", "dashed", "dotted", "double":

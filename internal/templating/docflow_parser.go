@@ -121,7 +121,7 @@ func ApplyCSSDeclaration(node *html.Node, decl *css.Declaration, inlineAttrs map
 func CSSDeclarationToAttr(decl *css.Declaration) (string, string, bool) {
 	property := strings.ToLower(strings.TrimSpace(decl.Property))
 	value := strings.TrimSpace(decl.Value)
-	if mapping, ok := cssAttributeMappings[property]; ok {
+	if mapping, ok := lookupCSSAttributeMapping(property); ok {
 		if mapping.lowercase {
 			value = strings.ToLower(value)
 		}
@@ -143,24 +143,24 @@ type cssAttributeMapping struct {
 	lowercase bool
 }
 
-var cssAttributeMappings = map[string]cssAttributeMapping{
-	"text-align": {attribute: "align", lowercase: true},
-	"position":   {attribute: "position", lowercase: true},
-	"top":        {attribute: "top"}, "right": {attribute: "right"}, "bottom": {attribute: "bottom"},
-	"left": {attribute: "left"}, "width": {attribute: "width"}, "height": {attribute: "height"},
-	"fill": {attribute: "fill"}, "border": {attribute: "border"}, "border-width": {attribute: "border-width"},
-	"border-style": {attribute: "border-style"}, "border-color": {attribute: "border-color"},
-	"padding": {attribute: "padding"}, "padding-top": {attribute: "padding-top"},
-	"padding-right": {attribute: "padding-right"}, "padding-bottom": {attribute: "padding-bottom"},
-	"padding-left": {attribute: "padding-left"}, "font-family": {attribute: "font-face"},
-	"font-size": {attribute: "font-size"}, "color": {attribute: "font-color"},
-	"font-style": {attribute: "font-style"}, "background-color": {attribute: "background-color"},
-	"margin-top": {attribute: "margin-top"}, "margin-bottom": {attribute: "margin-bottom"},
-	"break-before":   {attribute: "break-before", lowercase: true},
-	"break-after":    {attribute: "break-after", lowercase: true},
-	"white-space":    {attribute: "white-space", lowercase: true},
-	"table-layout":   {attribute: "table-layout", lowercase: true},
-	"row-height-min": {attribute: "row-height-min"},
+func lookupCSSAttributeMapping(property string) (cssAttributeMapping, bool) {
+	switch property {
+	case "text-align":
+		return cssAttributeMapping{attribute: "align", lowercase: true}, true
+	case "position", "break-before", "break-after", "white-space", "table-layout":
+		return cssAttributeMapping{attribute: property, lowercase: true}, true
+	case "top", "right", "bottom", "left", "width", "height", "fill",
+		"border", "border-width", "border-style", "border-color",
+		"padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+		"font-size", "font-style", "background-color", "margin-top", "margin-bottom", "row-height-min":
+		return cssAttributeMapping{attribute: property}, true
+	case "font-family":
+		return cssAttributeMapping{attribute: "font-face"}, true
+	case "color":
+		return cssAttributeMapping{attribute: "font-color"}, true
+	default:
+		return cssAttributeMapping{}, false
+	}
 }
 
 func SetOrReplaceAttr(node *html.Node, key, value string) {
@@ -270,7 +270,9 @@ func ParseLengthValue(raw string) (float64, bool) {
 	return f, true
 }
 
-func ParseBorderShorthand(value string) (width float64, style, color string) {
+func ParseBorderShorthand(value string) (float64, string, string) {
+	var width float64
+	var style, color string
 	for _, part := range strings.Fields(strings.ToLower(strings.TrimSpace(value))) {
 		switch part {
 		case "none", "solid", "dashed", "dotted", "double":

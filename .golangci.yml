@@ -90,6 +90,17 @@ linters:
     interfacebloat:
       max: 5 # Enforces small, focused interfaces
 
+    ireturn:
+      allow:
+        - anon
+        - error
+        - empty
+        - stdlib
+        - generic
+        - github.com/otuschhoff/csspdf/internal/pdfdom.PDFElementNode
+        - github.com/otuschhoff/csspdf/internal/pdfdom.PDFNode
+        - github.com/otuschhoff/gofpdf.Template
+
     exhaustive:
       default-signifies-exhaustive: false # Forces every enum case to be listed
 

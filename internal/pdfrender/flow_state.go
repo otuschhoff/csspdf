@@ -20,10 +20,10 @@ func (e *PageLimitError) Is(target error) bool {
 }
 
 // CurrentFlowBox returns the current page's content box origin and width.
-func (l *LayoutPDF) CurrentFlowBox() (x, y, width float64) {
-	x = l.currentMargins.Left
-	y = l.currentMargins.Top
-	width = l.pageWidth - l.currentMargins.Left - l.currentMargins.Right
+func (l *LayoutPDF) CurrentFlowBox() (float64, float64, float64) {
+	x := l.currentMargins.Left
+	y := l.currentMargins.Top
+	width := l.pageWidth - l.currentMargins.Left - l.currentMargins.Right
 	return x, y, width
 }
 

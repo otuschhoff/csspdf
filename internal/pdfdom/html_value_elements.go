@@ -20,10 +20,10 @@ func htmlBuildCurrencyValue(node *html.Node) (*ElemCurrencyValue, error) {
 	return element, nil
 }
 
-func htmlBuildDateValue(node *html.Node) (*ElemDateValue, error) {
+func htmlBuildDateValue(node *html.Node) *ElemDateValue {
 	element := NewElemDateValue(tmpl.AttrVal(node, "value"))
 	copyValueElementAttributes(element, node, "value")
-	return element, nil
+	return element
 }
 
 func htmlBuildDurationValue(node *html.Node) (*ElemDurationValue, error) {
