@@ -2,6 +2,7 @@ package pdfrender
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -46,7 +47,7 @@ func loadDefaultFontSet(pdf *gofpdf.Fpdf, fonts []FontRegistration) error {
 	for _, font := range fonts {
 		family := strings.TrimSpace(font.Family)
 		if family == "" {
-			return fmt.Errorf("font registration has empty family")
+			return errors.New("font registration has empty family")
 		}
 		style := strings.TrimSpace(font.Style)
 		if len(font.Data) > 0 {

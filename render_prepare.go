@@ -2,6 +2,7 @@ package csspdf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -160,7 +161,7 @@ func (b *artifactBuilder) prepareSourceData(assets Assets) (map[string]any, erro
 		source = assets.SourceData
 	}
 	if source == nil {
-		return nil, fmt.Errorf("source data is required")
+		return nil, errors.New("source data is required")
 	}
 	data, err := asJSONObjectWithLimit(source, b.limits.SourceBytes)
 	if err != nil {
@@ -178,11 +179,20 @@ func (b *artifactBuilder) renderArtifact(layout *pdfrender.LayoutPDF, assets Ass
 	layout.StartFlow()
 	layout.SetDeferFlowPageNum(true)
 	complexity := &flowrender.ComplexityBudget{}
-	pageNumberRenderError := configurePageNumberRenderer(b.ctx, b.limits, complexity, prepared, layout, assets, sourceData, b.input, b.warnf)
+	env := flowRenderEnv{
+		limits:     b.limits,
+		complexity: complexity,
+		prepared:   prepared,
+		layout:     layout,
+		assets:     assets,
+		source:     sourceData,
+		input:      b.input,
+	}
+	pageNumberRenderError := configurePageNumberRenderer(b.ctx, env, b.warnf)
 	if err := layout.BeginPage(1); err != nil {
 		return nil, fmt.Errorf("begin first PDF page: %w", err)
 	}
-	if err := renderMainFlowPrepared(b.ctx, b.limits, complexity, prepared, layout, assets, sourceData, b.input); err != nil {
+	if err := renderMainFlowPrepared(b.ctx, env); err != nil {
 		if policyErr := handleMainFlowError(err, b.input, b.warnf); policyErr != nil {
 			return nil, policyErr
 		}

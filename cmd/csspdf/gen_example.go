@@ -121,7 +121,7 @@ func runLayered(programName string, args []string, stdout, stderr io.Writer) int
 		return 2
 	}
 
-	if err := os.MkdirAll(filepath.Dir(*outputPath), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(*outputPath), outputDirPerm); err != nil {
 		fmt.Fprintf(stderr, "Error creating output directory: %v\n", err)
 		return 1
 	}

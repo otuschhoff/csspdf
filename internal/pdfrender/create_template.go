@@ -2,6 +2,7 @@
 package pdfrender
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,11 +14,11 @@ import (
 // RenderCreateTemplateElement captures an element's children in a named template.
 func (l *LayoutPDF) RenderCreateTemplateElement(elem *pdfdom.ElemCreateTemplate) error {
 	if elem == nil {
-		return fmt.Errorf("create-template element is nil")
+		return errors.New("create-template element is nil")
 	}
 	name, ok := elem.Attribute("name")
 	if !ok || strings.TrimSpace(name) == "" {
-		return fmt.Errorf("create-template missing name attribute")
+		return errors.New("create-template missing name attribute")
 	}
 
 	x := floatAttributeOrDefault(elem, "x", 0, false)

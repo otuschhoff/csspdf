@@ -8,7 +8,7 @@ func tableHexToRGB(hex string) (int, int, int) {
 	if hex == "" {
 		return 0, 0, 0
 	}
-	if value, ok := lookupTableNamedColor(hex); ok {
+	if value, ok := tableNamedColors[hex]; ok {
 		return value.red, value.green, value.blue
 	}
 	if hex[0] == '#' {
@@ -59,48 +59,10 @@ func tableHexNibble(value byte) (int, bool) {
 	return 0, false
 }
 
-func lookupTableNamedColor(name string) (tableRGB, bool) {
-	color, ok := map[string]tableRGB{
-		"black": {0, 0, 0}, "white": {255, 255, 255}, "gray": {128, 128, 128}, "grey": {128, 128, 128},
-		"lightgray": {211, 211, 211}, "lightgrey": {211, 211, 211}, "darkgray": {169, 169, 169}, "darkgrey": {169, 169, 169},
-		"red": {255, 0, 0}, "green": {0, 128, 0}, "blue": {0, 0, 255},
-		"yellow": {255, 255, 0}, "orange": {255, 165, 0},
-	}[name]
-	return color, ok
-}
-
-// tableEncodePDFTextLatin1 converts a UTF-8 string to a CP-1252/Latin-1 byte
-// string suitable for gofpdf's standard fonts.
-func tableEncodePDFTextLatin1(text string) string {
-	if text == "" {
-		return ""
-	}
-	var builder strings.Builder
-	builder.Grow(len(text))
-	for _, character := range text {
-		switch {
-		case character == '\n' || character == '\r' || character == '\t':
-			builder.WriteRune(character)
-		case character >= 0 && character <= 0xFF:
-			builder.WriteByte(byte(character))
-		default:
-			if encoded, ok := lookupTableCP1252(character); ok {
-				builder.WriteByte(encoded)
-			} else {
-				builder.WriteByte('?')
-			}
-		}
-	}
-	return builder.String()
-}
-
-func lookupTableCP1252(r rune) (byte, bool) {
-	encoded, ok := map[rune]byte{
-		8364: 0x80, 8218: 0x82, 8222: 0x84, 8230: 0x85, 8224: 0x86, 8225: 0x87,
-		710: 0x88, 8240: 0x89, 352: 0x8A, 8249: 0x8B, 338: 0x8C, 381: 0x8E,
-		8216: 0x91, 8217: 0x92, 8220: 0x93, 8221: 0x94,
-		8226: 0x95, 8211: 0x96, 8212: 0x97, 732: 0x98, 8482: 0x99,
-		353: 0x9A, 8250: 0x9B, 339: 0x9C, 382: 0x9E, 376: 0x9F,
-	}[r]
-	return encoded, ok
+//nolint:gochecknoglobals // read-only CSS named color lookup table on hot rendering path
+var tableNamedColors = map[string]tableRGB{
+	"black": {0, 0, 0}, "white": {255, 255, 255}, "gray": {128, 128, 128}, "grey": {128, 128, 128},
+	"lightgray": {211, 211, 211}, "lightgrey": {211, 211, 211}, "darkgray": {169, 169, 169}, "darkgrey": {169, 169, 169},
+	"red": {255, 0, 0}, "green": {0, 128, 0}, "blue": {0, 0, 255},
+	"yellow": {255, 255, 0}, "orange": {255, 165, 0},
 }

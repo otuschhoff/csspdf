@@ -1,6 +1,7 @@
 package csspdf
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -23,14 +24,14 @@ func isReservedPayloadRoot(root string) bool {
 // sections.
 func (f Flow) Validate() error {
 	if len(f.MainFlow) == 0 {
-		return fmt.Errorf("flow must include at least one mainFlow section")
+		return errors.New("flow must include at least one mainFlow section")
 	}
 	if f.PageNumber.Template == "" || f.PageNumber.Transformer == "" {
-		return fmt.Errorf("flow must define pageNumber template and transformer")
+		return errors.New("flow must define pageNumber template and transformer")
 	}
 	for i, section := range f.MainFlow {
 		if section.Template == "" || section.Transformer == "" {
-			return fmt.Errorf("every mainFlow section must define template and transformer")
+			return errors.New("every mainFlow section must define template and transformer")
 		}
 		if err := section.Validate(); err != nil {
 			return fmt.Errorf("mainFlow[%d] (%s): %w", i, section.Template, err)
@@ -45,7 +46,7 @@ func (f Flow) Validate() error {
 // Validate verifies that a section's payload configuration is well-formed.
 func (s Section) Validate() error {
 	if s.Template == "" {
-		return fmt.Errorf("template must not be empty")
+		return errors.New("template must not be empty")
 	}
 	if s.Transformer != "generic" {
 		return fmt.Errorf("unsupported transformer %q", s.Transformer)
@@ -100,7 +101,7 @@ func validatePayloadTargetPaths(runtime map[string]string, static map[string]any
 	}
 	sort.Strings(paths)
 	for index, path := range paths {
-		root := strings.SplitN(path, ".", 2)[0]
+		root, _, _ := strings.Cut(path, ".")
 		if isReservedPayloadRoot(root) {
 			return fmt.Errorf("payload target path %q uses reserved root %q", path, root)
 		}
@@ -120,7 +121,7 @@ func validateRuntimeExpression(expr string) error {
 		if strings.TrimSpace(spec) == "" {
 			return fmt.Errorf("invalid runtime expression %q: missing width offsets", expr)
 		}
-		for _, part := range strings.Split(spec, ",") {
+		for part := range strings.SplitSeq(spec, ",") {
 			value := strings.TrimSpace(part)
 			if value == "" {
 				return fmt.Errorf("invalid runtime expression %q: empty width offset", expr)

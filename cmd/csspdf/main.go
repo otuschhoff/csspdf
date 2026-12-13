@@ -9,6 +9,13 @@ import (
 	"path/filepath"
 )
 
+const (
+	exitOK        = 0
+	exitError     = 1
+	exitUsage     = 2
+	outputDirPerm = 0o750
+)
+
 func main() {
 	os.Exit(runCLI(os.Args[0], os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -17,7 +24,7 @@ func runCLI(program string, args []string, stdout, stderr io.Writer) int {
 	program = filepath.Base(program)
 	if len(args) == 0 {
 		printCLIUsage(stderr, program)
-		return 2
+		return exitUsage
 	}
 
 	switch args[0] {
@@ -29,14 +36,14 @@ func runCLI(program string, args []string, stdout, stderr io.Writer) int {
 		return runPDFDump(program+" pdfdump", args[1:], stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintf(stdout, "%s version %s\n", program, version)
-		return 0
+		return exitOK
 	case "help", "-h", "--help":
 		printCLIUsage(stdout, program)
-		return 0
+		return exitOK
 	default:
 		fmt.Fprintf(stderr, "Error: unknown command %q\n\n", args[0])
 		printCLIUsage(stderr, program)
-		return 2
+		return exitUsage
 	}
 }
 

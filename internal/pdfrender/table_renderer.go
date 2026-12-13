@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -82,7 +83,7 @@ type CellDef struct {
 	FontColor     string
 	Background    string
 	LineHeight    float64
-	Value         interface{}
+	Value         any
 	Type          string
 	Align         string
 	PaddingTop    float64
@@ -107,10 +108,10 @@ const (
 // RenderTable renders a table at the current PDF cursor position.
 func (tr *TableRenderer) RenderTable(table *TableDef) error {
 	if table == nil {
-		return fmt.Errorf("table cannot be nil")
+		return errors.New("table cannot be nil")
 	}
 	if len(table.Columns) == 0 {
-		return fmt.Errorf("table must define at least one column")
+		return errors.New("table must define at least one column")
 	}
 
 	startX := tr.pdf.GetX()
@@ -172,10 +173,10 @@ func tableRowDecoration(row RowDef) (string, bool) {
 // (excluding the trailing 5pt cursor gap).
 func (tr *TableRenderer) MeasureTableHeight(table *TableDef) (float64, error) {
 	if table == nil {
-		return 0, fmt.Errorf("table cannot be nil")
+		return 0, errors.New("table cannot be nil")
 	}
 	if len(table.Columns) == 0 {
-		return 0, fmt.Errorf("table must define at least one column")
+		return 0, errors.New("table must define at least one column")
 	}
 	rowHeights, err := tr.resolvedRowHeights(table)
 	if err != nil {
@@ -239,7 +240,7 @@ func (tr *TableRenderer) normalizeTableTextForCurrentFont(text string) string {
 	if encoded, ok := tr.encodedTextCache[text]; ok {
 		return encoded
 	}
-	encoded := tableEncodePDFTextLatin1(text)
+	encoded := encodePDFTextLatin1(text)
 	tr.encodedTextCache[text] = encoded
 	return encoded
 }
@@ -405,20 +406,22 @@ func normalizeTableFontStyle(style string) string {
 	if len(fields) == 0 {
 		fields = []string{up}
 	}
-	var markers string
+	var markers strings.Builder
 	markerByField := map[string]string{
 		"B": "B", "BOLD": "B", "700": "B", "800": "B", "900": "B",
 		"I": "I", "ITALIC": "I", "OBLIQUE": "I",
 		"U": "U", "UNDERLINE": "U",
 	}
+	var markersSb414 strings.Builder
 	for _, field := range fields {
 		if marker := markerByField[field]; marker != "" {
-			markers += marker
+			markersSb414.WriteString(marker)
 		} else if strings.Trim(field, "BIU") == "" {
-			markers += field
+			markers.WriteString(field)
 		}
 	}
-	return orderedTableFontStyle(markers)
+	markers.WriteString(markersSb414.String())
+	return orderedTableFontStyle(markers.String())
 }
 
 func orderedTableFontStyle(markers string) string {

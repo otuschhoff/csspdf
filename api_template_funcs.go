@@ -2,6 +2,7 @@ package csspdf
 
 import (
 	htmltmpl "html/template"
+	"maps"
 	"strings"
 	"time"
 
@@ -28,12 +29,8 @@ func DefaultTemplateFuncMapWithContext(ctx FuncContext) htmltmpl.FuncMap {
 	}
 	currency := resolveCurrencyMeta(ctx.DefaultCurrencyCode)
 	funcs := dateTemplateFuncs(ctx, nowFn)
-	for name, function := range aggregateTemplateFuncs() {
-		funcs[name] = function
-	}
-	for name, function := range currencyTemplateFuncs(currency) {
-		funcs[name] = function
-	}
+	maps.Copy(funcs, aggregateTemplateFuncs())
+	maps.Copy(funcs, currencyTemplateFuncs(currency))
 	return funcs
 }
 

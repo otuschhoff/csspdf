@@ -63,8 +63,7 @@ func diagnostic(code DiagnosticCode, stage string, err error) error {
 	if err == nil {
 		return nil
 	}
-	var existing *DiagnosticError
-	if errors.As(err, &existing) {
+	if _, ok := errors.AsType[*DiagnosticError](err); ok {
 		return err
 	}
 	return &DiagnosticError{Code: code, Stage: stage, Err: err}

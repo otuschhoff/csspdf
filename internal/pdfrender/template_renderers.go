@@ -395,6 +395,8 @@ func flowBlockMargins(node pdfdom.PDFElementNode, table *TableDef) (float64, flo
 	return top, bottom
 }
 
+const headingDefaultMarginRatio = 0.67
+
 func headingDefaultMargin(node pdfdom.PDFElementNode) float64 {
 	if node == nil {
 		return 0
@@ -403,7 +405,7 @@ func headingDefaultMargin(node pdfdom.PDFElementNode) float64 {
 	if style == nil || style.FontSize <= 0 {
 		return 0
 	}
-	return style.FontSize * 0.67
+	return style.FontSize * headingDefaultMarginRatio
 }
 
 func isVerticalMarginCollapsible(node pdfdom.PDFElementNode) bool {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -100,16 +101,16 @@ func TestUTF8Type0Font_ToUnicodeIsExplicitAndParsable(t *testing.T) {
 func extractToUnicodeRunes(pdfBytes []byte) (map[rune]bool, error) {
 	streamStart := bytes.Index(pdfBytes, []byte("begincmap"))
 	if streamStart < 0 {
-		return nil, fmt.Errorf("begincmap marker not found")
+		return nil, errors.New("begincmap marker not found")
 	}
 	streamEnd := bytes.Index(pdfBytes[streamStart:], []byte("endcmap"))
 	if streamEnd < 0 {
-		return nil, fmt.Errorf("endcmap marker not found")
+		return nil, errors.New("endcmap marker not found")
 	}
 
 	matches := toUnicodeMappingPattern.FindAllSubmatch(pdfBytes[streamStart:streamStart+streamEnd], -1)
 	if len(matches) == 0 {
-		return nil, fmt.Errorf("no bfchar mappings found")
+		return nil, errors.New("no bfchar mappings found")
 	}
 
 	runes := make(map[rune]bool, len(matches))

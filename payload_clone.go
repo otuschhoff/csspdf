@@ -1,5 +1,7 @@
 package csspdf
 
+import "maps"
+
 func cloneFlow(flow Flow) Flow {
 	return Flow{
 		MainFlow:   cloneSections(flow.MainFlow),
@@ -36,9 +38,7 @@ func cloneStringMap(source map[string]string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(source))
-	for key, value := range source {
-		out[key] = value
-	}
+	maps.Copy(out, source)
 	return out
 }
 

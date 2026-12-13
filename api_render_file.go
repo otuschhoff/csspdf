@@ -2,6 +2,7 @@ package csspdf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -16,7 +17,7 @@ func RenderToFile(input RenderInput, outputPath string) error {
 // RenderToFileContext renders and atomically writes a PDF with cancellation.
 func RenderToFileContext(ctx context.Context, input RenderInput, outputPath string) error {
 	if strings.TrimSpace(outputPath) == "" {
-		return fmt.Errorf("output path is required")
+		return errors.New("output path is required")
 	}
 	pdf, err := RenderToBytesContext(ctx, input)
 	if err != nil {

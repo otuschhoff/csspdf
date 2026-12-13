@@ -211,7 +211,11 @@ check_forbidden_imports() {
   fi
 
   local out
-  out="$(rg -n --glob '*.go' "$pattern" "$scope" || true)"
+  if command -v rg >/dev/null 2>&1; then
+    out="$(rg -n --glob '*.go' "$pattern" "$scope" || true)"
+  else
+    out="$(grep -rnE --include='*.go' "$pattern" "$scope" || true)"
+  fi
   if [[ -n "$out" ]]; then
     echo "Architecture violation: ${label}"
     echo "$out"

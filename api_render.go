@@ -3,6 +3,7 @@ package csspdf
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -26,7 +27,7 @@ func RenderWithInput(input RenderInput) error {
 // RenderWithInputContext renders using a fully specified input and context.
 func RenderWithInputContext(ctx context.Context, input RenderInput) error {
 	if strings.TrimSpace(input.OutputPath) == "" {
-		return fmt.Errorf("output path is required")
+		return errors.New("output path is required")
 	}
 	return RenderToFileContext(ctx, input, input.OutputPath)
 }
@@ -39,10 +40,10 @@ func RenderToWriter(input RenderInput, out io.Writer) error {
 // RenderToWriterContext renders a PDF to out with cancellation and budgets.
 func RenderToWriterContext(ctx context.Context, input RenderInput, out io.Writer) error {
 	if out == nil {
-		return fmt.Errorf("output writer is required")
+		return errors.New("output writer is required")
 	}
 	if ctx == nil {
-		return fmt.Errorf("render context is required")
+		return errors.New("render context is required")
 	}
 	limits, err := normalizeRenderLimits(input.Limits)
 	if err != nil {

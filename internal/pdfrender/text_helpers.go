@@ -1,11 +1,14 @@
 package pdfrender
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 func (e *PDFTextEngine) maximumTextWidth(lines []string) float64 {
@@ -123,11 +126,11 @@ func htmlLengthToFloat(node PDFElementNode, keys ...string) float64 {
 
 func resolveImageElement(node PDFElementNode, fallbackWidth float64, searchDirs []string, deferResolution bool) (string, float64, float64, float64, float64, error) {
 	if node == nil {
-		return "", 0, 0, 0, 0, fmt.Errorf("image node cannot be nil")
+		return "", 0, 0, 0, 0, errors.New("image node cannot be nil")
 	}
 	source, ok := node.Attribute("src")
 	if !ok || strings.TrimSpace(source) == "" {
-		return "", 0, 0, 0, 0, fmt.Errorf("img missing src attribute")
+		return "", 0, 0, 0, 0, errors.New("img missing src attribute")
 	}
 	var path string
 	if deferResolution {
@@ -197,8 +200,19 @@ func imageTypeFromPath(path string) string {
 	}
 }
 
+//nolint:gochecknoglobals // read-only CP-1252 lookup table on hot text encoding path
+var cp1252ByRune = map[rune]byte{
+	'€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87,
+	'ˆ': 0x88, '‰': 0x89, 'Š': 0x8A, '‹': 0x8B, 'Œ': 0x8C, 'Ž': 0x8E,
+	'\u2018': 0x91, '\u2019': 0x92, '\u201C': 0x93, '\u201D': 0x94,
+	'•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99,
+	'š': 0x9A, '›': 0x9B, 'œ': 0x9C, 'ž': 0x9E, 'Ÿ': 0x9F,
+}
+
 func encodePDFTextLatin1(text string) string {
-	cp1252 := map[rune]byte{'€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, 'ˆ': 0x88, '‰': 0x89, 'Š': 0x8A, '‹': 0x8B, 'Œ': 0x8C, 'Ž': 0x8E, '\u2018': 0x91, '\u2019': 0x92, '\u201C': 0x93, '\u201D': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9A, '›': 0x9B, 'œ': 0x9C, 'ž': 0x9E, 'Ÿ': 0x9F}
+	if text == "" {
+		return ""
+	}
 	var builder strings.Builder
 	builder.Grow(len(text))
 	for _, character := range text {
@@ -207,8 +221,8 @@ func encodePDFTextLatin1(text string) string {
 			builder.WriteRune(character)
 		case character >= 0 && character <= 0xFF:
 			builder.WriteByte(byte(character))
-		case cp1252[character] != 0:
-			builder.WriteByte(cp1252[character])
+		case cp1252ByRune[character] != 0:
+			builder.WriteByte(cp1252ByRune[character])
 		default:
 			builder.WriteByte('?')
 		}
@@ -234,22 +248,72 @@ func htmlNormaliseTextAlign(value string) TextAlign {
 }
 
 func htmlParseBorderShorthand(value string) (float64, string, string) {
-	var width float64
-	var style, color string
-	for _, part := range strings.Fields(strings.ToLower(strings.TrimSpace(value))) {
-		switch part {
-		case "none", "solid", "dashed", "dotted", "double":
-			style = part
-		default:
-			number := strings.TrimSuffix(strings.TrimSuffix(part, "px"), "pt")
-			if parsed, err := strconv.ParseFloat(strings.TrimSpace(number), 64); err == nil {
-				width = parsed
-			} else {
-				color = part
-			}
+	return templateload.ParseBorderShorthand(value)
+}
+
+type elementSpacing struct {
+	marginTop, marginBottom                              float64
+	paddingTop, paddingRight, paddingBottom, paddingLeft float64
+}
+
+func elementSpacingFor(node PDFElementNode, style PDFTextStyle) elementSpacing {
+	switch node.ElementType() {
+	case "div":
+		return divElementSpacing(node)
+	case "h1":
+		return elementSpacing{
+			marginTop:    elementMargin(node, "marginTop", "margin-top", style.FontSize*headingDefaultMarginRatio),
+			marginBottom: elementMargin(node, "marginBottom", "margin-bottom", style.FontSize*headingDefaultMarginRatio),
 		}
+	default:
+		return elementSpacing{}
 	}
-	return width, style, color
+}
+
+func divElementSpacing(node PDFElementNode) elementSpacing {
+	padding := htmlLengthToFloat(node, "padding")
+	spacing := elementSpacing{
+		marginTop:     htmlLengthToFloat(node, "marginTop", "margin-top"),
+		marginBottom:  htmlLengthToFloat(node, "marginBottom", "margin-bottom"),
+		paddingTop:    padding,
+		paddingRight:  padding,
+		paddingBottom: padding,
+		paddingLeft:   padding,
+	}
+	if value := htmlLengthToFloat(node, "paddingTop", "padding-top"); value > 0 {
+		spacing.paddingTop = value
+	}
+	if value := htmlLengthToFloat(node, "paddingRight", "padding-right"); value > 0 {
+		spacing.paddingRight = value
+	}
+	if value := htmlLengthToFloat(node, "paddingBottom", "padding-bottom"); value > 0 {
+		spacing.paddingBottom = value
+	}
+	if value := htmlLengthToFloat(node, "paddingLeft", "padding-left"); value > 0 {
+		spacing.paddingLeft = value
+	}
+	return spacing
+}
+
+func elementMargin(node PDFElementNode, camel, kebab string, fallback float64) float64 {
+	if _, ok := node.Attribute(camel); ok {
+		return htmlLengthToFloat(node, camel, kebab)
+	}
+	if _, ok := node.Attribute(kebab); ok {
+		return htmlLengthToFloat(node, camel, kebab)
+	}
+	return fallback
+}
+
+func (spacing elementSpacing) inset(box PDFTextBox) PDFTextBox {
+	box.X, box.Y = box.X+spacing.paddingLeft, box.Y+spacing.paddingTop
+	if box.Width > 0 {
+		box.Width = pdfMax(0, box.Width-spacing.paddingLeft-spacing.paddingRight)
+	}
+	if box.Height > 0 {
+		box.Height = pdfMax(0, box.Height-spacing.paddingTop-spacing.paddingBottom)
+	}
+	return box
 }
 
 func pdfMax(left, right float64) float64 {

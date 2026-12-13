@@ -1,7 +1,7 @@
 package csspdf
 
 import (
-	"fmt"
+	"errors"
 	"strings"
 )
 
@@ -33,7 +33,7 @@ func composeTemplateHTML(layers []HTMLLayer, legacyHTML string) (string, error) 
 
 	composed := strings.TrimSpace(b.String())
 	if composed == "" {
-		return "", fmt.Errorf("template HTML must not be empty")
+		return "", errors.New("template HTML must not be empty")
 	}
 	return composed, nil
 }
@@ -66,7 +66,7 @@ func composeTemplateCSS(layers []CSSLayer, legacyCSS string) (string, error) {
 
 	composed := strings.TrimSpace(b.String())
 	if composed == "" {
-		return "", fmt.Errorf("template CSS must not be empty")
+		return "", errors.New("template CSS must not be empty")
 	}
 	return composed, nil
 }

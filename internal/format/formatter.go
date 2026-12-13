@@ -18,23 +18,31 @@ type Formatter struct {
 	currency string
 }
 
-func lookupCurrencySymbol(code string) (string, bool) {
-	switch code {
-	case "AUD", "CAD", "USD":
-		return "$", true
-	case "CHF":
-		return "CHF", true
-	case "CNY", "JPY":
-		return "\u00a5", true
-	case "EUR":
-		return "\u20ac", true
-	case "GBP":
-		return "\u00a3", true
-	case "NOK", "SEK":
-		return "kr", true
-	default:
-		return "", false
-	}
+// CurrencyMeta describes display metadata for a known ISO-4217 currency code.
+type CurrencyMeta struct {
+	Code   string
+	Symbol string
+	Name   string
+}
+
+//nolint:gochecknoglobals // read-only ISO-4217 currency metadata lookup table
+var currencyMetaByCode = map[string]CurrencyMeta{
+	"AUD": {Code: "AUD", Symbol: "$", Name: "Australian Dollar"},
+	"CAD": {Code: "CAD", Symbol: "$", Name: "Canadian Dollar"},
+	"CHF": {Code: "CHF", Symbol: "CHF", Name: "Swiss Franc"},
+	"CNY": {Code: "CNY", Symbol: "\u00a5", Name: "Chinese Yuan"},
+	"EUR": {Code: "EUR", Symbol: "\u20ac", Name: "Euro"},
+	"GBP": {Code: "GBP", Symbol: "\u00a3", Name: "British Pound"},
+	"JPY": {Code: "JPY", Symbol: "\u00a5", Name: "Japanese Yen"},
+	"NOK": {Code: "NOK", Symbol: "kr", Name: "Norwegian Krone"},
+	"SEK": {Code: "SEK", Symbol: "kr", Name: "Swedish Krona"},
+	"USD": {Code: "USD", Symbol: "$", Name: "US Dollar"},
+}
+
+// LookupCurrencyMeta returns display metadata for a known ISO-4217 currency code.
+func LookupCurrencyMeta(code string) (CurrencyMeta, bool) {
+	meta, ok := currencyMetaByCode[strings.ToUpper(strings.TrimSpace(code))]
+	return meta, ok
 }
 
 func lookupCurrencyMinorUnits(code string) (int, bool) {
@@ -82,8 +90,8 @@ func displayCurrency(currency string) string {
 	if currency == "" {
 		return ""
 	}
-	if symbol, ok := lookupCurrencySymbol(strings.ToUpper(currency)); ok {
-		return symbol
+	if meta, ok := LookupCurrencyMeta(currency); ok {
+		return meta.Symbol
 	}
 	return currency
 }

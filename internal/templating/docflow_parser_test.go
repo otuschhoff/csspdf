@@ -1,12 +1,29 @@
 package templating
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	css "github.com/aymerick/douceur/css"
 	"golang.org/x/net/html"
 )
+
+func TestNilNodeHelpersAreSafe(t *testing.T) {
+	SetOrReplaceAttr(nil, "id", "x")
+	if got := FindFirst(nil, "div"); got != nil {
+		t.Fatalf("FindFirst(nil) = %v, want nil", got)
+	}
+	if got := FindFirstByID(nil, "div", "x"); got != nil {
+		t.Fatalf("FindFirstByID(nil) = %v, want nil", got)
+	}
+	if got := AttrVal(nil, "id"); got != "" {
+		t.Fatalf("AttrVal(nil) = %q, want empty", got)
+	}
+	if got := ElemChildren(nil); got != nil {
+		t.Fatalf("ElemChildren(nil) = %v, want nil", got)
+	}
+}
 
 func TestCSSDeclarationToAttr_MapsBreakProperties(t *testing.T) {
 	attr, value, ok := CSSDeclarationToAttr(&css.Declaration{Property: "break-before", Value: "page"})
@@ -166,10 +183,5 @@ func TestCSSSupportContract(t *testing.T) {
 }
 
 func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, want)
 }

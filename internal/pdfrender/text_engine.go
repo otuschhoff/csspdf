@@ -1,7 +1,7 @@
 package pdfrender
 
 import (
-	"fmt"
+	"errors"
 	"strings"
 
 	"github.com/otuschhoff/gofpdf"
@@ -96,10 +96,10 @@ func (e *PDFTextEngine) Measure(node PDFNode) (PDFTextMetrics, error) {
 
 func (e *PDFTextEngine) MeasureInBox(node PDFNode, box *PDFTextBox) (PDFTextMetrics, error) {
 	if e == nil || e.pdf == nil {
-		return PDFTextMetrics{}, fmt.Errorf("pdf text engine is not initialized")
+		return PDFTextMetrics{}, errors.New("pdf text engine is not initialized")
 	}
 	if node == nil {
-		return PDFTextMetrics{}, fmt.Errorf("node cannot be nil")
+		return PDFTextMetrics{}, errors.New("node cannot be nil")
 	}
 	_, metrics, err := e.layoutNode(node, e.defaultStyle, resolveBox(box))
 	return metrics, err
@@ -111,10 +111,10 @@ func (e *PDFTextEngine) Render(node PDFNode) (PDFTextMetrics, error) {
 
 func (e *PDFTextEngine) RenderInBox(node PDFNode, box *PDFTextBox) (PDFTextMetrics, error) {
 	if e == nil || e.pdf == nil {
-		return PDFTextMetrics{}, fmt.Errorf("pdf text engine is not initialized")
+		return PDFTextMetrics{}, errors.New("pdf text engine is not initialized")
 	}
 	if node == nil {
-		return PDFTextMetrics{}, fmt.Errorf("node cannot be nil")
+		return PDFTextMetrics{}, errors.New("node cannot be nil")
 	}
 	planned, metrics, err := e.layoutNode(node, e.defaultStyle, resolveBox(box))
 	if err != nil {
@@ -169,13 +169,13 @@ func (e *PDFTextEngine) layoutNode(node PDFNode, parentStyle PDFTextStyle, box P
 		return e.layoutValueNode(n.Format(e.formatter), n.ElementStyle(), parentStyle, box)
 	case PDFElementNode:
 		if strings.TrimSpace(n.ElementType()) == "" {
-			return nil, PDFTextMetrics{}, fmt.Errorf("PDFElementNode type must be set")
+			return nil, PDFTextMetrics{}, errors.New("PDFElementNode type must be set")
 		}
 		return e.layoutElementNode(n, parentStyle, box)
 	case *PDFTextNode:
 		return e.layoutTextNode(n, parentStyle, box)
 	default:
-		return nil, PDFTextMetrics{}, fmt.Errorf("unsupported PDF node type")
+		return nil, PDFTextMetrics{}, errors.New("unsupported PDF node type")
 	}
 }
 
@@ -269,68 +269,6 @@ func (e *PDFTextEngine) layoutElementNode(node PDFElementNode, parentStyle PDFTe
 	totalMetrics.Width += spacing.paddingLeft + spacing.paddingRight
 	totalMetrics.Height += spacing.marginTop + spacing.marginBottom + spacing.paddingTop + spacing.paddingBottom
 	return plan, totalMetrics, nil
-}
-
-type elementSpacing struct{ marginTop, marginBottom, paddingTop, paddingRight, paddingBottom, paddingLeft float64 }
-
-func elementSpacingFor(node PDFElementNode, style PDFTextStyle) elementSpacing {
-	switch node.ElementType() {
-	case "div":
-		return divElementSpacing(node)
-	case "h1":
-		return elementSpacing{
-			marginTop:    elementMargin(node, "marginTop", "margin-top", style.FontSize*0.67),
-			marginBottom: elementMargin(node, "marginBottom", "margin-bottom", style.FontSize*0.67),
-		}
-	default:
-		return elementSpacing{}
-	}
-}
-
-func divElementSpacing(node PDFElementNode) elementSpacing {
-	padding := htmlLengthToFloat(node, "padding")
-	spacing := elementSpacing{
-		marginTop:     htmlLengthToFloat(node, "marginTop", "margin-top"),
-		marginBottom:  htmlLengthToFloat(node, "marginBottom", "margin-bottom"),
-		paddingTop:    padding,
-		paddingRight:  padding,
-		paddingBottom: padding,
-		paddingLeft:   padding,
-	}
-	if value := htmlLengthToFloat(node, "paddingTop", "padding-top"); value > 0 {
-		spacing.paddingTop = value
-	}
-	if value := htmlLengthToFloat(node, "paddingRight", "padding-right"); value > 0 {
-		spacing.paddingRight = value
-	}
-	if value := htmlLengthToFloat(node, "paddingBottom", "padding-bottom"); value > 0 {
-		spacing.paddingBottom = value
-	}
-	if value := htmlLengthToFloat(node, "paddingLeft", "padding-left"); value > 0 {
-		spacing.paddingLeft = value
-	}
-	return spacing
-}
-
-func elementMargin(node PDFElementNode, camel, kebab string, fallback float64) float64 {
-	if _, ok := node.Attribute(camel); ok {
-		return htmlLengthToFloat(node, camel, kebab)
-	}
-	if _, ok := node.Attribute(kebab); ok {
-		return htmlLengthToFloat(node, camel, kebab)
-	}
-	return fallback
-}
-
-func (spacing elementSpacing) inset(box PDFTextBox) PDFTextBox {
-	box.X, box.Y = box.X+spacing.paddingLeft, box.Y+spacing.paddingTop
-	if box.Width > 0 {
-		box.Width = pdfMax(0, box.Width-spacing.paddingLeft-spacing.paddingRight)
-	}
-	if box.Height > 0 {
-		box.Height = pdfMax(0, box.Height-spacing.paddingTop-spacing.paddingBottom)
-	}
-	return box
 }
 
 func applyElementDecoration(plan *textPlan, node PDFElementNode) {

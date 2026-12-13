@@ -2,6 +2,7 @@ package pdfrender
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -89,10 +90,10 @@ func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i
 		return nil, fmt.Errorf("initialize PDF layout: %w", err)
 	}
 	if options.MaxPages < 0 {
-		return nil, fmt.Errorf("maximum pages must not be negative")
+		return nil, errors.New("maximum pages must not be negative")
 	}
 	if options.MaxPages > 0 && options.MaxPages < 1 {
-		return nil, fmt.Errorf("maximum pages must allow the first page")
+		return nil, errors.New("maximum pages must allow the first page")
 	}
 	if err := loadDefaultFontSet(pdf, options.FontRegistrations); err != nil {
 		return nil, err
@@ -459,12 +460,12 @@ func normalizedTemplateFactories(factories map[string]TemplateFactory) map[strin
 // means the caller should NOT advance the flow cursor), and any error.
 func (l *LayoutPDF) RenderUseTemplateElement(elem *pdfdom.ElemUseTemplate, fallbackX, fallbackY float64) (float64, bool, error) {
 	if elem == nil {
-		return 0, false, fmt.Errorf("use-template element is nil")
+		return 0, false, errors.New("use-template element is nil")
 	}
 
 	name, ok := elem.Attribute("name")
 	if !ok || strings.TrimSpace(name) == "" {
-		return 0, false, fmt.Errorf("use-template missing name attribute")
+		return 0, false, errors.New("use-template missing name attribute")
 	}
 
 	x, hasX := templateElementLength(elem, "x", fallbackX)

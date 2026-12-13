@@ -65,7 +65,7 @@ func TestSemanticPDFRunningFooterPersistsAcrossPages(t *testing.T) {
 	footer.SetAttribute("position", "running(site-footer)")
 	footer.SetAttribute("height", "20")
 	var text strings.Builder
-	for line := 0; line < 80; line++ {
+	for line := range 80 {
 		fmt.Fprintf(&text, "FOOTER-LINE-%03d\n", line)
 	}
 	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{footer, textDiv(t, text.String())}); err != nil {
@@ -92,7 +92,7 @@ func TestSemanticPDFValidatesPaginatedTableAndText(t *testing.T) {
 	pdfBytes := outputLayoutPDF(t, layout)
 	pages := validateAndExtractPDF(t, pdfBytes, layout.totalPages)
 	allContent := strings.Join(pages, "\n")
-	for row := 0; row < 100; row++ {
+	for row := range 100 {
 		marker := fmt.Sprintf("ROW-%03d", row)
 		if count := strings.Count(allContent, marker); count != 1 {
 			t.Fatalf("marker %q occurs %d times in parsed content, want once", marker, count)
@@ -109,7 +109,7 @@ func TestSemanticPDFValidatesLongTextContinuation(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	layout.PDF.SetCompression(false)
 	var text strings.Builder
-	for line := 0; line < 80; line++ {
+	for line := range 80 {
 		if line > 0 {
 			text.WriteByte('\n')
 		}
@@ -121,7 +121,7 @@ func TestSemanticPDFValidatesLongTextContinuation(t *testing.T) {
 	pdfBytes := outputLayoutPDF(t, layout)
 	pages := validateAndExtractPDF(t, pdfBytes, layout.totalPages)
 	allContent := strings.Join(pages, "\n")
-	for line := 0; line < 80; line++ {
+	for line := range 80 {
 		marker := fmt.Sprintf("SEMANTIC-%03d", line)
 		if count := strings.Count(allContent, marker); count != 1 {
 			t.Fatalf("marker %q occurs %d times in parsed content, want once", marker, count)

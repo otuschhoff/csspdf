@@ -3,6 +3,7 @@
 package i18n
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -59,7 +60,7 @@ func flattenTranslationNode(node any, prefix, locale string, out map[string]stri
 		return flattenTranslationMap(typed, prefix, locale, out)
 	case string:
 		if prefix == "" {
-			return fmt.Errorf("string value found at root")
+			return errors.New("string value found at root")
 		}
 		out[prefix] = typed
 		return nil

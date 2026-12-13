@@ -1,7 +1,7 @@
 // Package pdfdom defines typed PDF DOM elements and HTML/CSS fragment parsers.
 package pdfdom
 
-import "fmt"
+import "errors"
 
 // ValueFormatter formats typed domain values for rendering.
 // Implemented by *invoice.Formatter; defined here to avoid an import cycle.
@@ -362,7 +362,7 @@ func (e *ElemDiv) validateChild(child PDFNode) error {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return fmt.Errorf("div child must be PDFElementNode or PDFTextNode")
+		return errors.New("div child must be PDFElementNode or PDFTextNode")
 	}
 }
 
@@ -371,7 +371,7 @@ func (e *ElemSpan) validateChild(child PDFNode) error {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return fmt.Errorf("span child must be PDFElementNode or PDFTextNode")
+		return errors.New("span child must be PDFElementNode or PDFTextNode")
 	}
 }
 
@@ -380,7 +380,7 @@ func (e *ElemH1) validateChild(child PDFNode) error {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return fmt.Errorf("h1 child must be PDFElementNode or PDFTextNode")
+		return errors.New("h1 child must be PDFElementNode or PDFTextNode")
 	}
 }
 
@@ -389,7 +389,7 @@ func (e *ElemH2) validateChild(child PDFNode) error {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return fmt.Errorf("h2 child must be PDFElementNode or PDFTextNode")
+		return errors.New("h2 child must be PDFElementNode or PDFTextNode")
 	}
 }
 
@@ -398,7 +398,7 @@ func (e *ElemH3) validateChild(child PDFNode) error {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return fmt.Errorf("h3 child must be PDFElementNode or PDFTextNode")
+		return errors.New("h3 child must be PDFElementNode or PDFTextNode")
 	}
 }
 
@@ -406,14 +406,14 @@ func (e *ElemUl) validateChild(child PDFNode) error {
 	if _, ok := child.(*ElemLi); ok {
 		return nil
 	}
-	return fmt.Errorf("ul child must be ElemLi")
+	return errors.New("ul child must be ElemLi")
 }
 
 func (e *ElemOl) validateChild(child PDFNode) error {
 	if _, ok := child.(*ElemLi); ok {
 		return nil
 	}
-	return fmt.Errorf("ol child must be ElemLi")
+	return errors.New("ol child must be ElemLi")
 }
 
 func (e *ElemLi) validateChild(child PDFNode) error {
@@ -421,43 +421,43 @@ func (e *ElemLi) validateChild(child PDFNode) error {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return fmt.Errorf("li child must be PDFElementNode or PDFTextNode")
+		return errors.New("li child must be PDFElementNode or PDFTextNode")
 	}
 }
 
 func (e *ElemBr) validateChild(_ PDFNode) error {
-	return fmt.Errorf("br may not have children")
+	return errors.New("br may not have children")
 }
 
 func (e *ElemImg) validateChild(_ PDFNode) error {
-	return fmt.Errorf("img may not have children")
+	return errors.New("img may not have children")
 }
 
 func (e *ElemUseTemplate) validateChild(_ PDFNode) error {
-	return fmt.Errorf("use-template may not have children")
+	return errors.New("use-template may not have children")
 }
 
 func (e *ElemCreateTemplate) validateChild(child PDFNode) error {
 	if _, ok := child.(PDFElementNode); !ok {
-		return fmt.Errorf("create-template children must be element nodes")
+		return errors.New("create-template children must be element nodes")
 	}
 	return nil
 }
 
 func (e *ElemCurrencyValue) validateChild(_ PDFNode) error {
-	return fmt.Errorf("currency-value may not have children")
+	return errors.New("currency-value may not have children")
 }
 
 func (e *ElemDateValue) validateChild(_ PDFNode) error {
-	return fmt.Errorf("date-value may not have children")
+	return errors.New("date-value may not have children")
 }
 
 func (e *ElemDurationValue) validateChild(_ PDFNode) error {
-	return fmt.Errorf("duration-value may not have children")
+	return errors.New("duration-value may not have children")
 }
 
 func (e *ElemManDaysValue) validateChild(_ PDFNode) error {
-	return fmt.Errorf("man-days-value may not have children")
+	return errors.New("man-days-value may not have children")
 }
 
 func (e *ElemTable) validateChild(child PDFNode) error {
@@ -465,7 +465,7 @@ func (e *ElemTable) validateChild(child PDFNode) error {
 	case *ElemColgroup, *ElemThead, *ElemTbody, *ElemTr:
 		return nil
 	default:
-		return fmt.Errorf("table child must be ElemColgroup, ElemThead, ElemTbody, or ElemTr")
+		return errors.New("table child must be ElemColgroup, ElemThead, ElemTbody, or ElemTr")
 	}
 }
 
@@ -473,25 +473,25 @@ func (e *ElemColgroup) validateChild(child PDFNode) error {
 	if _, ok := child.(*ElemCol); ok {
 		return nil
 	}
-	return fmt.Errorf("colgroup child must be ElemCol")
+	return errors.New("colgroup child must be ElemCol")
 }
 
 func (e *ElemCol) validateChild(_ PDFNode) error {
-	return fmt.Errorf("col may not have children")
+	return errors.New("col may not have children")
 }
 
 func (e *ElemThead) validateChild(child PDFNode) error {
 	if _, ok := child.(*ElemTr); ok {
 		return nil
 	}
-	return fmt.Errorf("thead child must be ElemTr")
+	return errors.New("thead child must be ElemTr")
 }
 
 func (e *ElemTbody) validateChild(child PDFNode) error {
 	if _, ok := child.(*ElemTr); ok {
 		return nil
 	}
-	return fmt.Errorf("tbody child must be ElemTr")
+	return errors.New("tbody child must be ElemTr")
 }
 
 func (e *ElemTr) validateChild(child PDFNode) error {
@@ -499,7 +499,7 @@ func (e *ElemTr) validateChild(child PDFNode) error {
 	case *ElemTd, *ElemTh:
 		return nil
 	}
-	return fmt.Errorf("tr child must be ElemTd or ElemTh")
+	return errors.New("tr child must be ElemTd or ElemTh")
 }
 
 func (e *ElemTd) validateChild(child PDFNode) error {
@@ -507,7 +507,7 @@ func (e *ElemTd) validateChild(child PDFNode) error {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return fmt.Errorf("td child must be PDFElementNode or PDFTextNode")
+		return errors.New("td child must be PDFElementNode or PDFTextNode")
 	}
 }
 
@@ -516,6 +516,6 @@ func (e *ElemTh) validateChild(child PDFNode) error {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return fmt.Errorf("th child must be PDFElementNode or PDFTextNode")
+		return errors.New("th child must be PDFElementNode or PDFTextNode")
 	}
 }
