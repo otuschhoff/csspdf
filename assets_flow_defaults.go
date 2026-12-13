@@ -81,25 +81,39 @@ func extractDefinedTemplateNames(htmlSources []string) ([]string, error) {
 	parsedNames := make(map[string]struct{})
 	orderedCandidates := make([]string, 0)
 	for index, htmlSource := range htmlSources {
-		tree := parse.New(fmt.Sprintf("source-%d", index))
-		tree.Mode = parse.SkipFuncCheck
-		parsed := make(map[string]*parse.Tree)
-		if _, err := tree.Parse(htmlSource, "{{", "}}", parsed); err != nil {
-			return nil, fmt.Errorf("failed to parse template source[%d]: %w", index, err)
+		names, candidates, err := parseTemplateSourceNames(index, htmlSource)
+		if err != nil {
+			return nil, err
 		}
-		for name := range parsed {
+		for name := range names {
 			parsedNames[name] = struct{}{}
 		}
-		for _, match := range templateDefinePattern.FindAllStringSubmatch(htmlSource, -1) {
-			if len(match) == 2 {
-				orderedCandidates = append(orderedCandidates, match[1])
-			}
+		orderedCandidates = append(orderedCandidates, candidates...)
+	}
+	return filterOrderedTemplateNames(orderedCandidates, parsedNames), nil
+}
+
+func parseTemplateSourceNames(index int, htmlSource string) (map[string]*parse.Tree, []string, error) {
+	tree := parse.New(fmt.Sprintf("source-%d", index))
+	tree.Mode = parse.SkipFuncCheck
+	parsed := make(map[string]*parse.Tree)
+	if _, err := tree.Parse(htmlSource, "{{", "}}", parsed); err != nil {
+		return nil, nil, fmt.Errorf("failed to parse template source[%d]: %w", index, err)
+	}
+	matches := templateDefinePattern.FindAllStringSubmatch(htmlSource, -1)
+	candidates := make([]string, 0, len(matches))
+	for _, match := range matches {
+		if len(match) == 2 {
+			candidates = append(candidates, match[1])
 		}
 	}
+	return parsed, candidates, nil
+}
 
-	seen := make(map[string]struct{}, len(orderedCandidates))
-	out := make([]string, 0, len(orderedCandidates))
-	for _, candidate := range orderedCandidates {
+func filterOrderedTemplateNames(candidates []string, parsedNames map[string]struct{}) []string {
+	seen := make(map[string]struct{}, len(candidates))
+	out := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
 		name := strings.TrimSpace(candidate)
 		if name == "" {
 			continue
@@ -113,7 +127,7 @@ func extractDefinedTemplateNames(htmlSources []string) ([]string, error) {
 		seen[name] = struct{}{}
 		out = append(out, name)
 	}
-	return out, nil
+	return out
 }
 
 func defaultPageNumberTemplateName(templateNames []string) string {

@@ -25,32 +25,13 @@ func (l *LayoutPDF) RenderCreateTemplateElement(elem *pdfdom.ElemCreateTemplate)
 	height := floatAttributeOrDefault(elem, "height", 0, false)
 
 	children := elem.ElementChildren()
-	i18nInst := l.I18n
 	var templateErr error
 	template := l.PDF.CreateTemplateCustomNamed(
 		gofpdf.PointType{X: x, Y: y},
 		gofpdf.SizeType{Wd: width, Ht: height},
 		name,
 		func(template *gofpdf.Tpl) {
-			engine := l.newTextEngine(&template.Fpdf, i18nInst)
-			currentY := y
-			for _, child := range children {
-				if templateErr != nil {
-					return
-				}
-				childElem, ok := child.(pdfdom.PDFElementNode)
-				if !ok {
-					continue
-				}
-				metrics, err := engine.RenderInBox(childElem, &pdfdom.PDFTextBox{
-					X: x, Y: currentY, Width: width, Fit: pdfdom.TextFitWrap,
-				})
-				if err != nil {
-					templateErr = fmt.Errorf("create-template %q: failed to render child: %w", name, err)
-					continue
-				}
-				currentY += metrics.Height
-			}
+			templateErr = l.renderTemplateChildren(template, name, children, x, y, width)
 		},
 	)
 	if templateErr != nil {
@@ -61,5 +42,24 @@ func (l *LayoutPDF) RenderCreateTemplateElement(elem *pdfdom.ElemCreateTemplate)
 		l.userTemplates = make(map[string]gofpdf.Template)
 	}
 	l.userTemplates[name] = template
+	return nil
+}
+
+func (l *LayoutPDF) renderTemplateChildren(template *gofpdf.Tpl, name string, children []pdfdom.PDFNode, x, y, width float64) error {
+	engine := l.newTextEngine(&template.Fpdf, l.I18n)
+	currentY := y
+	for _, child := range children {
+		childElem, ok := child.(pdfdom.PDFElementNode)
+		if !ok {
+			continue
+		}
+		metrics, err := engine.RenderInBox(childElem, &pdfdom.PDFTextBox{
+			X: x, Y: currentY, Width: width, Fit: pdfdom.TextFitWrap,
+		})
+		if err != nil {
+			return fmt.Errorf("create-template %q: failed to render child: %w", name, err)
+		}
+		currentY += metrics.Height
+	}
 	return nil
 }

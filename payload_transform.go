@@ -52,29 +52,37 @@ func transformGenericSection(section Section, ctx transformContext) (map[string]
 	payload["locale"] = locale
 
 	if ctx.Layout != nil && ctx.Layout.I18n != nil {
-		vars := extractStringVarsFromSourcePaths(ctx.Source, section.Payload.I18nVars)
-		i18nData := ctx.Layout.I18n.TemplateData(vars)
-		if ctx.Input.EnableI18nTemplateMacros {
-			macroPayload, err := asJSONObject(payload)
-			if err != nil {
-				return nil, fmt.Errorf("failed to normalize macro payload: %w", err)
-			}
-			funcs := buildFuncMap(ctx.Input, strings.TrimSpace(ctx.Input.DefaultLocale), locale)
-			rendered, err := renderI18nTemplateNodeWithOptions(i18nData, funcs, map[string]any{
-				"Source": ctx.Source, "Payload": macroPayload, "locale": locale,
-			}, ctx.Context, ctx.Limits.TemplateOutputBytes)
-			if err != nil {
-				return nil, &DiagnosticError{Code: diagnosticCode(err, DiagnosticTemplate), Stage: "i18n-template", Section: section.Template, Err: fmt.Errorf("%w: %w", errI18nMacroExpansion, err)}
-			}
-			renderedMap, ok := rendered.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("unexpected rendered i18n payload type %T", rendered)
-			}
-			i18nData = renderedMap
+		i18nData, err := buildSectionI18nPayload(section, ctx, payload, locale)
+		if err != nil {
+			return nil, err
 		}
 		payload["i18n"] = i18nData
 	}
 	return payload, nil
+}
+
+func buildSectionI18nPayload(section Section, ctx transformContext, payload map[string]any, locale string) (map[string]any, error) {
+	vars := extractStringVarsFromSourcePaths(ctx.Source, section.Payload.I18nVars)
+	i18nData := ctx.Layout.I18n.TemplateData(vars)
+	if !ctx.Input.EnableI18nTemplateMacros {
+		return i18nData, nil
+	}
+	macroPayload, err := asJSONObject(payload)
+	if err != nil {
+		return nil, fmt.Errorf("failed to normalize macro payload: %w", err)
+	}
+	funcs := buildFuncMap(ctx.Input, strings.TrimSpace(ctx.Input.DefaultLocale), locale)
+	rendered, err := renderI18nTemplateNodeWithOptions(i18nData, funcs, map[string]any{
+		"Source": ctx.Source, "Payload": macroPayload, "locale": locale,
+	}, ctx.Context, ctx.Limits.TemplateOutputBytes)
+	if err != nil {
+		return nil, &DiagnosticError{Code: diagnosticCode(err, DiagnosticTemplate), Stage: "i18n-template", Section: section.Template, Err: fmt.Errorf("%w: %w", errI18nMacroExpansion, err)}
+	}
+	renderedMap, ok := rendered.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("unexpected rendered i18n payload type %T", rendered)
+	}
+	return renderedMap, nil
 }
 
 func buildImplicitPagePayload(ctx transformContext) map[string]any {

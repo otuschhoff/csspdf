@@ -20,31 +20,16 @@ func (state *docFlowState) renderPaginatedTable(node *pdfdom.ElemTable, initial 
 	xPos, yPos := initialX, initialY
 
 	for dataIndex < len(tableDef.Rows) {
-		rowHeights, err := state.layout.tableRenderer.resolvedRowHeights(tableDef)
+		nextIndex, advanced, err := state.renderPaginatedTableStep(node, &tableDef, &xPos, &yPos, headerCount, dataIndex, firstFragment)
 		if err != nil {
-			return fmt.Errorf("failed to measure table rows: %w", err)
+			return err
 		}
-		available := state.layout.CurrentFlowBottom() - yPos - tableDef.MarginBottom - tableCursorGap
-		fragmentRows, end, baseHeight := selectTableFragment(tableDef, rowHeights, headerCount, dataIndex, available, firstFragment)
-		if end == dataIndex {
-			if firstFragment && state.currentY > state.y {
-				var err error
-				tableDef, xPos, yPos, err = state.nextTablePage(node)
-				if err != nil {
-					return err
-				}
-				continue
-			}
-			return fmt.Errorf("table row %d height %.2f exceeds available content height %.2f with repeated headers", dataIndex, rowHeights[dataIndex], available-baseHeight)
+		if !advanced {
+			continue
 		}
-
-		if err := state.renderTableFragment(tableDef, fragmentRows, xPos, yPos, firstFragment); err != nil {
-			return fmt.Errorf("failed to render table fragment beginning at row %d: %w", dataIndex, err)
-		}
-		dataIndex = end
+		dataIndex = nextIndex
 		firstFragment = false
 		if dataIndex < len(tableDef.Rows) {
-			var err error
 			tableDef, xPos, yPos, err = state.nextTablePage(node)
 			if err != nil {
 				return err
@@ -55,6 +40,30 @@ func (state *docFlowState) renderPaginatedTable(node *pdfdom.ElemTable, initial 
 	state.currentY = state.layout.PDF.GetY()
 	state.pendingBottomMargin = tableDef.MarginBottom
 	return nil
+}
+
+func (state *docFlowState) renderPaginatedTableStep(node *pdfdom.ElemTable, tableDef **TableDef, xPos, yPos *float64, headerCount, dataIndex int, firstFragment bool) (int, bool, error) {
+	rowHeights, err := state.layout.tableRenderer.resolvedRowHeights(*tableDef)
+	if err != nil {
+		return dataIndex, false, fmt.Errorf("failed to measure table rows: %w", err)
+	}
+	available := state.layout.CurrentFlowBottom() - *yPos - (*tableDef).MarginBottom - tableCursorGap
+	fragmentRows, end, baseHeight := selectTableFragment(*tableDef, rowHeights, headerCount, dataIndex, available, firstFragment)
+	if end == dataIndex {
+		if firstFragment && state.currentY > state.y {
+			nextTable, nextX, nextY, pageErr := state.nextTablePage(node)
+			if pageErr != nil {
+				return dataIndex, false, pageErr
+			}
+			*tableDef, *xPos, *yPos = nextTable, nextX, nextY
+			return dataIndex, false, nil
+		}
+		return dataIndex, false, fmt.Errorf("table row %d height %.2f exceeds available content height %.2f with repeated headers", dataIndex, rowHeights[dataIndex], available-baseHeight)
+	}
+	if err := state.renderTableFragment(*tableDef, fragmentRows, *xPos, *yPos, firstFragment); err != nil {
+		return dataIndex, false, fmt.Errorf("failed to render table fragment beginning at row %d: %w", dataIndex, err)
+	}
+	return end, true, nil
 }
 
 func (state *docFlowState) renderTableFragment(table *TableDef, rows []RowDef, x, y float64, first bool) error {

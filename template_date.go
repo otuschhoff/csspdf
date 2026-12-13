@@ -11,67 +11,70 @@ import (
 
 func dateTemplateFuncs(ctx FuncContext, nowFn func() time.Time) htmltmpl.FuncMap {
 	return htmltmpl.FuncMap{
-		"now": func() time.Time {
-			return nowFn()
-		},
+		"now": nowFn,
 		"formatLocalizedDate": func(value any, style string, localeOverride ...string) string {
-			t, ok := parseTemplateTime(value)
-			if !ok {
-				return ""
-			}
-			locale := resolveTemplateLocale(localeOverride, ctx.PayloadLocale, ctx.DefaultLocale)
-			return FormatLocalizedTime(t, locale, style)
+			return formatTemplateLocalizedDate(value, style, localeOverride, ctx, nil)
 		},
 		"formatLocalizedDateOrNow": func(value any, style string, localeOverride ...string) string {
-			t, ok := parseTemplateTime(value)
-			if !ok {
-				t = nowFn()
-			}
-			locale := resolveTemplateLocale(localeOverride, ctx.PayloadLocale, ctx.DefaultLocale)
-			return FormatLocalizedTime(t, locale, style)
+			return formatTemplateLocalizedDate(value, style, localeOverride, ctx, nowFn)
 		},
 		"formatDate": func(value any, localeOverride ...string) string {
-			t, ok := parseTemplateTime(value)
-			if !ok {
-				return ""
-			}
-			return formatTemplateDate(t, resolveTemplateLocale(localeOverride, ctx.PayloadLocale, ctx.DefaultLocale))
+			return formatTemplateDateValue(value, localeOverride, ctx, nil, formatTemplateDate)
 		},
 		"formatDateTime": func(value any, localeOverride ...string) string {
-			t, ok := parseTemplateTime(value)
-			if !ok {
-				return ""
-			}
-			return formatTemplateDateTime(t, resolveTemplateLocale(localeOverride, ctx.PayloadLocale, ctx.DefaultLocale))
+			return formatTemplateDateValue(value, localeOverride, ctx, nil, formatTemplateDateTime)
 		},
 		"dateLocalizedOrNow": func(value any, localeOverride ...string) string {
-			t, ok := parseTemplateTime(value)
-			if !ok {
-				t = nowFn()
-			}
-			return formatTemplateDate(t, resolveTemplateLocale(localeOverride, ctx.PayloadLocale, ctx.DefaultLocale))
+			return formatTemplateDateValue(value, localeOverride, ctx, nowFn, formatTemplateDate)
 		},
-		"firstDate": func(values ...any) any {
-			for _, value := range values {
-				if _, ok := parseTemplateTime(value); ok {
-					return value
-				}
-			}
-			return ""
-		},
-		"workWeek": func(value any) string {
-			t, ok := parseTemplateTime(value)
-			if !ok {
-				return ""
-			}
-			_, week := t.ISOWeek()
-			weekday := int(t.Weekday())
-			if weekday == 0 {
-				weekday = 7
-			}
-			return strings.TrimSpace(strings.Join([]string{strconv.Itoa(week), strconv.Itoa(weekday)}, "."))
-		},
+		"firstDate": firstTemplateDate,
+		"workWeek":  formatTemplateWorkWeek,
 	}
+}
+
+func formatTemplateLocalizedDate(value any, style string, localeOverride []string, ctx FuncContext, fallbackNow func() time.Time) string {
+	t, ok := parseTemplateTime(value)
+	if !ok {
+		if fallbackNow == nil {
+			return ""
+		}
+		t = fallbackNow()
+	}
+	locale := resolveTemplateLocale(localeOverride, ctx.PayloadLocale, ctx.DefaultLocale)
+	return FormatLocalizedTime(t, locale, style)
+}
+
+func formatTemplateDateValue(value any, localeOverride []string, ctx FuncContext, fallbackNow func() time.Time, formatter func(time.Time, string) string) string {
+	t, ok := parseTemplateTime(value)
+	if !ok {
+		if fallbackNow == nil {
+			return ""
+		}
+		t = fallbackNow()
+	}
+	return formatter(t, resolveTemplateLocale(localeOverride, ctx.PayloadLocale, ctx.DefaultLocale))
+}
+
+func firstTemplateDate(values ...any) any {
+	for _, value := range values {
+		if _, ok := parseTemplateTime(value); ok {
+			return value
+		}
+	}
+	return ""
+}
+
+func formatTemplateWorkWeek(value any) string {
+	t, ok := parseTemplateTime(value)
+	if !ok {
+		return ""
+	}
+	_, week := t.ISOWeek()
+	weekday := int(t.Weekday())
+	if weekday == 0 {
+		weekday = 7
+	}
+	return strings.TrimSpace(strings.Join([]string{strconv.Itoa(week), strconv.Itoa(weekday)}, "."))
 }
 
 func resolveTemplateLocale(overrides []string, payloadLocale, fallback string) string {

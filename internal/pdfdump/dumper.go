@@ -383,51 +383,51 @@ func formatStreamContent(content []byte) string {
 		return fmt.Sprintf("[binary data, %d bytes]", len(content))
 	}
 
-	text := string(content)
+	text := normalizeStreamLineBreaks(string(content))
+	isPdfCommands := regexp.MustCompile(`\s+(m|l|c|v|y|re|S|s|f|F|f\*|B|B\*|b|b\*|n|W|W\*|q|Q|cm|sh|SCN|scn|rg|RG|g|G|Do|Tf|Td|TD|Tm|T\*|Tj|TJ|'|"|d0|d1|ri|i|gs|CS|cs|SC|sc|BT|ET|BDC|BMC|EMC|DP|MP|h|w|J|j|M|d|k|K)\s*$`).MatchString
+
+	var result strings.Builder
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		writeFormattedStreamLine(&result, trimmed, isPdfCommands)
+	}
+	return result.String()
+}
+
+func normalizeStreamLineBreaks(text string) string {
 	if strings.Contains(text, ">><") || strings.Contains(text, ">> <") {
 		text = strings.ReplaceAll(text, ">><<", ">>\n<<")
 		text = strings.ReplaceAll(text, ">><", ">>\n<")
 		text = regexp.MustCompile(`>>\s*<<`).ReplaceAllString(text, ">>\n<<")
 	}
+	return regexp.MustCompile(`(\d+\s+\d+)\s*(<<)`).ReplaceAllString(text, "$1\n$2")
+}
 
-	objStreamRe := regexp.MustCompile(`(\d+\s+\d+)\s*(<<)`)
-	text = objStreamRe.ReplaceAllString(text, "$1\n$2")
-
-	lines := strings.Split(text, "\n")
-	var result strings.Builder
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-
-		isPdfCommands := regexp.MustCompile(`\s+(m|l|c|v|y|re|S|s|f|F|f\*|B|B\*|b|b\*|n|W|W\*|q|Q|cm|sh|SCN|scn|rg|RG|g|G|Do|Tf|Td|TD|Tm|T\*|Tj|TJ|'|"|d0|d1|ri|i|gs|CS|cs|SC|sc|BT|ET|BDC|BMC|EMC|DP|MP|h|w|J|j|M|d|k|K)\s*$`).MatchString
-
-		if isPdfCommands(" " + trimmed + " ") {
-			formatted := formatPdfCommands(trimmed)
-			for _, cmdLine := range strings.Split(formatted, "\n") {
-				if strings.TrimSpace(cmdLine) != "" {
-					clean := strings.TrimSpace(cmdLine)
-					result.WriteString(clean)
-					result.WriteString(commandCommentary(clean))
-					result.WriteString("\n")
-				}
+func writeFormattedStreamLine(result *strings.Builder, trimmed string, isPdfCommands func(string) bool) {
+	if isPdfCommands(" " + trimmed + " ") {
+		for _, cmdLine := range strings.Split(formatPdfCommands(trimmed), "\n") {
+			clean := strings.TrimSpace(cmdLine)
+			if clean == "" {
+				continue
 			}
-		} else {
-			if strings.HasPrefix(trimmed, "<<") && strings.HasSuffix(trimmed, ">>") {
-				pretty := formatDictionary(trimmed)
-				for _, dl := range strings.Split(pretty, "\n") {
-					result.WriteString(strings.TrimRight(dl, "\r\n"))
-					result.WriteString("\n")
-				}
-			} else {
-				result.WriteString(trimmed)
-				result.WriteString("\n")
-			}
+			result.WriteString(clean)
+			result.WriteString(commandCommentary(clean))
+			result.WriteString("\n")
 		}
+		return
 	}
-	return result.String()
+	if strings.HasPrefix(trimmed, "<<") && strings.HasSuffix(trimmed, ">>") {
+		for _, dl := range strings.Split(formatDictionary(trimmed), "\n") {
+			result.WriteString(strings.TrimRight(dl, "\r\n"))
+			result.WriteString("\n")
+		}
+		return
+	}
+	result.WriteString(trimmed)
+	result.WriteString("\n")
 }
 
 func indentLines(text, indent string) string {
@@ -479,31 +479,33 @@ func formatEmbeddedObjectStream(content string, objectIDs []string) string {
 	position := 0
 	objectIndex := 0
 	for position < len(content) {
-		for position < len(content) && isSpace(content[position]) {
-			position++
-		}
+		position = skipSpaces(content, position)
 		if position >= len(content) {
 			break
 		}
 		token, next := parsePDFObjectToken(content, position)
-		if next <= position || strings.TrimSpace(token) == "" {
+		trimTok := strings.TrimSpace(token)
+		if next <= position || trimTok == "" {
 			break
 		}
-		trimTok := strings.TrimSpace(token)
-		if strings.HasPrefix(trimTok, "<<") && strings.HasSuffix(trimTok, ">>") {
-			pretty := formatDictionary(trimTok)
-			if objectIndex < len(objectIDs) {
-				pretty = annotateDictStartWithObjectID(pretty, objectIDs[objectIndex])
-			}
-			builder.WriteString(pretty)
-			builder.WriteString("\n")
-			objectIndex++
-		} else {
-			builder.WriteString(formatStreamContent([]byte(trimTok)))
-		}
+		objectIndex = writeEmbeddedObjectToken(&builder, trimTok, objectIDs, objectIndex)
 		position = next
 	}
 	return builder.String()
+}
+
+func writeEmbeddedObjectToken(builder *strings.Builder, trimTok string, objectIDs []string, objectIndex int) int {
+	if !strings.HasPrefix(trimTok, "<<") || !strings.HasSuffix(trimTok, ">>") {
+		builder.WriteString(formatStreamContent([]byte(trimTok)))
+		return objectIndex
+	}
+	pretty := formatDictionary(trimTok)
+	if objectIndex < len(objectIDs) {
+		pretty = annotateDictStartWithObjectID(pretty, objectIDs[objectIndex])
+	}
+	builder.WriteString(pretty)
+	builder.WriteString("\n")
+	return objectIndex + 1
 }
 
 func formatPdfCommands(text string) string {

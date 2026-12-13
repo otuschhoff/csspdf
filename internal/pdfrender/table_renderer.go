@@ -202,33 +202,31 @@ func (tr *TableRenderer) wrapTextLines(text string, width float64, noWrap bool) 
 	segments := strings.Split(normalized, "\n")
 	out := make([]string, 0, len(segments))
 	for _, seg := range segments {
-		if seg == "" {
-			out = append(out, "")
-			continue
-		}
-		if noWrap {
-			out = append(out, seg)
-			continue
-		}
-		if tr.pdf.CurrentFontIsUTF8() {
-			wrapped := tr.pdf.SplitText(seg, width)
-			if len(wrapped) == 0 {
-				out = append(out, "")
-				continue
-			}
-			out = append(out, wrapped...)
-			continue
-		}
-		wrapped := tr.pdf.SplitLines([]byte(seg), width)
-		if len(wrapped) == 0 {
-			out = append(out, "")
-			continue
-		}
-		for _, l := range wrapped {
-			out = append(out, string(l))
-		}
+		out = append(out, tr.wrapSegmentLines(seg, width, noWrap)...)
 	}
 	return out
+}
+
+func (tr *TableRenderer) wrapSegmentLines(seg string, width float64, noWrap bool) []string {
+	if seg == "" || noWrap {
+		return []string{seg}
+	}
+	if tr.pdf.CurrentFontIsUTF8() {
+		wrapped := tr.pdf.SplitText(seg, width)
+		if len(wrapped) == 0 {
+			return []string{""}
+		}
+		return wrapped
+	}
+	wrapped := tr.pdf.SplitLines([]byte(seg), width)
+	if len(wrapped) == 0 {
+		return []string{""}
+	}
+	lines := make([]string, 0, len(wrapped))
+	for _, line := range wrapped {
+		lines = append(lines, string(line))
+	}
+	return lines
 }
 
 func (tr *TableRenderer) normalizeTableTextForCurrentFont(text string) string {
@@ -323,44 +321,56 @@ func firstNonEmpty(values ...string) string {
 }
 
 func (tr *TableRenderer) applyCellStyle(cell *CellDef) (float64, float64) {
-	fontFace := defaultTableFontFace
-	fontStyle := ""
-	fontSize := defaultTableFontSize
-	fontColor := "#000"
-	lineHeightMul := defaultTableLineHeightMul
-
-	if cell != nil {
-		if strings.TrimSpace(cell.FontFace) != "" {
-			fontFace = cell.FontFace
-		}
-		if strings.TrimSpace(cell.FontStyle) != "" {
-			fontStyle = cell.FontStyle
-		}
-		if cell.FontSize > 0 {
-			fontSize = cell.FontSize
-		}
-		if strings.TrimSpace(cell.FontColor) != "" {
-			fontColor = cell.FontColor
-		}
-		if cell.LineHeight > 0 {
-			lineHeightMul = cell.LineHeight
-		}
-		if cell.Small && cell.FontSize <= 0 {
-			fontSize = 7
-		}
-		if cell.Bold {
-			fontStyle = mergeTableBoldFontStyle(fontStyle)
-		}
-	}
-
-	tr.pdf.SetFont(normalizeTableFontFace(fontFace), normalizeTableFontStyle(fontStyle), fontSize)
-	if len(fontColor) >= 4 && fontColor[0] == '#' {
-		r, g, b := tr.tableColor(fontColor)
+	resolved := resolveCellFontStyle(cell)
+	tr.pdf.SetFont(normalizeTableFontFace(resolved.face), normalizeTableFontStyle(resolved.style), resolved.size)
+	if len(resolved.color) >= 4 && resolved.color[0] == '#' {
+		r, g, b := tr.tableColor(resolved.color)
 		tr.pdf.SetTextColor(r, g, b)
 	} else {
 		tr.pdf.SetTextColor(0, 0, 0)
 	}
-	return fontSize, lineHeightMul
+	return resolved.size, resolved.lineHeightMul
+}
+
+type resolvedCellStyle struct {
+	face          string
+	style         string
+	size          float64
+	color         string
+	lineHeightMul float64
+}
+
+func resolveCellFontStyle(cell *CellDef) resolvedCellStyle {
+	resolved := resolvedCellStyle{
+		face:          defaultTableFontFace,
+		size:          defaultTableFontSize,
+		color:         "#000",
+		lineHeightMul: defaultTableLineHeightMul,
+	}
+	if cell == nil {
+		return resolved
+	}
+	if strings.TrimSpace(cell.FontFace) != "" {
+		resolved.face = cell.FontFace
+	}
+	if strings.TrimSpace(cell.FontStyle) != "" {
+		resolved.style = cell.FontStyle
+	}
+	if cell.FontSize > 0 {
+		resolved.size = cell.FontSize
+	} else if cell.Small {
+		resolved.size = 7
+	}
+	if strings.TrimSpace(cell.FontColor) != "" {
+		resolved.color = cell.FontColor
+	}
+	if cell.LineHeight > 0 {
+		resolved.lineHeightMul = cell.LineHeight
+	}
+	if cell.Bold {
+		resolved.style = mergeTableBoldFontStyle(resolved.style)
+	}
+	return resolved
 }
 
 func mergeTableBoldFontStyle(style string) string {
@@ -493,22 +503,22 @@ func (tr *TableRenderer) drawTableBackgroundAndBorder(x, y, width, height float6
 		style = "F"
 	}
 	if hasBorder {
-		bc := table.BorderColor
-		if strings.TrimSpace(bc) == "" {
-			bc = "#000"
-		}
-		r, g, b := tr.tableColor(bc)
-		tr.pdf.SetDrawColor(r, g, b)
-		bw := table.BorderWidth
-		if bw <= 0 {
-			bw = 1
-		}
-		tr.pdf.SetLineWidth(bw)
-		if style == "F" {
-			style = "FD"
-		} else {
-			style = "D"
-		}
+		tr.applyTableBorderStyle(table)
+		style += "D"
 	}
 	tr.pdf.Rect(x, y, width, height, style)
+}
+
+func (tr *TableRenderer) applyTableBorderStyle(table *TableDef) {
+	bc := table.BorderColor
+	if strings.TrimSpace(bc) == "" {
+		bc = "#000"
+	}
+	r, g, b := tr.tableColor(bc)
+	tr.pdf.SetDrawColor(r, g, b)
+	bw := table.BorderWidth
+	if bw <= 0 {
+		bw = 1
+	}
+	tr.pdf.SetLineWidth(bw)
 }

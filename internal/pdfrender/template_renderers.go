@@ -58,37 +58,49 @@ func RenderDocTemplateOverlay(l *LayoutPDF, elements []pdfdom.PDFElementNode) er
 }
 
 func renderDocTemplateFlow(l *LayoutPDF, elements []pdfdom.PDFElementNode, persistCursor bool) error {
-	if name, footerElem, remaining := ExtractRunningFooterElement(elements, ""); footerElem != nil {
-		elements = remaining
-		if err := l.SetRunningFooterTemplateFromElement(name, footerElem); err != nil {
-			if recErr := l.recoverableRenderError("failed to register running footer %q", err, name); recErr != nil {
-				return recErr
-			}
-		}
+	remaining, err := registerRunningFooter(l, elements)
+	if err != nil {
+		return err
 	}
 
 	state := newDocFlowState(l, persistCursor)
-	for _, elem := range elements {
-		if err := l.ctx.Err(); err != nil {
-			return fmt.Errorf("layout canceled: %w", err)
-		}
-		if err := state.applyPageBreak(ShouldBreakPageBefore(elem), "before"); err != nil {
-			return err
-		}
-		skipPageAfter, err := state.renderElement(elem)
-		if err != nil {
-			return err
-		}
-		if skipPageAfter {
-			continue
-		}
-
-		if err := state.applyPageBreak(ShouldBreakPageAfter(elem), "after"); err != nil {
+	for _, elem := range remaining {
+		if err := state.renderFlowElement(elem); err != nil {
 			return err
 		}
 	}
 	state.persist()
 	return nil
+}
+
+func registerRunningFooter(l *LayoutPDF, elements []pdfdom.PDFElementNode) ([]pdfdom.PDFElementNode, error) {
+	name, footerElem, remaining := ExtractRunningFooterElement(elements, "")
+	if footerElem == nil {
+		return elements, nil
+	}
+	if err := l.SetRunningFooterTemplateFromElement(name, footerElem); err != nil {
+		if recErr := l.recoverableRenderError("failed to register running footer %q", err, name); recErr != nil {
+			return nil, recErr
+		}
+	}
+	return remaining, nil
+}
+
+func (state *docFlowState) renderFlowElement(elem pdfdom.PDFElementNode) error {
+	if err := state.layout.ctx.Err(); err != nil {
+		return fmt.Errorf("layout canceled: %w", err)
+	}
+	if err := state.applyPageBreak(ShouldBreakPageBefore(elem), "before"); err != nil {
+		return err
+	}
+	skipPageAfter, err := state.renderElement(elem)
+	if err != nil {
+		return err
+	}
+	if skipPageAfter {
+		return nil
+	}
+	return state.applyPageBreak(ShouldBreakPageAfter(elem), "after")
 }
 
 func (state *docFlowState) applyPageBreak(required bool, position string) error {
@@ -139,6 +151,18 @@ func (state *docFlowState) persist() {
 	state.layout.flowCursorValid = true
 }
 
+func (state *docFlowState) renderPageLocalTable(tableDef *TableDef, xPos, yPos, bottomMargin float64) error {
+	tableHeight, err := state.layout.tableRenderer.MeasureTableHeight(tableDef)
+	if err != nil {
+		return fmt.Errorf("failed to measure page-local table: %w", err)
+	}
+	if err := validateWholeBlockHeight("page-local table", tableHeight+bottomMargin, state.layout.CurrentFlowBottom()-yPos); err != nil {
+		return err
+	}
+	state.layout.PDF.SetXY(xPos, yPos)
+	return state.layout.tableRenderer.RenderTable(tableDef)
+}
+
 func (state *docFlowState) nextPage() error {
 	if err := state.layout.NextFlowPage(); err != nil {
 		return err
@@ -178,15 +202,16 @@ func (state *docFlowState) renderBlock(node pdfdom.PDFElementNode) (bool, error)
 	if err != nil {
 		return true, state.layout.recoverableRenderError("failed to measure doc flow element", err)
 	}
-	if !absolute {
-		if measured.Height > state.layout.CurrentFlowBottom()-yPos {
-			if !state.persistCursor {
-				return false, validateWholeBlockHeight("page-local overlay", measured.Height, state.layout.CurrentFlowBottom()-yPos)
-			}
-			return false, state.renderBlockContinuation(node, box, bottomMargin)
+	if !absolute && measured.Height > state.layout.CurrentFlowBottom()-yPos {
+		if !state.persistCursor {
+			return false, validateWholeBlockHeight("page-local overlay", measured.Height, state.layout.CurrentFlowBottom()-yPos)
 		}
-	} else if err = validateAbsoluteElementBounds(node.ElementType(), xPos, yPos, measured.Width, measured.Height, state.layout.pageWidth, state.layout.pageHeight); err != nil {
-		return false, err
+		return false, state.renderBlockContinuation(node, box, bottomMargin)
+	}
+	if absolute {
+		if err = validateAbsoluteElementBounds(node.ElementType(), xPos, yPos, measured.Width, measured.Height, state.layout.pageWidth, state.layout.pageHeight); err != nil {
+			return false, err
+		}
 	}
 	metrics, err := state.engine.RenderInBox(node, &box)
 	if err != nil {
@@ -224,33 +249,15 @@ func (state *docFlowState) prepareBlockPlacement(node pdfdom.PDFElementNode, top
 
 func (state *docFlowState) renderImage(node *pdfdom.ElemImg) (bool, error) {
 	topMargin, bottomMargin := flowBlockMargins(node, nil)
-	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
-	if !absolute {
-		contentTop := state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, false)
-		yPos = contentTop - topMargin
-		metrics, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
-		if err != nil {
-			return true, state.layout.recoverableRenderError("failed to measure doc image", err)
-		}
-		contentHeight := max(0, metrics.Height-topMargin-bottomMargin)
-		if state.currentY > state.y && contentTop+contentHeight+bottomMargin > state.layout.CurrentFlowBottom() {
-			if err := state.nextPage(); err != nil {
-				return false, err
-			}
-			xPos, _, width, absolute = state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
-			contentTop = state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, false)
-			yPos = contentTop - topMargin
-		}
+	xPos, yPos, width, absolute, skip, err := state.prepareImagePlacement(node, topMargin, bottomMargin)
+	if err != nil || skip {
+		return skip, err
 	}
 	measured, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
 	if err != nil {
 		return true, state.layout.recoverableRenderError("failed to measure doc image", err)
 	}
-	if absolute {
-		if err = validateAbsoluteElementBounds("image", xPos, yPos, measured.Width, measured.Height, state.layout.pageWidth, state.layout.pageHeight); err != nil {
-			return false, err
-		}
-	} else if err = validateWholeBlockHeight("image", measured.Height, state.layout.CurrentFlowBottom()-yPos); err != nil {
+	if err = state.validateImageBounds(absolute, xPos, yPos, measured); err != nil {
 		return false, err
 	}
 	metrics, err := state.engine.RenderInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
@@ -264,6 +271,36 @@ func (state *docFlowState) renderImage(node *pdfdom.ElemImg) (bool, error) {
 	return false, nil
 }
 
+func (state *docFlowState) prepareImagePlacement(node *pdfdom.ElemImg, topMargin, bottomMargin float64) (float64, float64, float64, bool, bool, error) {
+	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
+	if absolute {
+		return xPos, yPos, width, true, false, nil
+	}
+	contentTop := state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, false)
+	yPos = contentTop - topMargin
+	metrics, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
+	if err != nil {
+		return 0, 0, 0, false, true, state.layout.recoverableRenderError("failed to measure doc image", err)
+	}
+	contentHeight := max(0, metrics.Height-topMargin-bottomMargin)
+	if state.currentY <= state.y || contentTop+contentHeight+bottomMargin <= state.layout.CurrentFlowBottom() {
+		return xPos, yPos, width, false, false, nil
+	}
+	if err := state.nextPage(); err != nil {
+		return 0, 0, 0, false, false, err
+	}
+	xPos, _, width, absolute = state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
+	contentTop = state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, false)
+	return xPos, contentTop - topMargin, width, absolute, false, nil
+}
+
+func (state *docFlowState) validateImageBounds(absolute bool, xPos, yPos float64, measured PDFTextMetrics) error {
+	if absolute {
+		return validateAbsoluteElementBounds("image", xPos, yPos, measured.Width, measured.Height, state.layout.pageWidth, state.layout.pageHeight)
+	}
+	return validateWholeBlockHeight("image", measured.Height, state.layout.CurrentFlowBottom()-yPos)
+}
+
 func (state *docFlowState) renderTable(node *pdfdom.ElemTable) error {
 	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
 	tableDef, err := state.layout.TableDefFromElement(node, width)
@@ -274,15 +311,7 @@ func (state *docFlowState) renderTable(node *pdfdom.ElemTable) error {
 	if !absolute {
 		yPos = state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, isVerticalMarginCollapsible(node))
 		if !state.persistCursor {
-			tableHeight, measureErr := state.layout.tableRenderer.MeasureTableHeight(tableDef)
-			if measureErr != nil {
-				return fmt.Errorf("failed to measure page-local table: %w", measureErr)
-			}
-			if boundsErr := validateWholeBlockHeight("page-local table", tableHeight+bottomMargin, state.layout.CurrentFlowBottom()-yPos); boundsErr != nil {
-				return boundsErr
-			}
-			state.layout.PDF.SetXY(xPos, yPos)
-			return state.layout.tableRenderer.RenderTable(tableDef)
+			return state.renderPageLocalTable(tableDef, xPos, yPos, bottomMargin)
 		}
 		return state.renderPaginatedTable(node, tableDef, xPos, yPos)
 	}

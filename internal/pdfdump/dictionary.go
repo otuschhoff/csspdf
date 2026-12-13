@@ -35,18 +35,12 @@ type dictEntry struct {
 }
 
 func parseDictEntries(dict string) []dictEntry {
-	inner := strings.TrimSpace(dict)
-	if strings.HasPrefix(inner, "<<") {
-		inner = strings.TrimSpace(inner[2:])
-	}
-	if strings.HasSuffix(inner, ">>") {
-		inner = strings.TrimSpace(inner[:len(inner)-2])
-	}
+	inner := unwrapDictDelimiters(dict)
 	if inner == "" {
 		return nil
 	}
 	var entries []dictEntry
-	for index, position := 0, 0; position < len(inner); index++ {
+	for index, position := 0, 0; position < len(inner); {
 		position = skipSpaces(inner, position)
 		if position >= len(inner) {
 			break
@@ -57,21 +51,38 @@ func parseDictEntries(dict string) []dictEntry {
 				break
 			}
 			position = next
-			index--
 			continue
 		}
-		key, next := parseNameToken(inner, position)
-		position = skipSpaces(inner, next)
-		value := ""
-		if position < len(inner) {
-			if parsed, valueEnd := parsePDFObjectToken(inner, position); valueEnd > position {
-				value = compactSpaces(parsed)
-				position = valueEnd
-			}
-		}
-		entries = append(entries, dictEntry{Key: key, Value: value, Index: index})
+		entry, next := parseDictEntry(inner, position, index)
+		entries = append(entries, entry)
+		position = next
+		index++
 	}
 	return entries
+}
+
+func unwrapDictDelimiters(dict string) string {
+	inner := strings.TrimSpace(dict)
+	if strings.HasPrefix(inner, "<<") {
+		inner = strings.TrimSpace(inner[2:])
+	}
+	if strings.HasSuffix(inner, ">>") {
+		inner = strings.TrimSpace(inner[:len(inner)-2])
+	}
+	return inner
+}
+
+func parseDictEntry(inner string, start, index int) (dictEntry, int) {
+	key, next := parseNameToken(inner, start)
+	position := skipSpaces(inner, next)
+	value := ""
+	if position < len(inner) {
+		if parsed, valueEnd := parsePDFObjectToken(inner, position); valueEnd > position {
+			value = compactSpaces(parsed)
+			position = valueEnd
+		}
+	}
+	return dictEntry{Key: key, Value: value, Index: index}, position
 }
 
 func isDictDelimiter(character byte) bool {
