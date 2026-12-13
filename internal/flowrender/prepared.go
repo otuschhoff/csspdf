@@ -35,7 +35,7 @@ type PreparationStats struct {
 func PrepareFlow(templateSources []string, cssStyle string) (*PreparedFlow, error) {
 	stylesheet, err := templateload.PrepareStylesheet(cssStyle)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("prepare flow stylesheet: %w", err)
 	}
 	return &PreparedFlow{
 		templateSources:  append([]string(nil), templateSources...),
@@ -57,7 +57,7 @@ func (prepared *PreparedFlow) Build(templateName string, data any, funcs htmltmp
 		if errors.As(err, &limitErr) {
 			return nil, limitErr
 		}
-		return nil, err
+		return nil, fmt.Errorf("execute %s template: %w", templateName, err)
 	}
 	elements, err := pdfdom.ParseHTMLDocFlowPreparedWithOptions(htmlString, prepared.stylesheet, pdfdom.ParseOptions{
 		AllowInvalidSpanAttributes: options.AllowInvalidAttributes,
@@ -89,7 +89,7 @@ func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap) (*templateloa
 	}
 	templates, err := templateload.PrepareTemplates(prepared.templateSources, funcs)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("prepare flow templates: %w", err)
 	}
 	prepared.templates[key] = templates
 	prepared.templateParses++

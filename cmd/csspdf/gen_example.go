@@ -58,13 +58,16 @@ func renderLayeredPDF(outputPath string) error {
 		},
 	}
 
-	return csspdf.Render(
+	if err := csspdf.Render(
 		outputPath,
 		csspdf.WithAssetInput(assetInput),
 		csspdf.WithDefaultLocale("en"),
 		csspdf.WithDefaultCurrencyCode(defaultCurrencyCode),
 		csspdf.WithFuncMapFactoryEx(csspdf.DefaultTemplateFuncMapWithContext),
-	)
+	); err != nil {
+		return fmt.Errorf("render layered example PDF: %w", err)
+	}
+	return nil
 }
 
 func resolveLayeredTemplateBaseDir() (string, error) {
@@ -77,7 +80,11 @@ func resolveLayeredTemplateBaseDir() (string, error) {
 	for _, candidate := range candidates {
 		dir := filepath.Clean(candidate)
 		if stat, err := os.Stat(dir); err == nil && stat.IsDir() {
-			return filepath.Abs(dir)
+			absDir, absErr := filepath.Abs(dir)
+			if absErr != nil {
+				return "", fmt.Errorf("resolve layered example directory %q: %w", dir, absErr)
+			}
+			return absDir, nil
 		}
 	}
 

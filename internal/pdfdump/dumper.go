@@ -230,7 +230,7 @@ func annotateDictStartWithObjectID(prettyDict, objID string) string {
 func decompressFlate(data []byte, maxBytes int64) ([]byte, error) {
 	r, err := zlib.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open zlib stream: %w", err)
 	}
 	defer r.Close()
 	reader := io.Reader(r)
@@ -239,7 +239,7 @@ func decompressFlate(data []byte, maxBytes int64) ([]byte, error) {
 	}
 	decoded, err := io.ReadAll(reader)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decompress zlib stream: %w", err)
 	}
 	if maxBytes > 0 && int64(len(decoded)) > maxBytes {
 		return nil, &InspectionLimitError{Stage: "decompressed stream", Limit: maxBytes, Actual: int64(len(decoded))}

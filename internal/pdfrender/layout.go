@@ -86,7 +86,7 @@ func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("initialize PDF layout: %w", err)
 	}
 	if options.MaxPages < 0 {
 		return nil, fmt.Errorf("maximum pages must not be negative")

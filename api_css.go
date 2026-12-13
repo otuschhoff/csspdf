@@ -1,6 +1,10 @@
 package csspdf
 
-import templateload "github.com/otuschhoff/csspdf/internal/templating"
+import (
+	"fmt"
+
+	templateload "github.com/otuschhoff/csspdf/internal/templating"
+)
 
 const UnsupportedCSSPropertyCode = templateload.UnsupportedCSSPropertyCode
 
@@ -16,5 +20,9 @@ func SupportedCSSProperties() []string {
 // AnalyzeCSSSupport reports syntactically valid declarations outside the
 // renderer's supported CSS subset.
 func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
-	return templateload.AnalyzeCSSSupport(cssText)
+	diagnostics, err := templateload.AnalyzeCSSSupport(cssText)
+	if err != nil {
+		return nil, fmt.Errorf("analyze CSS support: %w", err)
+	}
+	return diagnostics, nil
 }

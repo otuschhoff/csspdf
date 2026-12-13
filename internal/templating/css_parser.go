@@ -14,7 +14,11 @@ func parseCSSStylesheet(text string) (*css.Stylesheet, error) {
 	if err := validateCSSRulePreludes(text); err != nil {
 		return nil, err
 	}
-	return parser.Parse(text)
+	stylesheet, err := parser.Parse(text)
+	if err != nil {
+		return nil, fmt.Errorf("parse CSS stylesheet: %w", err)
+	}
+	return stylesheet, nil
 }
 
 func validateCSSRulePreludes(text string) error {

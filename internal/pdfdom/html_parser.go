@@ -44,7 +44,7 @@ func ParseHTMLTableElem(htmlStr, cssStyle string) (*ElemTable, error) {
 	// Wrap in a minimal document to give the parser a well-defined context.
 	doc, err := tmpl.ParseStyledFragment(htmlStr, cssStyle)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse styled table fragment: %w", err)
 	}
 
 	tableNode := tmpl.FindFirst(doc, "table")
@@ -61,7 +61,7 @@ func ParseHTMLTableElem(htmlStr, cssStyle string) (*ElemTable, error) {
 func ParseHTMLSectionElem(htmlStr, cssStyle string) (*ElemDiv, error) {
 	doc, err := tmpl.ParseStyledFragment(htmlStr, cssStyle)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse styled section fragment: %w", err)
 	}
 
 	introNode := tmpl.FindFirstByID(doc, "div", "intro")
@@ -79,7 +79,7 @@ func ParseHTMLSectionElem(htmlStr, cssStyle string) (*ElemDiv, error) {
 func ParseHTMLDocFlow(htmlStr, cssStyle string) ([]PDFElementNode, error) {
 	doc, err := tmpl.ParseStyledFragment(htmlStr, cssStyle)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse styled doc flow fragment: %w", err)
 	}
 	return parseHTMLDocFlow(doc, ParseOptions{})
 }
@@ -300,12 +300,19 @@ func htmlBuildHeadingWithInherited(n *html.Node, inherited *PDFTextStyle, option
 		baseText := strings.TrimSpace(tmpl.CollectText(n))
 		if baseText != "" {
 			if err := heading.Add(&PDFTextNode{Text: baseText, Style: cloneTextStyle(baseStyle)}); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("append heading text: %w", err)
 			}
 		}
 	}
 
 	return heading, nil
+}
+
+func addHeadingChild(heading PDFElementNode, child PDFNode) (bool, error) {
+	if err := heading.Add(child); err != nil {
+		return true, fmt.Errorf("append heading child: %w", err)
+	}
+	return true, nil
 }
 
 func htmlAppendHeadingChild(heading PDFElementNode, child *html.Node, style *PDFTextStyle, options ParseOptions) (bool, error) {
@@ -314,7 +321,7 @@ func htmlAppendHeadingChild(heading PDFElementNode, child *html.Node, style *PDF
 		if text == "" {
 			return false, nil
 		}
-		return true, heading.Add(&PDFTextNode{Text: text, Style: cloneTextStyle(style)})
+		return addHeadingChild(heading, &PDFTextNode{Text: text, Style: cloneTextStyle(style)})
 	}
 	if child.Type != html.ElementNode {
 		return false, nil
@@ -323,7 +330,7 @@ func htmlAppendHeadingChild(heading PDFElementNode, child *html.Node, style *PDF
 		if err != nil {
 			return false, err
 		}
-		return true, heading.Add(element)
+		return addHeadingChild(heading, element)
 	}
 	switch child.Data {
 	case "span":
@@ -331,11 +338,11 @@ func htmlAppendHeadingChild(heading PDFElementNode, child *html.Node, style *PDF
 		if err != nil {
 			return false, wrapHTMLNodeError(child, err)
 		}
-		return true, heading.Add(span)
+		return addHeadingChild(heading, span)
 	case "img":
-		return true, heading.Add(htmlBuildImage(child))
+		return addHeadingChild(heading, htmlBuildImage(child))
 	case "br":
-		return true, heading.Add(NewElemBr())
+		return addHeadingChild(heading, NewElemBr())
 	}
 	return false, nil
 }

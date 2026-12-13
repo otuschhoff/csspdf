@@ -12,7 +12,7 @@ import (
 
 func (s TextSource) resolve(ctx context.Context, resolver ResourceResolver, maxBytes int64, label string) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", fmt.Errorf("resolve %s source: %w", label, err)
 	}
 	if value, resolved, err := s.resolveInline(maxBytes, label); resolved {
 		return value, err
@@ -57,7 +57,7 @@ func (s JSONSource) decodeInto(target any, label string, disallowUnknownFields b
 
 func (s JSONSource) decodeIntoContext(ctx context.Context, resolver ResourceResolver, maxBytes int64, target any, label string, disallowUnknownFields bool) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("decode %s JSON: %w", label, err)
 	}
 	if s.Object != nil {
 		return decodeJSONObject(s.Object, target, label, maxBytes, disallowUnknownFields)
@@ -115,11 +115,11 @@ func (s JSONSource) resolveJSONBytes(ctx context.Context, resolver ResourceResol
 
 func readFSFile(ctx context.Context, sourceFS fs.FS, name string, maxBytes int64) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read fs file %q: %w", name, err)
 	}
 	file, err := sourceFS.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open fs file %q: %w", name, err)
 	}
 	defer file.Close()
 	reader := io.Reader(file)
@@ -128,12 +128,15 @@ func readFSFile(ctx context.Context, sourceFS fs.FS, name string, maxBytes int64
 	}
 	data, err := io.ReadAll(reader)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read fs file %q: %w", name, err)
 	}
 	if maxBytes > 0 && int64(len(data)) > maxBytes {
 		return nil, &LimitError{Resource: name, Limit: maxBytes, Actual: int64(len(data))}
 	}
-	return data, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("read fs file %q: %w", name, err)
+	}
+	return data, nil
 }
 
 func decodeJSON(data []byte, target any, disallowUnknownFields bool) error {
@@ -143,14 +146,14 @@ func decodeJSON(data []byte, target any, disallowUnknownFields bool) error {
 		decoder.DisallowUnknownFields()
 	}
 	if err := decoder.Decode(target); err != nil {
-		return err
+		return fmt.Errorf("decode JSON value: %w", err)
 	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err == nil {
 			return fmt.Errorf("multiple JSON values")
 		}
-		return err
+		return fmt.Errorf("decode trailing JSON data: %w", err)
 	}
 	return nil
 }

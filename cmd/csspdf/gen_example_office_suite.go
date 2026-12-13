@@ -130,7 +130,11 @@ func resolveOfficeSuiteBaseDir() (string, error) {
 		filepath.Join("..", "..", "examples", "office-suite"),
 	} {
 		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			return filepath.Abs(candidate)
+			absDir, absErr := filepath.Abs(candidate)
+			if absErr != nil {
+				return "", fmt.Errorf("resolve office-suite directory %q: %w", candidate, absErr)
+			}
+			return absDir, nil
 		}
 	}
 	return "", os.ErrNotExist
@@ -140,7 +144,7 @@ func loadOfficeSuiteCatalog(baseDir string) (officeSuiteCatalog, error) {
 	//nolint:gosec // CLI example generator reads catalog.json from resolved local example directory
 	data, err := os.ReadFile(filepath.Join(baseDir, "catalog.json"))
 	if err != nil {
-		return officeSuiteCatalog{}, err
+		return officeSuiteCatalog{}, fmt.Errorf("read office-suite catalog: %w", err)
 	}
 	var catalog officeSuiteCatalog
 	if err := json.Unmarshal(data, &catalog); err != nil {
@@ -207,7 +211,7 @@ func renderOfficeSuiteCase(baseDir, outputDir, logoPath string, example officeSu
 	if orientation == "" {
 		orientation = "portrait"
 	}
-	return csspdf.Render(filepath.Join(outputDir, example.ID+".pdf"),
+	if err := csspdf.Render(filepath.Join(outputDir, example.ID+".pdf"),
 		csspdf.WithAssetBaseDir(outputDir),
 		csspdf.WithAssetInput(csspdf.AssetInput{
 			HTML:       csspdf.TextSource{FilePath: filepath.Join(baseDir, "templates.html")},
@@ -220,7 +224,10 @@ func renderOfficeSuiteCase(baseDir, outputDir, logoPath string, example officeSu
 		csspdf.WithDefaultCurrencyCode("USD"),
 		csspdf.WithNow(func() time.Time { return time.Date(2026, time.September, 8, 12, 0, 0, 0, time.UTC) }),
 		csspdf.WithFuncMapFactoryEx(csspdf.DefaultTemplateFuncMapWithContext),
-	)
+	); err != nil {
+		return fmt.Errorf("render office-suite case %q: %w", example.ID, err)
+	}
+	return nil
 }
 
 func populateOfficeSuiteStressData(caseID string, source map[string]any) {
@@ -255,7 +262,7 @@ func populateOfficeSuiteStressData(caseID string, source map[string]any) {
 
 func writeOfficeSuiteLogo(filename string) error {
 	if err := os.MkdirAll(filepath.Dir(filename), 0o750); err != nil {
-		return err
+		return fmt.Errorf("create logo directory: %w", err)
 	}
 	canvas := image.NewRGBA(image.Rect(0, 0, 360, 120))
 	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: color.RGBA{R: 18, G: 40, B: 55, A: 255}}, image.Point{}, draw.Src)
@@ -276,10 +283,13 @@ func writeOfficeSuiteLogo(filename string) error {
 	//nolint:gosec // CLI example generator writes generated logo to user-selected output directory
 	file, err := os.Create(filename)
 	if err != nil {
-		return err
+		return fmt.Errorf("create logo file %q: %w", filename, err)
 	}
 	defer file.Close()
-	return png.Encode(file, canvas)
+	if err := png.Encode(file, canvas); err != nil {
+		return fmt.Errorf("encode logo PNG %q: %w", filename, err)
+	}
+	return nil
 }
 
 func sortedOfficeSuiteIDs(cases []officeSuiteCase) []string {

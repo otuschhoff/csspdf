@@ -22,5 +22,8 @@ func RenderToFileContext(ctx context.Context, input RenderInput, outputPath stri
 	if err != nil {
 		return fmt.Errorf("failed to render PDF for %s: %w", outputPath, err)
 	}
-	return fileout.WriteAtomically(outputPath, pdf)
+	if err := fileout.WriteAtomically(outputPath, pdf); err != nil {
+		return fmt.Errorf("write PDF %q atomically: %w", outputPath, err)
+	}
+	return nil
 }

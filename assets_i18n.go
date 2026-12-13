@@ -3,6 +3,7 @@ package csspdf
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,16 +32,24 @@ func resolveI18nInputContext(ctx context.Context, locale string, input RenderInp
 			if data, readErr := resolver.ReadFile(ctx, candidate, limits.SourceBytes); readErr == nil {
 				i18nSource = JSONSource{Raw: data}
 			} else if !errors.Is(readErr, os.ErrNotExist) {
-				return nil, readErr
+				return nil, fmt.Errorf("read i18n resource %q: %w", candidate, readErr)
 			}
 		}
 	}
 	if !i18nSource.IsSet() {
-		return i18n.New(locale)
+		inst, err := i18n.New(locale)
+		if err != nil {
+			return nil, fmt.Errorf("initialize default i18n for locale %q: %w", locale, err)
+		}
+		return inst, nil
 	}
 	var source map[string]any
 	if err := i18nSource.decodeIntoContext(ctx, resolver, limits.SourceBytes, &source, "i18n", false); err != nil {
 		return nil, err
 	}
-	return i18n.NewFromSource(locale, source)
+	inst, err := i18n.NewFromSource(locale, source)
+	if err != nil {
+		return nil, fmt.Errorf("initialize i18n for locale %q: %w", locale, err)
+	}
+	return inst, nil
 }
