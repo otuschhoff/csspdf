@@ -49,7 +49,7 @@ func (b *artifactBuilder) prepareAssets() (Assets, error) {
 	if err != nil {
 		return Assets{}, err
 	}
-	if err := validateCombinedSourceBudgets(assets, b.limits.SourceBytes); err != nil {
+	if err = validateCombinedSourceBudgets(assets, b.limits.SourceBytes); err != nil {
 		return Assets{}, err
 	}
 	effectiveHTML, err := effectiveTemplateHTML(assets)

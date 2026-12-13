@@ -31,8 +31,8 @@ func htmlBuildSpan(n *html.Node, options ParseOptions) (*PDFTextNode, error) {
 	for _, attribute := range n.Attr {
 		handled, err := applySpanFontAttribute(style, attribute)
 		if err != nil {
-			if err := handleInvalidSpanAttribute(options, attribute, err); err != nil {
-				return nil, err
+			if handleErr := handleInvalidSpanAttribute(options, attribute, err); handleErr != nil {
+				return nil, handleErr
 			}
 			continue
 		}
@@ -40,9 +40,9 @@ func htmlBuildSpan(n *html.Node, options ParseOptions) (*PDFTextNode, error) {
 			fontState.capture(attribute)
 			continue
 		}
-		if err := applySpanBoxAttribute(style, attribute); err != nil {
-			if err := handleInvalidSpanAttribute(options, attribute, err); err != nil {
-				return nil, err
+		if err = applySpanBoxAttribute(style, attribute); err != nil {
+			if handleErr := handleInvalidSpanAttribute(options, attribute, err); handleErr != nil {
+				return nil, handleErr
 			}
 		}
 	}

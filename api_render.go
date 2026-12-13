@@ -47,17 +47,17 @@ func RenderToWriterContext(ctx context.Context, input RenderInput, out io.Writer
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return fmt.Errorf("render canceled before preparation: %w", err)
 	}
 	artifact, err := buildArtifactContext(ctx, input, limits)
 	if err != nil {
 		return diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return fmt.Errorf("render canceled before emission: %w", err)
 	}
-	if err := emitArtifactContext(ctx, artifact, out, limits.OutputBytes); err != nil {
+	if err = emitArtifactContext(ctx, artifact, out, limits.OutputBytes); err != nil {
 		return diagnostic(diagnosticCode(err, DiagnosticOutput), "emission", err)
 	}
 	return nil

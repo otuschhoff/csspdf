@@ -64,6 +64,7 @@ func TestRenderToBytes_FixedClockIsProcessDeterministic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		//nolint:gosec // test subprocess writes to its own t.TempDir() path passed via env
 		if err := os.WriteFile(outputPath, pdf, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -84,10 +85,11 @@ func TestRenderToBytes_FixedClockIsProcessDeterministic(t *testing.T) {
 
 	paths := []string{filepath.Join(t.TempDir(), "first.pdf"), filepath.Join(t.TempDir(), "second.pdf")}
 	for _, outputPath := range paths {
+		//nolint:gosec // test re-invokes the current test binary to verify cross-process determinism
 		command := exec.Command(os.Args[0], "-test.run=^TestRenderToBytes_FixedClockIsProcessDeterministic$")
 		command.Env = append(os.Environ(), "CSSPDF_DETERMINISM_OUTPUT="+outputPath)
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("determinism subprocess failed: %v\n%s", err, output)
+		if output, cmdErr := command.CombinedOutput(); cmdErr != nil {
+			t.Fatalf("determinism subprocess failed: %v\n%s", cmdErr, output)
 		}
 	}
 	processFirst, err := os.ReadFile(paths[0])
@@ -153,6 +155,7 @@ func TestRender_OptionsAPI_WritesPDF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render returned error: %v", err)
 	}
+	//nolint:gosec // outPath is inside test-owned t.TempDir()
 	b, err := os.ReadFile(outPath)
 	if err != nil {
 		t.Fatalf("failed to read output pdf: %v", err)
@@ -189,12 +192,12 @@ func TestRenderToBytes_DefaultI18nIsIndependentOfWorkingDirectory(t *testing.T) 
 	if err != nil {
 		t.Fatalf("get working directory: %v", err)
 	}
-	if err := os.Chdir(t.TempDir()); err != nil {
+	if err = os.Chdir(t.TempDir()); err != nil {
 		t.Fatalf("change to empty working directory: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chdir(originalDir); err != nil {
-			t.Errorf("restore working directory: %v", err)
+		if chdirErr := os.Chdir(originalDir); chdirErr != nil {
+			t.Errorf("restore working directory: %v", chdirErr)
 		}
 	})
 

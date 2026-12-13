@@ -8,13 +8,13 @@ import (
 )
 
 func runPDFDump(program string, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && isHelpArgument(args[0]) {
-		printPDFDumpUsage(stdout, program)
-		return 0
-	}
 	if len(args) != 1 {
 		printPDFDumpUsage(stderr, program)
 		return 2
+	}
+	if isHelpArgument(args[0]) {
+		printPDFDumpUsage(stdout, program)
+		return 0
 	}
 	if err := pdfdump.DumpPDF(args[0]); err != nil {
 		fmt.Fprintf(stderr, "Error dumping PDF: %v\n", err)

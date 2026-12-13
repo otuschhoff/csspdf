@@ -98,7 +98,7 @@ func TestRenderToFile_PreservesExistingDestinationOnRenderFailure(t *testing.T) 
 	dir := t.TempDir()
 	outputPath := filepath.Join(dir, "document.pdf")
 	original := []byte("existing output")
-	if err := os.WriteFile(outputPath, original, 0o640); err != nil {
+	if err := os.WriteFile(outputPath, original, 0o600); err != nil {
 		t.Fatalf("write existing destination: %v", err)
 	}
 
@@ -106,6 +106,7 @@ func TestRenderToFile_PreservesExistingDestinationOnRenderFailure(t *testing.T) 
 	if err == nil {
 		t.Fatalf("expected render failure")
 	}
+	//nolint:gosec // outputPath is inside test-owned t.TempDir()
 	got, readErr := os.ReadFile(outputPath)
 	if readErr != nil {
 		t.Fatalf("read existing destination: %v", readErr)
@@ -119,6 +120,7 @@ func TestRenderToFile_PreservesExistingDestinationOnRenderFailure(t *testing.T) 
 func TestRenderToFile_AtomicallyReplacesDestinationAndPreservesMode(t *testing.T) {
 	dir := t.TempDir()
 	outputPath := filepath.Join(dir, "document.pdf")
+	//nolint:gosec // test intentionally uses 0o640 to verify destination mode preservation
 	if err := os.WriteFile(outputPath, []byte("old"), 0o640); err != nil {
 		t.Fatalf("write existing destination: %v", err)
 	}
@@ -131,6 +133,7 @@ func TestRenderToFile_AtomicallyReplacesDestinationAndPreservesMode(t *testing.T
 	if err != nil {
 		t.Fatalf("RenderToFile returned error: %v", err)
 	}
+	//nolint:gosec // outputPath is inside test-owned t.TempDir()
 	got, readErr := os.ReadFile(outputPath)
 	if readErr != nil {
 		t.Fatalf("read replaced destination: %v", readErr)
@@ -217,7 +220,7 @@ func TestRender_I18nSource_FilePath(t *testing.T) {
 	tempDir := t.TempDir()
 	filePath := tempDir + "/i18n.json"
 	content := `{"_floatSeparator":{"xx":"."},"_kiloSeparator":{"xx":","},"invoice":{"title":{"xx":"Invoice"}}}`
-	if err := os.WriteFile(filePath, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(filePath, []byte(content), 0o600); err != nil {
 		t.Fatalf("failed to write temp i18n file: %v", err)
 	}
 
@@ -269,7 +272,7 @@ func TestTransformGenericSection_InjectsImplicitPageObject(t *testing.T) {
 		t.Fatalf("failed to create layout: %v", err)
 	}
 	layout.StartFlow()
-	if err := layout.BeginPage(1); err != nil {
+	if err = layout.BeginPage(1); err != nil {
 		t.Fatalf("failed to begin page: %v", err)
 	}
 	layout.EnsureTotalPagesAtLeast(3)

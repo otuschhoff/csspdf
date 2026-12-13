@@ -23,13 +23,13 @@ const (
 )
 
 func runDOMParse(program string, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && isHelpArgument(args[0]) {
-		printDOMParseUsage(stdout, program)
-		return 0
-	}
 	if len(args) != 1 {
 		printDOMParseUsage(stderr, program)
 		return 2
+	}
+	if isHelpArgument(args[0]) {
+		printDOMParseUsage(stdout, program)
+		return 0
 	}
 
 	input := args[0]
@@ -40,7 +40,7 @@ func runDOMParse(program string, args []string, stdout, stderr io.Writer) int {
 	}
 
 	var rendered bytes.Buffer
-	if err := tmpl.Execute(&rendered, nil); err != nil {
+	if err = tmpl.Execute(&rendered, nil); err != nil {
 		fmt.Fprintf(stderr, "Error executing template %q: %v\n", input, err)
 		return 1
 	}

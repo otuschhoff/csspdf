@@ -16,8 +16,8 @@ func TestPreparedFlowBuildAppliesSpanErrorPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := BuildOptions{Context: context.Background(), MaxTemplateOutputBytes: 1024, MaxNodes: 100, MaxDepth: 10}
-	if _, err := prepared.Build("doc", nil, nil, options); err == nil || !strings.Contains(err.Error(), "invalid span attribute") {
-		t.Fatalf("expected strict span error, got %v", err)
+	if _, buildErr := prepared.Build("doc", nil, nil, options); buildErr == nil || !strings.Contains(buildErr.Error(), "invalid span attribute") {
+		t.Fatalf("expected strict span error, got %v", buildErr)
 	}
 
 	var warnings []string
