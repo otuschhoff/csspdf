@@ -86,7 +86,7 @@ func collectPlanBands(plan *textPlan, originY float64, bands *[]verticalBand) {
 	}
 }
 
-func nextPlanWindow(bands []verticalBand, start, available, totalHeight float64) (end, next float64, done, ok bool) {
+func nextPlanWindow(bands []verticalBand, start, available, totalHeight float64) (float64, float64, bool, bool) {
 	limit := start + available
 	first := sort.Search(len(bands), func(index int) bool { return bands[index].bottom > start })
 	if first == len(bands) || bands[first].bottom > limit {
@@ -96,7 +96,7 @@ func nextPlanWindow(bands []verticalBand, start, available, totalHeight float64)
 	for last+1 < len(bands) && bands[last+1].bottom <= limit {
 		last++
 	}
-	end = bands[last].bottom
+	end := bands[last].bottom
 	if last+1 < len(bands) {
 		return end, bands[last+1].top, false, true
 	}

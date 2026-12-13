@@ -11,17 +11,31 @@ type currencyMeta struct {
 	Name   string
 }
 
-var currencyMetaByCode = map[string]currencyMeta{
-	"AUD": {Code: "AUD", Symbol: "$", Name: "Australian Dollar"},
-	"CAD": {Code: "CAD", Symbol: "$", Name: "Canadian Dollar"},
-	"CHF": {Code: "CHF", Symbol: "CHF", Name: "Swiss Franc"},
-	"CNY": {Code: "CNY", Symbol: "\u00a5", Name: "Chinese Yuan"},
-	"EUR": {Code: "EUR", Symbol: "\u20ac", Name: "Euro"},
-	"GBP": {Code: "GBP", Symbol: "\u00a3", Name: "British Pound"},
-	"JPY": {Code: "JPY", Symbol: "\u00a5", Name: "Japanese Yen"},
-	"NOK": {Code: "NOK", Symbol: "kr", Name: "Norwegian Krone"},
-	"SEK": {Code: "SEK", Symbol: "kr", Name: "Swedish Krona"},
-	"USD": {Code: "USD", Symbol: "$", Name: "US Dollar"},
+func lookupCurrencyMeta(code string) (currencyMeta, bool) {
+	switch code {
+	case "AUD":
+		return currencyMeta{Code: "AUD", Symbol: "$", Name: "Australian Dollar"}, true
+	case "CAD":
+		return currencyMeta{Code: "CAD", Symbol: "$", Name: "Canadian Dollar"}, true
+	case "CHF":
+		return currencyMeta{Code: "CHF", Symbol: "CHF", Name: "Swiss Franc"}, true
+	case "CNY":
+		return currencyMeta{Code: "CNY", Symbol: "\u00a5", Name: "Chinese Yuan"}, true
+	case "EUR":
+		return currencyMeta{Code: "EUR", Symbol: "\u20ac", Name: "Euro"}, true
+	case "GBP":
+		return currencyMeta{Code: "GBP", Symbol: "\u00a3", Name: "British Pound"}, true
+	case "JPY":
+		return currencyMeta{Code: "JPY", Symbol: "\u00a5", Name: "Japanese Yen"}, true
+	case "NOK":
+		return currencyMeta{Code: "NOK", Symbol: "kr", Name: "Norwegian Krone"}, true
+	case "SEK":
+		return currencyMeta{Code: "SEK", Symbol: "kr", Name: "Swedish Krona"}, true
+	case "USD":
+		return currencyMeta{Code: "USD", Symbol: "$", Name: "US Dollar"}, true
+	default:
+		return currencyMeta{}, false
+	}
 }
 
 func currencyTemplateFuncs(currency currencyMeta) htmltmpl.FuncMap {
@@ -52,7 +66,7 @@ func resolveCurrencyMeta(code string) currencyMeta {
 	if resolvedCode == "" {
 		resolvedCode = DefaultCurrencyCode
 	}
-	if meta, ok := currencyMetaByCode[resolvedCode]; ok {
+	if meta, ok := lookupCurrencyMeta(resolvedCode); ok {
 		return meta
 	}
 	return currencyMeta{Code: resolvedCode, Symbol: resolvedCode, Name: resolvedCode}

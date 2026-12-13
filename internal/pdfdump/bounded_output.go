@@ -30,11 +30,13 @@ func (e *InspectionLimitError) Is(target error) bool {
 	return target == limitmarker.ErrExceeded
 }
 
-var defaultLimits = Limits{InputBytes: 128 << 20, DecompressedBytes: 64 << 20}
+func defaultLimits() Limits {
+	return Limits{InputBytes: 128 << 20, DecompressedBytes: 64 << 20}
+}
 
 // DumpPDF reads a PDF file and prints its structure with bounded parsing.
 func DumpPDF(pdfPath string) error {
-	return DumpPDFTo(pdfPath, os.Stdout, defaultLimits)
+	return DumpPDFTo(pdfPath, os.Stdout, defaultLimits())
 }
 
 type errorWriter struct {

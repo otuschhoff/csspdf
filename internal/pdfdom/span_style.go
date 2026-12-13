@@ -11,18 +11,40 @@ import (
 )
 
 func htmlNormaliseAttrKey(key string) string {
-	if normalized, ok := normalizedHTMLAttributes[key]; ok {
-		return normalized
+	switch key {
+	case "row-height-min":
+		return "rowHeightMin"
+	case "padding-top":
+		return "paddingTop"
+	case "padding-right":
+		return "paddingRight"
+	case "padding-bottom":
+		return "paddingBottom"
+	case "padding-left":
+		return "paddingLeft"
+	case "background-color":
+		return "backgroundColor"
+	case "border-width":
+		return "borderWidth"
+	case "border-style":
+		return "borderStyle"
+	case "border-color":
+		return "borderColor"
+	case "margin-top":
+		return "marginTop"
+	case "margin-bottom":
+		return "marginBottom"
+	case "break-before":
+		return "breakBefore"
+	case "break-after":
+		return "breakAfter"
+	case "white-space":
+		return "whiteSpace"
+	case "table-layout":
+		return "tableLayout"
+	default:
+		return key
 	}
-	return key
-}
-
-var normalizedHTMLAttributes = map[string]string{
-	"row-height-min": "rowHeightMin", "padding-top": "paddingTop", "padding-right": "paddingRight",
-	"padding-bottom": "paddingBottom", "padding-left": "paddingLeft", "background-color": "backgroundColor",
-	"border-width": "borderWidth", "border-style": "borderStyle", "border-color": "borderColor",
-	"margin-top": "marginTop", "margin-bottom": "marginBottom", "break-before": "breakBefore",
-	"break-after": "breakAfter", "white-space": "whiteSpace", "table-layout": "tableLayout",
 }
 
 func htmlBuildSpan(n *html.Node, options ParseOptions) (*PDFTextNode, error) {

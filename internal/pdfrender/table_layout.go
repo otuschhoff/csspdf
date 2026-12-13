@@ -293,10 +293,10 @@ func (tr *TableRenderer) calculateRowHeight(row *RowDef, minimum, padding float6
 	return height
 }
 
-func (tr *TableRenderer) resolvedCellPadding(cell *CellDef, fallback float64) (top, right, bottom, left float64) {
-	top, right, bottom, left = fallback, fallback, fallback, fallback
+func (tr *TableRenderer) resolvedCellPadding(cell *CellDef, fallback float64) (float64, float64, float64, float64) {
+	top, right, bottom, left := fallback, fallback, fallback, fallback
 	if cell == nil {
-		return
+		return top, right, bottom, left
 	}
 	if cell.PaddingTop > 0 {
 		top = cell.PaddingTop
@@ -310,7 +310,7 @@ func (tr *TableRenderer) resolvedCellPadding(cell *CellDef, fallback float64) (t
 	if cell.PaddingLeft > 0 {
 		left = cell.PaddingLeft
 	}
-	return
+	return top, right, bottom, left
 }
 
 func (tr *TableRenderer) measureCellHeight(cell *CellDef, width, padding float64) float64 {

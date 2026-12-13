@@ -197,7 +197,7 @@ func TestPageNumberTemplateAppliesComplexityBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build artifact: %v", err)
 	}
-	_, err = pageNumberTemplateFlowElements(context.Background(), limits, &flowrender.ComplexityBudget{}, artifact.layout, assets, assets.SourceData, 2, 2, RenderInput{Assets: assets})
+	err = pageNumberTemplateFlowElements(context.Background(), limits, &flowrender.ComplexityBudget{}, artifact.layout, assets, assets.SourceData, 2, 2, RenderInput{Assets: assets})
 	assertBudgetStage(t, err, "table rows")
 }
 
@@ -216,7 +216,7 @@ func TestPageNumberTemplateSharesMainFlowComplexityBudget(t *testing.T) {
 	if err = renderMainFlow(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, RenderInput{Assets: assets}); err != nil {
 		t.Fatalf("main flow should consume exactly one row: %v", err)
 	}
-	_, err = pageNumberTemplateFlowElements(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, 2, 2, RenderInput{Assets: assets})
+	err = pageNumberTemplateFlowElements(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, 2, 2, RenderInput{Assets: assets})
 	assertBudgetStage(t, err, "table rows")
 }
 

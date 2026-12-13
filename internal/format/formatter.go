@@ -18,23 +18,34 @@ type Formatter struct {
 	currency string
 }
 
-var currencySymbolByCode = map[string]string{
-	"AUD": "$",
-	"CAD": "$",
-	"CHF": "CHF",
-	"CNY": "\u00a5",
-	"EUR": "\u20ac",
-	"GBP": "\u00a3",
-	"JPY": "\u00a5",
-	"NOK": "kr",
-	"SEK": "kr",
-	"USD": "$",
+func lookupCurrencySymbol(code string) (string, bool) {
+	switch code {
+	case "AUD", "CAD", "USD":
+		return "$", true
+	case "CHF":
+		return "CHF", true
+	case "CNY", "JPY":
+		return "\u00a5", true
+	case "EUR":
+		return "\u20ac", true
+	case "GBP":
+		return "\u00a3", true
+	case "NOK", "SEK":
+		return "kr", true
+	default:
+		return "", false
+	}
 }
 
-var currencyMinorUnitsByCode = map[string]int{
-	"BHD": 3,
-	"JPY": 0,
-	"KWD": 3,
+func lookupCurrencyMinorUnits(code string) (int, bool) {
+	switch code {
+	case "BHD", "KWD":
+		return 3, true
+	case "JPY":
+		return 0, true
+	default:
+		return 0, false
+	}
 }
 
 // New creates a new Formatter with the given i18n instance and currency code.
@@ -52,7 +63,7 @@ func (f *Formatter) FormatCurrency(value float64) string {
 		currencyCode = "EUR"
 	}
 	decimals := 2
-	if configured, ok := currencyMinorUnitsByCode[currencyCode]; ok {
+	if configured, ok := lookupCurrencyMinorUnits(currencyCode); ok {
 		decimals = configured
 	}
 	result := f.FormatFloat(value, decimals)
@@ -71,7 +82,7 @@ func displayCurrency(currency string) string {
 	if currency == "" {
 		return ""
 	}
-	if symbol, ok := currencySymbolByCode[strings.ToUpper(currency)]; ok {
+	if symbol, ok := lookupCurrencySymbol(strings.ToUpper(currency)); ok {
 		return symbol
 	}
 	return currency

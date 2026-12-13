@@ -210,7 +210,7 @@ func htmlBuildValueElement(node *html.Node) (PDFElementNode, bool, error) {
 	case "currency-value":
 		element, err = htmlBuildCurrencyValue(node)
 	case "date-value":
-		element, err = htmlBuildDateValue(node)
+		element = htmlBuildDateValue(node)
 	case "duration-value":
 		element, err = htmlBuildDurationValue(node)
 	case "man-days-value":

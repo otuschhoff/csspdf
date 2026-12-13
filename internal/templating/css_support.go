@@ -2,7 +2,6 @@ package templating
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -19,13 +18,39 @@ func (d CSSSupportDiagnostic) Error() string {
 }
 
 func SupportedCSSProperties() []string {
-	properties := make([]string, 0, len(cssAttributeMappings)+1)
-	for property := range cssAttributeMappings {
-		properties = append(properties, property)
+	return []string{
+		"background-color",
+		"border",
+		"border-color",
+		"border-style",
+		"border-width",
+		"bottom",
+		"break-after",
+		"break-before",
+		"color",
+		"fill",
+		"font-family",
+		"font-size",
+		"font-style",
+		"font-weight",
+		"height",
+		"left",
+		"margin-bottom",
+		"margin-top",
+		"padding",
+		"padding-bottom",
+		"padding-left",
+		"padding-right",
+		"padding-top",
+		"position",
+		"right",
+		"row-height-min",
+		"table-layout",
+		"text-align",
+		"top",
+		"white-space",
+		"width",
 	}
-	properties = append(properties, "font-weight")
-	sort.Strings(properties)
-	return properties
 }
 
 func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
@@ -41,7 +66,7 @@ func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
 		selector := strings.Join(rule.Selectors, ", ")
 		for _, declaration := range rule.Declarations {
 			property := strings.ToLower(strings.TrimSpace(declaration.Property))
-			_, mapped := cssAttributeMappings[property]
+			_, mapped := lookupCSSAttributeMapping(property)
 			if !mapped && property != "font-weight" {
 				diagnostics = append(diagnostics, CSSSupportDiagnostic{Code: UnsupportedCSSPropertyCode, Property: property, Selector: selector})
 			}

@@ -20,22 +20,25 @@ const (
 	shadowWidthRatio   = 1.0
 )
 
-var (
-	shadowGradientStops = []gofpdf.ColorStop{
+func shadowGradientStops() []gofpdf.ColorStop {
+	return []gofpdf.ColorStop{
 		{Position: 0.0, R: 0xFF, G: 0xFF, B: 0xFF},
 		{Position: 0.333, R: 0xFF, G: 0xFF, B: 0xFF},
 		{Position: 0.666, R: 0x6D, G: 0x6D, B: 0x6D},
 		{Position: 0.933, R: 0xFF, G: 0xFF, B: 0xFF},
 		{Position: 1.0, R: 0xFF, G: 0xFF, B: 0xFF},
 	}
+}
 
-	mainGradientStops = []gofpdf.ColorStop{
+func mainGradientStops() []gofpdf.ColorStop {
+	return []gofpdf.ColorStop{
 		{Position: 0.0, R: 0xF4, G: 0xDC, B: 0xDB},
 		{Position: 0.4, R: 0xE2, G: 0x76, B: 0x72},
 		{Position: 1.0, R: 0xAA, G: 0x39, B: 0x2D},
 	}
-)
+}
 
+//nolint:interfacebloat // unexported seam bridging *gofpdf.Fpdf and *gofpdf.Tpl drawing methods
 type logoDrawer interface {
 	ClipCircle(x, y, r float64, outline bool)
 	LinearGradient(x, y, w, h float64, r1, g1, b1, r2, g2, b2 int, x1, y1, x2, y2 float64)
@@ -125,7 +128,7 @@ func drawShadowRing(d logoDrawer, g logoGeometry) {
 		g.shadowY-g.outerShadowRadius,
 		2*g.outerShadowRadius,
 		2*g.outerShadowRadius,
-		shadowGradientStops,
+		shadowGradientStops(),
 		0.5, 0.5,
 		0.5, 0.5,
 		0.5,
@@ -145,7 +148,7 @@ func drawMainRing(d logoDrawer, cx, cy float64, g logoGeometry) {
 		cy-g.outerMainRadius,
 		2*g.outerMainRadius,
 		2*g.outerMainRadius,
-		mainGradientStops,
+		mainGradientStops(),
 		0.5-g.linGradOffsetX/(2*g.outerMainRadius),
 		0.5+g.linGradOffsetY/(2*g.outerMainRadius),
 		0.5+g.linGradOffsetX/(2*g.outerMainRadius),

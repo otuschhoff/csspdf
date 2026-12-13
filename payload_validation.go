@@ -10,12 +10,13 @@ import (
 
 var payloadPathPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
 
-var reservedPayloadRoots = map[string]struct{}{
-	"Payload": {},
-	"Source":  {},
-	"i18n":    {},
-	"locale":  {},
-	"page":    {},
+func isReservedPayloadRoot(root string) bool {
+	switch root {
+	case "Payload", "Source", "i18n", "locale", "page":
+		return true
+	default:
+		return false
+	}
 }
 
 func (f Flow) Validate() error {
@@ -97,7 +98,7 @@ func validatePayloadTargetPaths(runtime map[string]string, static map[string]any
 	sort.Strings(paths)
 	for index, path := range paths {
 		root := strings.SplitN(path, ".", 2)[0]
-		if _, reserved := reservedPayloadRoots[root]; reserved {
+		if isReservedPayloadRoot(root) {
 			return fmt.Errorf("payload target path %q uses reserved root %q", path, root)
 		}
 		if index > 0 && strings.HasPrefix(path, paths[index-1]+".") {
