@@ -2,6 +2,7 @@ package pdfdom
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -49,7 +50,7 @@ func ParseHTMLTableElem(htmlStr, cssStyle string) (*ElemTable, error) {
 
 	tableNode := tmpl.FindFirst(doc, "table")
 	if tableNode == nil {
-		return nil, fmt.Errorf("no <table> element found in HTML fragment")
+		return nil, errors.New("no <table> element found in HTML fragment")
 	}
 
 	return htmlBuildTable(tableNode, ParseOptions{})
@@ -66,7 +67,7 @@ func ParseHTMLSectionElem(htmlStr, cssStyle string) (*ElemDiv, error) {
 
 	introNode := tmpl.FindFirstByID(doc, "div", "intro")
 	if introNode == nil {
-		return nil, fmt.Errorf("no <div id=\"intro\"> element found in HTML fragment")
+		return nil, errors.New("no <div id=\"intro\"> element found in HTML fragment")
 	}
 
 	return htmlBuildSectionDiv(introNode, ParseOptions{})

@@ -114,7 +114,7 @@ func TestRenderToBytes_ComplexLayoutsAreDeterministic(t *testing.T) {
 	for name, input := range workloads {
 		t.Run(name, func(t *testing.T) {
 			var expected []byte
-			for iteration := 0; iteration < 3; iteration++ {
+			for iteration := range 3 {
 				pdf, err := RenderToBytes(input)
 				if err != nil {
 					t.Fatal(err)
@@ -134,7 +134,7 @@ func TestRenderToBytes_ComplexLayoutsAreDeterministic(t *testing.T) {
 
 func firstDifferentByte(left, right []byte) int {
 	limit := min(len(left), len(right))
-	for index := 0; index < limit; index++ {
+	for index := range limit {
 		if left[index] != right[index] {
 			return index
 		}
@@ -250,13 +250,11 @@ func TestRenderToBytes_ConcurrentReuseDoesNotMutateInput(t *testing.T) {
 	const workers = 8
 	errorsByWorker := make(chan error, workers)
 	var wait sync.WaitGroup
-	for worker := 0; worker < workers; worker++ {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+	for range workers {
+		wait.Go(func() {
 			_, err := RenderToBytes(input)
 			errorsByWorker <- err
-		}()
+		})
 	}
 	wait.Wait()
 	close(errorsByWorker)

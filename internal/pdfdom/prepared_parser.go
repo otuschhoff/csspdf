@@ -1,6 +1,7 @@
 package pdfdom
 
 import (
+	"errors"
 	"fmt"
 
 	"golang.org/x/net/html"
@@ -28,7 +29,7 @@ func ParseHTMLDocFlowPreparedWithOptions(htmlString string, stylesheet *tmpl.Pre
 func parseHTMLDocFlow(document *html.Node, options ParseOptions) ([]PDFElementNode, error) {
 	body := tmpl.FindFirst(document, "body")
 	if body == nil {
-		return nil, fmt.Errorf("no <body> element found in HTML fragment")
+		return nil, errors.New("no <body> element found in HTML fragment")
 	}
 
 	elements := make([]PDFElementNode, 0)
@@ -42,7 +43,7 @@ func parseHTMLDocFlow(document *html.Node, options ParseOptions) ([]PDFElementNo
 		}
 	}
 	if len(elements) == 0 {
-		return nil, fmt.Errorf("no supported top-level elements found in HTML fragment")
+		return nil, errors.New("no supported top-level elements found in HTML fragment")
 	}
 	return elements, nil
 }

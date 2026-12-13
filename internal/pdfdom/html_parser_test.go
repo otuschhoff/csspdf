@@ -125,7 +125,7 @@ func TestParseHTMLTableElem_AppliesNthChildNoWrapToLeadingColumns(t *testing.T) 
 	if len(cells) != 5 {
 		t.Fatalf("expected 5 header cells, got %d", len(cells))
 	}
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		cell := cells[i].(*ElemTh)
 		if got, ok := cell.Attribute("whiteSpace"); !ok || got != "nowrap" {
 			t.Fatalf("expected cell %d whiteSpace=nowrap, got %q (present=%v)", i+1, got, ok)

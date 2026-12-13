@@ -273,7 +273,7 @@ func ParseLengthValue(raw string) (float64, bool) {
 func ParseBorderShorthand(value string) (float64, string, string) {
 	var width float64
 	var style, color string
-	for _, part := range strings.Fields(strings.ToLower(strings.TrimSpace(value))) {
+	for part := range strings.FieldsSeq(strings.ToLower(strings.TrimSpace(value))) {
 		switch part {
 		case "none", "solid", "dashed", "dotted", "double":
 			style = part

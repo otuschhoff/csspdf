@@ -60,7 +60,7 @@ func TestScanAttributeHelpersKeepPreviousValueOnInvalidInput(t *testing.T) {
 }
 
 func TestTableEncodePDFTextLatin1(t *testing.T) {
-	if got, want := tableEncodePDFTextLatin1("Grüße € — 漢"), "Gr\xfc\xdfe \x80 \x97 ?"; got != want {
+	if got, want := encodePDFTextLatin1("Grüße € — 漢"), "Gr\xfc\xdfe \x80 \x97 ?"; got != want {
 		t.Fatalf("encoded text = %q, want %q", got, want)
 	}
 }

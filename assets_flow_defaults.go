@@ -1,8 +1,10 @@
 package csspdf
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template/parse"
 )
@@ -11,7 +13,7 @@ var templateDefinePattern = regexp.MustCompile(`\{\{\-?\s*define\s+"([^"]+)"\s*\
 
 func applyFlowDefaults(flow *Flow, htmlSources []string) error {
 	if flow == nil {
-		return fmt.Errorf("flow is nil")
+		return errors.New("flow is nil")
 	}
 	names, err := extractDefinedTemplateNames(htmlSources)
 	if err != nil {
@@ -31,7 +33,7 @@ func applyFlowDefaults(flow *Flow, htmlSources []string) error {
 	}
 
 	if len(flow.MainFlow) == 0 {
-		return fmt.Errorf("flow must include at least one mainFlow section (or define at least one non-page template in HTML)")
+		return errors.New("flow must include at least one mainFlow section (or define at least one non-page template in HTML)")
 	}
 
 	for i := range flow.MainFlow {
@@ -69,12 +71,7 @@ func defaultMainFlowSection(templateName string) Section {
 }
 
 func hasTemplateName(templateNames []string, want string) bool {
-	for _, name := range templateNames {
-		if name == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(templateNames, want)
 }
 
 func extractDefinedTemplateNames(htmlSources []string) ([]string, error) {

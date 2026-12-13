@@ -1,6 +1,9 @@
 package pdfrender
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 type tableCellPlacement struct {
 	cellIndex int
@@ -50,10 +53,10 @@ func validateTableSpans(table *TableDef, columnCount int) error {
 
 func (tr *TableRenderer) resolvedRowHeights(table *TableDef) ([]float64, error) {
 	if table == nil {
-		return nil, fmt.Errorf("table cannot be nil")
+		return nil, errors.New("table cannot be nil")
 	}
 	if len(table.Columns) == 0 {
-		return nil, fmt.Errorf("table must define at least one column")
+		return nil, errors.New("table must define at least one column")
 	}
 	layout := tr.resolveTableLayout(table)
 	if err := validateTableSpans(table, len(layout.colWidths)); err != nil {

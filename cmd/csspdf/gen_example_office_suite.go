@@ -66,7 +66,7 @@ func runOfficeSuite(programName string, args []string, stdout, stderr io.Writer)
 		return 0
 	}
 
-	if err := os.MkdirAll(*outputDir, 0o750); err != nil {
+	if err := os.MkdirAll(*outputDir, outputDirPerm); err != nil {
 		fmt.Fprintf(stderr, "Error creating output directory: %v\n", err)
 		return 1
 	}
@@ -261,7 +261,7 @@ func populateOfficeSuiteStressData(caseID string, source map[string]any) {
 }
 
 func writeOfficeSuiteLogo(filename string) error {
-	if err := os.MkdirAll(filepath.Dir(filename), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filename), outputDirPerm); err != nil {
 		return fmt.Errorf("create logo directory: %w", err)
 	}
 	canvas := image.NewRGBA(image.Rect(0, 0, 360, 120))
@@ -275,7 +275,7 @@ func writeOfficeSuiteLogo(filename string) error {
 		x := 28 + index*54
 		draw.Draw(canvas, image.Rect(x, 24+index*8, x+38, 96-index*8), &image.Uniform{C: fill}, image.Point{}, draw.Src)
 	}
-	for index := 0; index < 7; index++ {
+	for index := range 7 {
 		x := 208 + index*18
 		height := 18 + index*8
 		draw.Draw(canvas, image.Rect(x, 96-height, x+9, 96), &image.Uniform{C: colors[index%len(colors)]}, image.Point{}, draw.Src)

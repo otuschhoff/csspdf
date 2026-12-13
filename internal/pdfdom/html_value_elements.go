@@ -2,6 +2,7 @@ package pdfdom
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"golang.org/x/net/html"
@@ -57,12 +58,7 @@ func copyValueElementAttributes(element PDFElementNode, node *html.Node, exclude
 }
 
 func stringInList(value string, candidates []string) bool {
-	for _, candidate := range candidates {
-		if value == candidate {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(candidates, value)
 }
 
 func htmlAttrValWithFallback(node *html.Node, primary, fallback string) string {

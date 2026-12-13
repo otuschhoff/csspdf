@@ -3,6 +3,7 @@ package templating
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 
@@ -48,7 +49,7 @@ func ExecuteNamedFromSourcesWithOptions(templateSources []string, templateName s
 
 func PrepareTemplates(templateSources []string, funcs template.FuncMap) (*PreparedTemplates, error) {
 	if len(templateSources) == 0 {
-		return nil, fmt.Errorf("failed to parse template source: no template sources provided")
+		return nil, errors.New("failed to parse template source: no template sources provided")
 	}
 
 	tmpl := template.New("doc").Option("missingkey=error")
@@ -72,7 +73,7 @@ func PrepareTemplates(templateSources []string, funcs template.FuncMap) (*Prepar
 
 func (prepared *PreparedTemplates) Execute(templateName string, data any, funcs template.FuncMap, options ExecuteOptions) (string, error) {
 	if prepared == nil || prepared.template == nil {
-		return "", fmt.Errorf("prepared template is nil")
+		return "", errors.New("prepared template is nil")
 	}
 	parsed, err := prepared.template.Clone()
 	if err != nil {

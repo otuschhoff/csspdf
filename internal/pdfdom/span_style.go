@@ -1,6 +1,7 @@
 package pdfdom
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -11,20 +12,19 @@ import (
 )
 
 func htmlNormaliseAttrKey(key string) string {
-	if normalized, ok := normalizedHTMLAttributes()[key]; ok {
+	if normalized, ok := normalizedHTMLAttributes[key]; ok {
 		return normalized
 	}
 	return key
 }
 
-func normalizedHTMLAttributes() map[string]string {
-	return map[string]string{
-		"row-height-min": "rowHeightMin", "padding-top": "paddingTop", "padding-right": "paddingRight",
-		"padding-bottom": "paddingBottom", "padding-left": "paddingLeft", "background-color": "backgroundColor",
-		"border-width": "borderWidth", "border-style": "borderStyle", "border-color": "borderColor",
-		"margin-top": "marginTop", "margin-bottom": "marginBottom", "break-before": "breakBefore",
-		"break-after": "breakAfter", "white-space": "whiteSpace", "table-layout": "tableLayout",
-	}
+//nolint:gochecknoglobals // read-only HTML attribute lookup table on hot parsing path
+var normalizedHTMLAttributes = map[string]string{
+	"row-height-min": "rowHeightMin", "padding-top": "paddingTop", "padding-right": "paddingRight",
+	"padding-bottom": "paddingBottom", "padding-left": "paddingLeft", "background-color": "backgroundColor",
+	"border-width": "borderWidth", "border-style": "borderStyle", "border-color": "borderColor",
+	"margin-top": "marginTop", "margin-bottom": "marginBottom", "break-before": "breakBefore",
+	"break-after": "breakAfter", "white-space": "whiteSpace", "table-layout": "tableLayout",
 }
 
 func htmlBuildSpan(n *html.Node, options ParseOptions) (*PDFTextNode, error) {
@@ -95,7 +95,7 @@ func applySpanFontAttribute(style *PDFTextStyle, attribute html.Attribute) (bool
 	case "font-size":
 		value, ok := tmpl.ParseLengthValue(attribute.Val)
 		if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 {
-			return true, fmt.Errorf("font-size must be a positive finite length")
+			return true, errors.New("font-size must be a positive finite length")
 		}
 		style.FontSize = value
 	case "font-color":
@@ -119,7 +119,7 @@ func applySpanBoxAttribute(style *PDFTextStyle, attribute html.Attribute) error 
 	case "border-width", "borderWidth":
 		value, ok := tmpl.ParseLengthValue(attribute.Val)
 		if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-			return fmt.Errorf("border-width must be a non-negative finite length")
+			return errors.New("border-width must be a non-negative finite length")
 		}
 		style.BorderWidth = value
 	case "border":

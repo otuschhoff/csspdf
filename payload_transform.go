@@ -194,7 +194,7 @@ func resolveRuntimeValue(expr string, ctx transformContext) (any, error) {
 			return nil, fmt.Errorf("runtime value %q requires layout", expr)
 		}
 		_, _, width := ctx.Layout.CurrentFlowBox()
-		for _, part := range strings.Split(strings.TrimPrefix(expr, "flow.remainingWidth:"), ",") {
+		for part := range strings.SplitSeq(strings.TrimPrefix(expr, "flow.remainingWidth:"), ",") {
 			value := strings.TrimSpace(part)
 			if value == "" {
 				continue
@@ -234,7 +234,7 @@ func setNestedValue(target map[string]any, path string, value any) {
 
 func getValueAtPath(root map[string]any, path string) (any, bool) {
 	current := any(root)
-	for _, part := range strings.Split(path, ".") {
+	for part := range strings.SplitSeq(path, ".") {
 		object, ok := current.(map[string]any)
 		if !ok {
 			return nil, false

@@ -239,7 +239,7 @@ func TestRenderDocTemplateFlowPaginatesHundredTableRows(t *testing.T) {
 	if err := layout.PDF.Output(&output); err != nil {
 		t.Fatalf("output PDF: %v", err)
 	}
-	for row := 0; row < 100; row++ {
+	for row := range 100 {
 		marker := fmt.Appendf(nil, "ROW-%03d", row)
 		if count := bytes.Count(output.Bytes(), marker); count != 1 {
 			t.Fatalf("marker %q occurs %d times, want once", marker, count)
@@ -253,7 +253,7 @@ func TestRenderDocTemplateFlowPaginatesHundredTableRows(t *testing.T) {
 func TestRenderDocTemplateFlowPaginatesMixedHeightRows(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	heights := make([]float64, 12)
-	for row := 0; row < 12; row++ {
+	for row := range 12 {
 		heights[row] = 18
 		if row%3 == 0 {
 			heights[row] = 55
@@ -310,7 +310,7 @@ func TestRenderDocTemplateFlowPaginatesTableWithoutHeader(t *testing.T) {
 	if bytes.Contains(output.Bytes(), []byte("HEADER")) {
 		t.Fatal("body-only table unexpectedly rendered a header")
 	}
-	for row := 0; row < 40; row++ {
+	for row := range 40 {
 		marker := fmt.Appendf(nil, "ROW-%03d", row)
 		if count := bytes.Count(output.Bytes(), marker); count != 1 {
 			t.Fatalf("marker %q occurs %d times, want once", marker, count)
@@ -322,7 +322,7 @@ func TestRenderDocTemplateFlowContinuesLongTextWithoutLoss(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	layout.PDF.SetCompression(false)
 	var text strings.Builder
-	for line := 0; line < 80; line++ {
+	for line := range 80 {
 		if line > 0 {
 			text.WriteByte('\n')
 		}
@@ -347,7 +347,7 @@ func TestRenderDocTemplateFlowContinuesLongTextWithoutLoss(t *testing.T) {
 	if err := layout.PDF.Output(&output); err != nil {
 		t.Fatalf("output PDF: %v", err)
 	}
-	for line := 0; line < 80; line++ {
+	for line := range 80 {
 		marker := fmt.Appendf(nil, "LINE-%03d", line)
 		if count := bytes.Count(output.Bytes(), marker); count != 1 {
 			t.Fatalf("marker %q occurs %d times, want once", marker, count)

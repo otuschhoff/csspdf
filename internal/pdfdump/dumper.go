@@ -12,8 +12,14 @@ import (
 )
 
 var (
-	objRe    = regexp.MustCompile(`(?s)(\d+)\s+0\s+obj\s*(.*?)\s*endobj`)
-	streamRe = regexp.MustCompile(`(?s)stream\s*(.*?)\s*endstream`)
+	objRe              = regexp.MustCompile(`(?s)(\d+)\s+0\s+obj\s*(.*?)\s*endobj`)
+	streamRe           = regexp.MustCompile(`(?s)stream\s*(.*?)\s*endstream`)
+	dictBoundaryRe     = regexp.MustCompile(`>>\s*<<`)
+	objStreamHeaderRe  = regexp.MustCompile(`(\d+\s+\d+)\s*(<<)`)
+	objStreamIndexRe   = regexp.MustCompile(`^\s*((?:\d+\s+\d+\s+)+)(.*)$`)
+	pdfCommandsLineRe  = regexp.MustCompile(`\s+(m|l|c|v|y|re|S|s|f|F|f\*|B|B\*|b|b\*|n|W|W\*|q|Q|cm|sh|SCN|scn|rg|RG|g|G|Do|Tf|Td|TD|Tm|T\*|Tj|TJ|'|"|d0|d1|ri|i|gs|CS|cs|SC|sc|BT|ET|BDC|BMC|EMC|DP|MP|h|w|J|j|M|d|k|K)\s*$`)
+	pdfOperatorSplitRe = regexp.MustCompile(`\b(m|l|c|v|y|re|S|s|f\*|f|F|B\*|B|b\*|b|n|W\*|W|q|Q|cm|sh|SCN|scn|rg|RG|g|G|Do|Tf|Td|TD|Tm|T\*|Tj|TJ|d0|d1|ri|i|gs|CS|cs|SC|sc|BT|ET|BDC|BMC|EMC|DP|MP|h|w|J|j|M|d|k|K)\b(\s+)`)
+	multiNewlineRe     = regexp.MustCompile(`\n\n+`)
 )
 
 func stdoutSupportsColor() bool {
@@ -283,10 +289,7 @@ func hexDump(data []byte, bytesPerLine, maxBytes int) string {
 
 	var b strings.Builder
 	for off := 0; off < limit; off += bytesPerLine {
-		end := off + bytesPerLine
-		if end > limit {
-			end = limit
-		}
+		end := min(off+bytesPerLine, limit)
 		writeHexDumpLine(&b, data[off:end], off, bytesPerLine)
 	}
 	if truncated {
@@ -297,7 +300,7 @@ func hexDump(data []byte, bytesPerLine, maxBytes int) string {
 
 func writeHexDumpLine(builder *strings.Builder, line []byte, offset, width int) {
 	fmt.Fprintf(builder, "%04x: ", offset)
-	for index := 0; index < width; index++ {
+	for index := range width {
 		if index < len(line) {
 			fmt.Fprintf(builder, "%02x ", line[index])
 		} else {
@@ -384,15 +387,14 @@ func formatStreamContent(content []byte) string {
 	}
 
 	text := normalizeStreamLineBreaks(string(content))
-	isPdfCommands := regexp.MustCompile(`\s+(m|l|c|v|y|re|S|s|f|F|f\*|B|B\*|b|b\*|n|W|W\*|q|Q|cm|sh|SCN|scn|rg|RG|g|G|Do|Tf|Td|TD|Tm|T\*|Tj|TJ|'|"|d0|d1|ri|i|gs|CS|cs|SC|sc|BT|ET|BDC|BMC|EMC|DP|MP|h|w|J|j|M|d|k|K)\s*$`).MatchString
 
 	var result strings.Builder
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue
 		}
-		writeFormattedStreamLine(&result, trimmed, isPdfCommands)
+		writeFormattedStreamLine(&result, trimmed)
 	}
 	return result.String()
 }
@@ -401,14 +403,14 @@ func normalizeStreamLineBreaks(text string) string {
 	if strings.Contains(text, ">><") || strings.Contains(text, ">> <") {
 		text = strings.ReplaceAll(text, ">><<", ">>\n<<")
 		text = strings.ReplaceAll(text, ">><", ">>\n<")
-		text = regexp.MustCompile(`>>\s*<<`).ReplaceAllString(text, ">>\n<<")
+		text = dictBoundaryRe.ReplaceAllString(text, ">>\n<<")
 	}
-	return regexp.MustCompile(`(\d+\s+\d+)\s*(<<)`).ReplaceAllString(text, "$1\n$2")
+	return objStreamHeaderRe.ReplaceAllString(text, "$1\n$2")
 }
 
-func writeFormattedStreamLine(result *strings.Builder, trimmed string, isPdfCommands func(string) bool) {
-	if isPdfCommands(" " + trimmed + " ") {
-		for _, cmdLine := range strings.Split(formatPdfCommands(trimmed), "\n") {
+func writeFormattedStreamLine(result *strings.Builder, trimmed string) {
+	if pdfCommandsLineRe.MatchString(" " + trimmed + " ") {
+		for cmdLine := range strings.SplitSeq(formatPdfCommands(trimmed), "\n") {
 			clean := strings.TrimSpace(cmdLine)
 			if clean == "" {
 				continue
@@ -420,7 +422,7 @@ func writeFormattedStreamLine(result *strings.Builder, trimmed string, isPdfComm
 		return
 	}
 	if strings.HasPrefix(trimmed, "<<") && strings.HasSuffix(trimmed, ">>") {
-		for _, dl := range strings.Split(formatDictionary(trimmed), "\n") {
+		for dl := range strings.SplitSeq(formatDictionary(trimmed), "\n") {
 			result.WriteString(strings.TrimRight(dl, "\r\n"))
 			result.WriteString("\n")
 		}
@@ -446,7 +448,7 @@ func indentLines(text, indent string) string {
 
 func formatObjectStreamContent(content []byte) string {
 	text := string(content)
-	matches := regexp.MustCompile(`^\s*((?:\d+\s+\d+\s+)+)(.*)$`).FindStringSubmatch(text)
+	matches := objStreamIndexRe.FindStringSubmatch(text)
 	if len(matches) != 3 {
 		return formatStreamContent(content)
 	}
@@ -509,20 +511,6 @@ func writeEmbeddedObjectToken(builder *strings.Builder, trimTok string, objectID
 }
 
 func formatPdfCommands(text string) string {
-	operators := []string{
-		"m", "l", "c", "v", "y", "re", "S", "s", "f", "F", "f*",
-		"B", "B*", "b", "b*", "n", "W", "W*", "q", "Q", "cm", "sh",
-		"SCN", "scn", "rg", "RG", "g", "G", "Do", "Tf", "Td", "TD",
-		"Tm", "T*", "Tj", "TJ", "'", "\"", "d0", "d1", "ri", "i",
-		"gs", "CS", "cs", "SC", "sc", "BT", "ET", "BDC", "BMC", "EMC",
-		"DP", "MP", "h", "w", "J", "j", "M", "d", "k", "K",
-	}
-
-	result := text
-	for _, op := range operators {
-		re := regexp.MustCompile(`\b` + regexp.QuoteMeta(op) + `\b(\s+)`)
-		result = re.ReplaceAllString(result, op+"\n")
-	}
-	result = regexp.MustCompile(`\n\n+`).ReplaceAllString(result, "\n")
-	return result
+	result := pdfOperatorSplitRe.ReplaceAllString(text, "$1\n")
+	return multiNewlineRe.ReplaceAllString(result, "\n")
 }

@@ -103,11 +103,11 @@ func htmlBuildTableCell(node *html.Node, options ParseOptions) (PDFElementNode, 
 	htmlSetAttrs(cell, node.Attr)
 	first := true
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		content, err := htmlBuildTableCellChild(child, options)
+		content, ok, err := htmlBuildTableCellChild(child, options)
 		if err != nil {
 			return nil, err
 		}
-		if content == nil {
+		if !ok {
 			continue
 		}
 		if first {
@@ -124,35 +124,41 @@ func htmlBuildTableCell(node *html.Node, options ParseOptions) (PDFElementNode, 
 	return cell, nil
 }
 
-func htmlBuildTableCellChild(node *html.Node, options ParseOptions) (PDFNode, error) {
+func htmlBuildTableCellChild(node *html.Node, options ParseOptions) (PDFNode, bool, error) {
 	if node.Type == html.TextNode {
 		text := strings.TrimSpace(node.Data)
 		if text == "" {
-			return nil, nil
+			return nil, false, nil
 		}
-		return &PDFTextNode{Text: text}, nil
+		return &PDFTextNode{Text: text}, true, nil
 	}
 	if node.Type != html.ElementNode {
-		return nil, nil
+		return nil, false, nil
 	}
+	var built PDFNode
+	var err error
 	switch node.Data {
 	case "br":
-		return NewElemBr(), nil
+		return NewElemBr(), true, nil
 	case "span":
-		return htmlBuildSpan(node, options)
+		built, err = htmlBuildSpan(node, options)
 	case "ul":
-		return htmlBuildUnorderedList(node, options)
+		built, err = htmlBuildUnorderedList(node, options)
 	case "currency-value":
-		return htmlBuildCurrencyValue(node)
+		built, err = htmlBuildCurrencyValue(node)
 	case "date-value":
-		return htmlBuildDateValue(node), nil
+		return htmlBuildDateValue(node), true, nil
 	case "duration-value":
-		return htmlBuildDurationValue(node)
+		built, err = htmlBuildDurationValue(node)
 	case "man-days-value":
-		return htmlBuildManDaysValue(node)
+		built, err = htmlBuildManDaysValue(node)
 	default:
-		return nil, nil
+		return nil, false, nil
 	}
+	if err != nil {
+		return nil, false, err
+	}
+	return built, true, nil
 }
 
 func htmlBuildUnorderedList(node *html.Node, options ParseOptions) (*PDFTextNode, error) {

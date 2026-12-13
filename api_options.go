@@ -2,7 +2,7 @@ package csspdf
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"io"
 	"strings"
 	"time"
@@ -32,7 +32,7 @@ func RenderContext(ctx context.Context, outputPath string, options ...RenderOpti
 
 func buildRenderInput(outputPath string, options ...RenderOption) (RenderInput, error) {
 	if strings.TrimSpace(outputPath) == "" {
-		return RenderInput{}, fmt.Errorf("output path is required")
+		return RenderInput{}, errors.New("output path is required")
 	}
 
 	input := RenderInput{

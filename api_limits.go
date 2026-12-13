@@ -76,7 +76,7 @@ func normalizeRenderLimits(limits RenderLimits) (RenderLimits, error) {
 	}
 	for _, setting := range byteLimits {
 		if *setting.value < 0 {
-			return RenderLimits{}, fmt.Errorf("render limits must not be negative")
+			return RenderLimits{}, errors.New("render limits must not be negative")
 		}
 		if *setting.value == 0 {
 			*setting.value = setting.defaultValue
@@ -84,7 +84,7 @@ func normalizeRenderLimits(limits RenderLimits) (RenderLimits, error) {
 	}
 	for _, setting := range countLimits {
 		if *setting.value < 0 {
-			return RenderLimits{}, fmt.Errorf("render limits must not be negative")
+			return RenderLimits{}, errors.New("render limits must not be negative")
 		}
 		if *setting.value == 0 {
 			*setting.value = setting.defaultValue

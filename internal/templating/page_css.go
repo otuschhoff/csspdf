@@ -1,6 +1,7 @@
 package templating
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -43,35 +44,34 @@ const (
 // ResolveNamedPageSize returns width and height in points for a known CSS
 // named page size, case-insensitive.
 func ResolveNamedPageSize(name string) (float64, float64, bool) {
-	named, ok := namedPageSizes()[strings.ToLower(strings.TrimSpace(name))]
+	named, ok := namedPageSizes[strings.ToLower(strings.TrimSpace(name))]
 	if !ok {
 		return 0, 0, false
 	}
 	return named[0], named[1], true
 }
 
-func namedPageSizes() map[string][2]float64 {
-	return map[string][2]float64{
-		"a0":        {2383.94, 3370.39},
-		"a1":        {1683.78, 2383.94},
-		"a2":        {1190.55, 1683.78},
-		"a3":        {841.89, 1190.55},
-		"a4":        {A4Width, A4Height},
-		"a5":        {419.53, 595.28},
-		"a6":        {297.64, 419.53},
-		"b4":        {729.13, 1031.81},
-		"b5":        {515.91, 729.13},
-		"jis-b4":    {728.50, 1031.81},
-		"jis-b5":    {515.91, 728.50},
-		"letter":    {612.00, 792.00},
-		"legal":     {612.00, 1008.00},
-		"tabloid":   {792.00, 1224.00},
-		"ledger":    {1224.00, 792.00},
-		"executive": {521.86, 756.00},
-		"statement": {396.00, 612.00},
-		"folio":     {612.00, 936.00},
-		"quarto":    {610.00, 780.00},
-	}
+//nolint:gochecknoglobals // read-only CSS named page size lookup table
+var namedPageSizes = map[string][2]float64{
+	"a0":        {2383.94, 3370.39},
+	"a1":        {1683.78, 2383.94},
+	"a2":        {1190.55, 1683.78},
+	"a3":        {841.89, 1190.55},
+	"a4":        {A4Width, A4Height},
+	"a5":        {419.53, 595.28},
+	"a6":        {297.64, 419.53},
+	"b4":        {729.13, 1031.81},
+	"b5":        {515.91, 729.13},
+	"jis-b4":    {728.50, 1031.81},
+	"jis-b5":    {515.91, 728.50},
+	"letter":    {612.00, 792.00},
+	"legal":     {612.00, 1008.00},
+	"tabloid":   {792.00, 1224.00},
+	"ledger":    {1224.00, 792.00},
+	"executive": {521.86, 756.00},
+	"statement": {396.00, 612.00},
+	"folio":     {612.00, 936.00},
+	"quarto":    {610.00, 780.00},
 }
 
 func ParseCSSPageSettings(cssText string, defaults PageSettings, parseLength func(string) (float64, bool)) (PageSettings, PageSettings, error) {
@@ -213,7 +213,7 @@ func applyIndividualPageMargin(override *pageSettingsOverride, property, value s
 func parseCSSPageSize(raw string, defaults PageSettings, parseLength func(string) (float64, bool)) (float64, float64, error) {
 	parts := strings.Fields(strings.ToLower(strings.TrimSpace(raw)))
 	if len(parts) == 0 {
-		return 0, 0, fmt.Errorf("@page size cannot be empty")
+		return 0, 0, errors.New("@page size cannot be empty")
 	}
 	parsed := pageSizeValue{orientation: "portrait", lengths: make([]float64, 0, 2)}
 	for _, part := range parts {
@@ -243,7 +243,7 @@ func (value *pageSizeValue) consume(part string, defaults PageSettings, parseLen
 		}
 		length, ok := parseLength(part)
 		if !ok {
-			return fmt.Errorf("invalid page size")
+			return errors.New("invalid page size")
 		}
 		value.lengths = append(value.lengths, length)
 	}

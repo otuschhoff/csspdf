@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -12,7 +13,7 @@ import (
 
 func (l *LayoutPDF) SetRunningFooterTemplateFromElement(name string, footerElem pdfdom.PDFElementNode) error {
 	if footerElem == nil {
-		return fmt.Errorf("running footer element is nil")
+		return errors.New("running footer element is nil")
 	}
 	width := floatAttributeOrDefault(footerElem, "width", l.pageWidth, true)
 	height := floatAttributeOrDefault(footerElem, "height", 52, true)

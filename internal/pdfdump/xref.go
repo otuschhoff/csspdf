@@ -1,6 +1,7 @@
 package pdfdump
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,7 +17,7 @@ func parseIntArray(value string) ([]int, bool) {
 		return []int{}, true
 	}
 	result := make([]int, 0, len(strings.Fields(inner)))
-	for _, part := range strings.Fields(inner) {
+	for part := range strings.FieldsSeq(inner) {
 		number, err := strconv.Atoi(part)
 		if err != nil {
 			return nil, false
@@ -34,7 +35,7 @@ func readBigEndianField(data []byte, position *int, width int) (uint64, bool) {
 		return 0, false
 	}
 	var value uint64
-	for index := 0; index < width; index++ {
+	for index := range width {
 		value = value<<8 | uint64(data[*position+index])
 	}
 	*position += width
@@ -213,13 +214,13 @@ func parseXRefIndex(dictionary map[string]string) ([]int, error) {
 	if raw, ok := dictionary["Index"]; ok {
 		index, valid := parseIntArray(raw)
 		if !valid || len(index)%2 != 0 {
-			return nil, fmt.Errorf("invalid /Index array")
+			return nil, errors.New("invalid /Index array")
 		}
 		return index, nil
 	}
 	size, err := strconv.Atoi(dictionary["Size"])
 	if err != nil {
-		return nil, fmt.Errorf("missing /Index and invalid /Size")
+		return nil, errors.New("missing /Index and invalid /Size")
 	}
 	return []int{0, size}, nil
 }

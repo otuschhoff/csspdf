@@ -89,7 +89,7 @@ func selectTableFragment(table *TableDef, rowHeights []float64, headerCount, dat
 		baseHeight = defaultTableFontSize + 10
 	}
 	rows := append([]RowDef(nil), table.Rows[:headerCount]...)
-	for index := 0; index < headerCount; index++ {
+	for index := range headerCount {
 		baseHeight += rowHeights[index]
 	}
 	end := dataIndex

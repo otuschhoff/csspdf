@@ -123,8 +123,7 @@ func TestRenderBudgetsRejectSourceTemplateNodesRowsPagesAndOutput(t *testing.T) 
 			if err == nil || !strings.Contains(err.Error(), test.stage) {
 				t.Fatalf("expected %q budget error, got %v", test.stage, err)
 			}
-			var budgetErr *BudgetError
-			if !errors.As(err, &budgetErr) {
+			if _, ok := errors.AsType[*BudgetError](err); !ok {
 				t.Fatalf("expected typed BudgetError, got %T: %v", err, err)
 			}
 			if !errors.Is(err, ErrLimitExceeded) {
@@ -176,8 +175,7 @@ func TestRenderBudgetsRejectImageBytesAndPixels(t *testing.T) {
 
 	input.Limits = RenderLimits{ImageBytes: 8}
 	_, err := RenderToBytes(input)
-	var resourceLimit *LimitError
-	if !errors.As(err, &resourceLimit) {
+	if _, ok := errors.AsType[*LimitError](err); !ok {
 		t.Fatalf("expected typed image byte limit error, got %T: %v", err, err)
 	}
 

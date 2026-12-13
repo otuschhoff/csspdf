@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -83,7 +84,7 @@ func parseTableColumns(tableDef *TableDef, table *pdfdom.ElemTable) (bool, error
 		}
 		groupCount++
 		if groupCount > 1 {
-			return false, fmt.Errorf("table may contain at most one colgroup")
+			return false, errors.New("table may contain at most one colgroup")
 		}
 		columns, err := parseColgroupColumns(group)
 		if err != nil {
@@ -100,7 +101,7 @@ func parseColgroupColumns(group *pdfdom.ElemColgroup) ([]ColumnDef, error) {
 	for _, node := range group.ElementChildren() {
 		column, ok := node.(*pdfdom.ElemCol)
 		if !ok {
-			return nil, fmt.Errorf("colgroup contains non-col child")
+			return nil, errors.New("colgroup contains non-col child")
 		}
 		width, ok := column.Attribute("width")
 		if !ok || strings.TrimSpace(width) == "" {
@@ -356,8 +357,8 @@ func parseTableWidthAttr(node pdfdom.PDFElementNode, availableWidth float64) (fl
 		return 0, fmt.Errorf("missing required width attribute on %s", node.ElementType())
 	}
 	raw := strings.TrimSpace(value)
-	if strings.HasSuffix(raw, "%") {
-		percentage, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(raw, "%")), 64)
+	if before, ok0 := strings.CutSuffix(raw, "%"); ok0 {
+		percentage, err := strconv.ParseFloat(strings.TrimSpace(before), 64)
 		if err != nil {
 			return 0, fmt.Errorf("invalid width percentage on %s: %q", node.ElementType(), value)
 		}

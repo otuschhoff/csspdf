@@ -1,6 +1,8 @@
 package pdfrender
 
-import "sort"
+import (
+	"slices"
+)
 
 // FontGlyphRegistry tracks used glyphs per font for later subsetting.
 type FontGlyphRegistry struct {
@@ -31,7 +33,7 @@ func (g *FontGlyphRegistry) UsedGlyphs(fontFace string) []rune {
 	for character := range g.used[fontFace] {
 		result = append(result, character)
 	}
-	sort.Slice(result, func(left, right int) bool { return result[left] < result[right] })
+	slices.Sort(result)
 	return result
 }
 

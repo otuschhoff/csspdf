@@ -67,7 +67,7 @@ func TestPreparedFlowConcurrentBuildDoesNotCorruptCache(t *testing.T) {
 	}
 	options := BuildOptions{Context: context.Background(), MaxTemplateOutputBytes: 1024, MaxNodes: 100, MaxDepth: 10}
 	errors := make(chan error, 8)
-	for index := 0; index < 8; index++ {
+	for index := range 8 {
 		go func() {
 			var funcs htmltmpl.FuncMap
 			if index%2 == 0 {
@@ -88,7 +88,7 @@ func TestPreparedFlowConcurrentBuildDoesNotCorruptCache(t *testing.T) {
 			errors <- nil
 		}()
 	}
-	for index := 0; index < 8; index++ {
+	for range 8 {
 		if err := <-errors; err != nil {
 			t.Fatal(err)
 		}

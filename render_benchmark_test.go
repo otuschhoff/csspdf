@@ -96,7 +96,7 @@ func benchmarkLayeredDocument(now func() time.Time) RenderInput {
 func benchmarkLongTable(now func() time.Time, rows int) RenderInput {
 	var table strings.Builder
 	table.WriteString(`{{define "doc"}}<table padding="2" row-height-min="10"><thead><tr><th>Item</th><th>Description</th><th>Amount</th></tr></thead><tbody>`)
-	for row := 0; row < rows; row++ {
+	for row := range rows {
 		fmt.Fprintf(&table, `<tr><td>%d</td><td>Measured table row %d</td><td>%.2f</td></tr>`, row+1, row+1, float64(row)/3)
 	}
 	table.WriteString(`</tbody></table>{{end}}{{define "page-number"}}<div>{{.Page}}/{{.Total}}</div>{{end}}`)
@@ -112,8 +112,8 @@ func benchmarkImageDocument(b *testing.B, now func() time.Time) RenderInput {
 	root := b.TempDir()
 	var encoded bytes.Buffer
 	picture := image.NewRGBA(image.Rect(0, 0, 64, 64))
-	for y := 0; y < 64; y++ {
-		for x := 0; x < 64; x++ {
+	for y := range 64 {
+		for x := range 64 {
 			picture.Set(x, y, color.RGBA{R: uint8(x * 4), G: uint8(y * 4), B: 96, A: 255})
 		}
 	}

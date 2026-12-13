@@ -4,6 +4,7 @@ package pdfdump
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -66,10 +67,10 @@ type boundedDumper struct {
 // DumpPDFTo writes a bounded PDF inspection to out.
 func DumpPDFTo(pdfPath string, out io.Writer, limits Limits) (returnErr error) {
 	if out == nil {
-		return fmt.Errorf("PDF dump output writer is required")
+		return errors.New("PDF dump output writer is required")
 	}
 	if limits.InputBytes <= 0 || limits.DecompressedBytes <= 0 {
-		return fmt.Errorf("PDF dump limits must be positive")
+		return errors.New("PDF dump limits must be positive")
 	}
 	checkedOut := &errorWriter{w: out}
 	defer func() {

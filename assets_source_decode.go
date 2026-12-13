@@ -151,7 +151,7 @@ func decodeJSON(data []byte, target any, disallowUnknownFields bool) error {
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return fmt.Errorf("multiple JSON values")
+			return errors.New("multiple JSON values")
 		}
 		return fmt.Errorf("decode trailing JSON data: %w", err)
 	}

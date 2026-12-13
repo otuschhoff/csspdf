@@ -142,6 +142,11 @@ func (tr *TableRenderer) preferredColumnWidths(table *TableDef, widths []float64
 	return preferred
 }
 
+const (
+	wrappingColumnWidthRatio = 0.65
+	maxWrappingColumnWidth   = 420.0
+)
+
 func (tr *TableRenderer) expandRowPreferredWidths(cells []CellDef, preferred []float64, padding float64) {
 	columnIndex := 0
 	for _, cell := range cells {
@@ -151,7 +156,7 @@ func (tr *TableRenderer) expandRowPreferredWidths(cells []CellDef, preferred []f
 		}
 		required := tr.measureNoWrapCellRequiredWidth(&cell, padding)
 		if !cell.NoWrap {
-			required = math.Min(required*0.65, 420)
+			required = math.Min(required*wrappingColumnWidthRatio, maxWrappingColumnWidth)
 		}
 		current := sumWidths(preferred[columnIndex : columnIndex+span])
 		if required > current {
@@ -283,7 +288,7 @@ func (tr *TableRenderer) measureNoWrapCellRequiredWidth(cell *CellDef, padding f
 
 func (tr *TableRenderer) maxLineWidthNoWrap(text string) float64 {
 	maximum := 0.0
-	for _, line := range strings.Split(tr.normalizeTableTextForCurrentFont(text), "\n") {
+	for line := range strings.SplitSeq(tr.normalizeTableTextForCurrentFont(text), "\n") {
 		maximum = math.Max(maximum, tr.pdf.GetStringWidth(line))
 	}
 	return maximum
