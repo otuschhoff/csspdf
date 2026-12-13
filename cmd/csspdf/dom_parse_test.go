@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 )
 
 func TestRunPrintsRenderedDOM(t *testing.T) {
@@ -41,5 +43,24 @@ func TestRunReportsTemplateReadFailure(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "Error parsing template") {
 		t.Fatalf("missing parse error: %q", stderr.String())
+	}
+}
+
+func TestPrintNodeHandlesAllNodeKinds(t *testing.T) {
+	var out bytes.Buffer
+	for _, nodeType := range []html.NodeType{html.ErrorNode, html.RawNode, html.CommentNode, html.NodeType(99)} {
+		printNode(&out, &html.Node{Type: nodeType, Data: "sample"}, 0)
+	}
+	got := out.String()
+	for _, expected := range []string{"ErrorNode", "RawNode", "CommentNode", "UnknownNode"} {
+		if !strings.Contains(got, expected) {
+			t.Fatalf("expected %q in output, got %q", expected, got)
+		}
+	}
+}
+
+func TestLoadOfficeSuiteCatalogReportsMissingFile(t *testing.T) {
+	if _, err := loadOfficeSuiteCatalog(t.TempDir()); err == nil || !strings.Contains(err.Error(), "read office-suite catalog") {
+		t.Fatalf("expected wrapped catalog read error, got %v", err)
 	}
 }

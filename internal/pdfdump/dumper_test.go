@@ -28,6 +28,23 @@ func TestDecompressFlateRejectsExpandedStreamOverLimit(t *testing.T) {
 	}
 }
 
+func TestDecompressFlateWrapsInvalidStreamError(t *testing.T) {
+	if _, err := decompressFlate([]byte("not-zlib"), 128); err == nil || !strings.Contains(err.Error(), "open zlib stream") {
+		t.Fatalf("expected wrapped zlib error, got %v", err)
+	}
+}
+
+func TestDumpStreamObjectHandlesMissingStreamKeyword(t *testing.T) {
+	var out bytes.Buffer
+	dumper := boundedDumper{out: &out, limits: defaultLimits()}
+	if err := dumper.dumpStreamObject("1", []byte("<< /Length 4 >>"), []byte("test")); err != nil {
+		t.Fatalf("dumpStreamObject returned unexpected error: %v", err)
+	}
+	if !strings.Contains(out.String(), "test") {
+		t.Fatalf("expected stream payload in output, got %q", out.String())
+	}
+}
+
 func TestDumpPDFToRejectsCompressedExpansionOverLimit(t *testing.T) {
 	var compressed bytes.Buffer
 	writer := zlib.NewWriter(&compressed)
