@@ -291,7 +291,7 @@ func hexDump(data []byte, bytesPerLine, maxBytes int) string {
 		writeHexDumpLine(&b, data[off:end], off, bytesPerLine)
 	}
 	if truncated {
-		b.WriteString(fmt.Sprintf("... (%d bytes omitted)\n", len(data)-limit))
+		fmt.Fprintf(&b, "... (%d bytes omitted)\n", len(data)-limit)
 	}
 	return b.String()
 }
@@ -345,13 +345,13 @@ func formatHintStream(decoded []byte, dictStr string) string {
 
 	var b strings.Builder
 	b.WriteString("Decoded hint stream (heuristic):\n")
-	b.WriteString(fmt.Sprintf("- total bytes: %d\n", len(decoded)))
-	b.WriteString(fmt.Sprintf("- /S boundary: %d\n", s))
-	b.WriteString(fmt.Sprintf("- /I boundary: %d\n", i))
+	fmt.Fprintf(&b, "- total bytes: %d\n", len(decoded))
+	fmt.Fprintf(&b, "- /S boundary: %d\n", s)
+	fmt.Fprintf(&b, "- /I boundary: %d\n", i)
 	b.WriteString("- Sections:\n")
-	b.WriteString(fmt.Sprintf("  - A [0:%d] (%d bytes)\n", s, len(secA)))
-	b.WriteString(fmt.Sprintf("  - B [%d:%d] (%d bytes)\n", s, i, len(secB)))
-	b.WriteString(fmt.Sprintf("  - C [%d:%d] (%d bytes)\n", i, len(decoded), len(secC)))
+	fmt.Fprintf(&b, "  - A [0:%d] (%d bytes)\n", s, len(secA))
+	fmt.Fprintf(&b, "  - B [%d:%d] (%d bytes)\n", s, i, len(secB))
+	fmt.Fprintf(&b, "  - C [%d:%d] (%d bytes)\n", i, len(decoded), len(secC))
 
 	b.WriteString("- A hex dump:\n")
 	b.WriteString(hexDump(secA, 16, 128))
@@ -459,7 +459,7 @@ func formatObjectStreamContent(content []byte) string {
 	var b strings.Builder
 	b.WriteString("Object stream index:\n")
 	for i := 0; i+1 < len(indexPart); i += 2 {
-		b.WriteString(fmt.Sprintf("- obj %s @ %s\n", indexPart[i], indexPart[i+1]))
+		fmt.Fprintf(&b, "- obj %s @ %s\n", indexPart[i], indexPart[i+1])
 	}
 
 	b.WriteString("Embedded object payload:\n")

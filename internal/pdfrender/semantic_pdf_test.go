@@ -10,10 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/otuschhoff/csspdf/internal/pdfdom"
-	templateload "github.com/otuschhoff/csspdf/internal/templating"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+
+	"github.com/otuschhoff/csspdf/internal/pdfdom"
+	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 func TestSemanticPDFPreservesSectionPlacement(t *testing.T) {

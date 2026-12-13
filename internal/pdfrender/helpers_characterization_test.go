@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otuschhoff/gofpdf"
+
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
-	"github.com/otuschhoff/gofpdf"
 )
 
 func TestTextHelperGeometryAndDefaults(t *testing.T) {
@@ -45,7 +46,8 @@ func TestTextHelperGeometryAndDefaults(t *testing.T) {
 
 func TestTextEncodingAndAttributeHelpers(t *testing.T) {
 	node := pdfdom.NewElemDiv()
-	node.SetAttribute("width", " 12pt ").SetAttribute("fallback", "8px")
+	node.SetAttribute("width", " 12pt ")
+	node.SetAttribute("fallback", "8px")
 	if got := htmlLengthToFloat(node, "missing", "width"); got != 12 {
 		t.Fatalf("htmlLengthToFloat = %v", got)
 	}
@@ -56,9 +58,17 @@ func TestTextEncodingAndAttributeHelpers(t *testing.T) {
 	if got := encodePDFTextLatin1("ASCII € — 漢\n"); got != "ASCII \x80 \x97 ?\n" {
 		t.Fatalf("encoded text = %q", got)
 	}
-	for input, want := range map[string]TextAlign{"left": TextAlignLeft, " C ": TextAlignCenter, "r": TextAlignRight, "justify": "justify"} {
-		if got := htmlNormaliseTextAlign(input); got != want {
-			t.Errorf("htmlNormaliseTextAlign(%q) = %q, want %q", input, got, want)
+	for _, tc := range []struct {
+		input string
+		want  TextAlign
+	}{
+		{input: "left", want: TextAlignLeft},
+		{input: " C ", want: TextAlignCenter},
+		{input: "r", want: TextAlignRight},
+		{input: "justify", want: "justify"},
+	} {
+		if got := htmlNormaliseTextAlign(tc.input); got != tc.want {
+			t.Errorf("htmlNormaliseTextAlign(%q) = %q, want %q", tc.input, got, tc.want)
 		}
 	}
 	width, style, color := htmlParseBorderShorthand("2pt DOTTED #ABC")
@@ -85,7 +95,11 @@ func TestResolveImageElementAndSearchPaths(t *testing.T) {
 	if err := os.WriteFile(filename, []byte("test"), 0o600); err != nil {
 		t.Fatalf("write image fixture: %v", err)
 	}
-	imageNode.SetAttribute("src", "sample.png").SetAttribute("width", "20").SetAttribute("height", "30").SetAttribute("margin-top", "4").SetAttribute("margin-bottom", "5")
+	imageNode.SetAttribute("src", "sample.png")
+	imageNode.SetAttribute("width", "20")
+	imageNode.SetAttribute("height", "30")
+	imageNode.SetAttribute("margin-top", "4")
+	imageNode.SetAttribute("margin-bottom", "5")
 	path, width, height, top, bottom, err := resolveImageElement(imageNode, 100, []string{directory}, false)
 	if err != nil || path != filename || width != 20 || height != 30 || top != 4 || bottom != 5 {
 		t.Fatalf("resolved image = %q %v %v %v %v, err=%v", path, width, height, top, bottom, err)
@@ -154,9 +168,17 @@ func TestTableCellStyleAndParsingHelpers(t *testing.T) {
 			t.Errorf("textAlignToTableAlign(%q) = %q, want %q", input, got, want)
 		}
 	}
-	for input, want := range map[string]string{"center": "C", " R ": "R", "left": "L", "other": "L"} {
-		if got := tableAlignFromAttr(input); got != want {
-			t.Errorf("tableAlignFromAttr(%q) = %q, want %q", input, got, want)
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{input: "center", want: "C"},
+		{input: " R ", want: "R"},
+		{input: "left", want: "L"},
+		{input: "other", want: "L"},
+	} {
+		if got := tableAlignFromAttr(tc.input); got != tc.want {
+			t.Errorf("tableAlignFromAttr(%q) = %q, want %q", tc.input, got, tc.want)
 		}
 	}
 	value := 9.0

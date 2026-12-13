@@ -25,7 +25,7 @@ func CreateNoticeIconTemplate(pdf *gofpdf.Fpdf) gofpdf.Template {
 func drawNoticeIcon(t *gofpdf.Tpl, size float64) {
 	cx := size / 2
 	cy := size / 2
-	radius := size*0.46875 // 15pt in a 32pt box, leaving room for stroke
+	radius := size * 0.46875 // 15pt in a 32pt box, leaving room for stroke
 
 	// Filled amber circle with subtle darker amber border; nothing is painted
 	// outside the circle so the surrounding area remains transparent.

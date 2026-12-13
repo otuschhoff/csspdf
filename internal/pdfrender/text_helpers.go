@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 func (e *PDFTextEngine) maximumTextWidth(lines []string) float64 {
@@ -68,6 +67,8 @@ func alignedX(align TextAlign, x, width, lineWidth float64) float64 {
 		return x + width - lineWidth
 	case TextAlignCenter:
 		return x + (width-lineWidth)/2
+	case TextAlignLeft:
+		return x
 	default:
 		return x
 	}
@@ -208,11 +209,7 @@ func encodePDFTextLatin1(text string) string {
 		case cp1252[character] != 0:
 			builder.WriteByte(cp1252[character])
 		default:
-			if utf8.ValidRune(character) {
-				builder.WriteByte('?')
-			} else {
-				builder.WriteByte('?')
-			}
+			builder.WriteByte('?')
 		}
 	}
 	return builder.String()
@@ -258,6 +255,7 @@ func pdfMax(left, right float64) float64 {
 	}
 	return right
 }
+
 func pdfMaxInt(left, right int) int {
 	if left > right {
 		return left

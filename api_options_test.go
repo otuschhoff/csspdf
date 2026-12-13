@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	htmltmpl "html/template"
 	"io"
 	"reflect"
 	"testing"
 	"time"
-
-	htmltmpl "html/template"
 )
 
 type optionTestLogger struct{}

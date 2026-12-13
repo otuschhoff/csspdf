@@ -2,6 +2,7 @@
 
 # Repository-local generated artifacts
 /.build/
+/golangci-lint-report
 
 # Legacy artifact locations; retained so existing local outputs stay ignored
 /bin/

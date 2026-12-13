@@ -135,7 +135,11 @@ func (d *boundedDumper) dumpObjectWithoutStream(objNum string, objBody []byte) {
 
 func (d *boundedDumper) dumpStreamObject(objNum string, objBody, rawStream []byte) error {
 	streamData := trimPDFStream(rawStream)
-	dictPart := objBody[:bytes.Index(objBody, []byte("stream"))]
+	streamIdx := bytes.Index(objBody, []byte("stream"))
+	if streamIdx < 0 {
+		streamIdx = len(objBody)
+	}
+	dictPart := objBody[:streamIdx]
 	dictStr := strings.TrimSpace(string(dictPart))
 	isHint := isHintBinaryStream(dictStr)
 	d.dumpStreamHeader(objNum, dictStr, isHint)

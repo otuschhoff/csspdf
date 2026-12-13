@@ -87,6 +87,8 @@ func printNode(writer io.Writer, n *html.Node, depth int) {
 		fmt.Fprintf(writer, "%s%s%s%s \"%s%s%s\"\n", indent, colorType, kind, colorReset, colorText, text, colorReset)
 	case html.CommentNode:
 		fmt.Fprintf(writer, "%s%s%s%s %s<!-- %s -->%s\n", indent, colorType, kind, colorReset, colorComment, n.Data, colorReset)
+	case html.ErrorNode, html.RawNode:
+		fmt.Fprintf(writer, "%s%s%s%s\n", indent, colorType, kind, colorReset)
 	default:
 		fmt.Fprintf(writer, "%s%s%s%s\n", indent, colorType, kind, colorReset)
 	}
@@ -110,6 +112,8 @@ func nodeKind(n *html.Node) string {
 		return "CommentNode"
 	case html.DoctypeNode:
 		return "DoctypeNode"
+	case html.RawNode:
+		return "RawNode"
 	default:
 		return "UnknownNode"
 	}

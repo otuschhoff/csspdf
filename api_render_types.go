@@ -34,6 +34,7 @@ type RenderInput struct {
 	Limits           RenderLimits
 	// AllowPartialRender preserves the legacy behavior of logging recoverable
 	// template and element errors while emitting a potentially incomplete PDF.
+	//
 	// Deprecated: use strict rendering, the default. Scheduled for removal in
 	// v0.3.0.
 	AllowPartialRender bool

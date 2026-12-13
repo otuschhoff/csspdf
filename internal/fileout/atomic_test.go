@@ -55,7 +55,7 @@ func (f *fakeOutputFile) Close() error {
 func TestWriteAtomically_ReplacesDestinationAndPreservesMode(t *testing.T) {
 	dir := t.TempDir()
 	outputPath := filepath.Join(dir, "document.pdf")
-	if err := os.WriteFile(outputPath, []byte("old"), 0640); err != nil {
+	if err := os.WriteFile(outputPath, []byte("old"), 0o640); err != nil {
 		t.Fatalf("write destination: %v", err)
 	}
 
@@ -71,7 +71,7 @@ func TestWriteAtomically_ReplacesDestinationAndPreservesMode(t *testing.T) {
 	}
 	if info, err := os.Stat(outputPath); err != nil {
 		t.Fatalf("stat destination: %v", err)
-	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0640 {
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 		got := info.Mode().Perm()
 		t.Fatalf("destination mode = %o, want 640", got)
 	}
@@ -88,7 +88,7 @@ func TestWriteAtomically_NewDestinationIsOwnerOnly(t *testing.T) {
 	}
 	if info, err := os.Stat(outputPath); err != nil {
 		t.Fatalf("stat destination: %v", err)
-	} else if got := info.Mode().Perm(); got != 0600 {
+	} else if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("destination mode = %o, want 600", got)
 	}
 }
@@ -144,7 +144,7 @@ func TestWriteAtomically_ReportsOperationFailuresAndCleansUp(t *testing.T) {
 					if testCase.statErr != nil {
 						return nil, testCase.statErr
 					}
-					return fakeFileInfo{mode: 0640}, nil
+					return fakeFileInfo{mode: 0o640}, nil
 				},
 				rename: func(source, destination string) error {
 					renameCalled = true

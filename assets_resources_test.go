@@ -72,11 +72,11 @@ func TestRenderToBytes_LayerOnlyAssetsApplyFlowDefaults(t *testing.T) {
 func TestResolveFontRegistrations_UsesBaseDirFontsWhenNoOverride(t *testing.T) {
 	baseDir := t.TempDir()
 	fontsDir := filepath.Join(baseDir, "fonts")
-	if err := os.MkdirAll(fontsDir, 0755); err != nil {
+	if err := os.MkdirAll(fontsDir, 0o755); err != nil {
 		t.Fatalf("failed to create fonts dir: %v", err)
 	}
 	fontPath := filepath.Join(fontsDir, "MyFont.ttf")
-	if err := os.WriteFile(fontPath, []byte("dummy"), 0644); err != nil {
+	if err := os.WriteFile(fontPath, []byte("dummy"), 0o644); err != nil {
 		t.Fatalf("failed to write font file: %v", err)
 	}
 
@@ -96,14 +96,14 @@ func TestResolveFontRegistrations_FallsBackToParentFonts(t *testing.T) {
 	root := t.TempDir()
 	baseDir := filepath.Join(root, "profile")
 	fontsDir := filepath.Join(root, "fonts")
-	if err := os.MkdirAll(baseDir, 0755); err != nil {
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(fontsDir, 0755); err != nil {
+	if err := os.MkdirAll(fontsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	fontPath := filepath.Join(fontsDir, "ParentFont.ttf")
-	if err := os.WriteFile(fontPath, []byte("dummy"), 0644); err != nil {
+	if err := os.WriteFile(fontPath, []byte("dummy"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -120,14 +120,14 @@ func TestResolveFontRegistrations_FallsBackToGrandparentFonts(t *testing.T) {
 	root := t.TempDir()
 	baseDir := filepath.Join(root, "profiles", "invoice")
 	fontsDir := filepath.Join(root, "fonts")
-	if err := os.MkdirAll(baseDir, 0755); err != nil {
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(fontsDir, 0755); err != nil {
+	if err := os.MkdirAll(fontsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	fontPath := filepath.Join(fontsDir, "GrandparentFont.ttf")
-	if err := os.WriteFile(fontPath, []byte("dummy"), 0644); err != nil {
+	if err := os.WriteFile(fontPath, []byte("dummy"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,12 +154,12 @@ func TestResolveFontRegistrations_PrefersExplicitOverrides(t *testing.T) {
 func TestResolveFontRegistrations_DerivesStyleFromFilenameSuffix(t *testing.T) {
 	baseDir := t.TempDir()
 	fontsDir := filepath.Join(baseDir, "fonts")
-	if err := os.MkdirAll(fontsDir, 0755); err != nil {
+	if err := os.MkdirAll(fontsDir, 0o755); err != nil {
 		t.Fatalf("failed to create fonts dir: %v", err)
 	}
 	fixtures := []string{"Helvetica-Bold.ttf", "Helvetica-Italic.ttf", "Helvetica-BoldItalic.ttf", "Futura-Medium.ttf"}
 	for _, fixture := range fixtures {
-		if err := os.WriteFile(filepath.Join(fontsDir, fixture), []byte("dummy"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(fontsDir, fixture), []byte("dummy"), 0o644); err != nil {
 			t.Fatalf("failed to write fixture %q: %v", fixture, err)
 		}
 	}
@@ -219,7 +219,7 @@ func TestResolveI18nInput_AutoDetectsBaseDirI18n(t *testing.T) {
 	baseDir := t.TempDir()
 	i18nPath := filepath.Join(baseDir, "i18n.json")
 	content := `{"_floatSeparator":{"de":","},"_kiloSeparator":{"de":"."},"invoice":{"title":{"de":"Rechnung"}}}`
-	if err := os.WriteFile(i18nPath, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(i18nPath, []byte(content), 0o644); err != nil {
 		t.Fatalf("failed to write i18n file: %v", err)
 	}
 
@@ -236,7 +236,7 @@ func TestResolveI18nInput_ExplicitSourceOverridesBaseDir(t *testing.T) {
 	baseDir := t.TempDir()
 	i18nPath := filepath.Join(baseDir, "i18n.json")
 	baseContent := `{"_floatSeparator":{"de":","},"_kiloSeparator":{"de":"."},"invoice":{"title":{"de":"Basis"}}}`
-	if err := os.WriteFile(i18nPath, []byte(baseContent), 0644); err != nil {
+	if err := os.WriteFile(i18nPath, []byte(baseContent), 0o644); err != nil {
 		t.Fatalf("failed to write base-dir i18n file: %v", err)
 	}
 

@@ -46,7 +46,7 @@ func testUTF8FontAssets() Assets {
 func TestUTF8Type0Font_ToUnicodeIsExplicitAndParsable(t *testing.T) {
 	fixtureDir := t.TempDir()
 	fontPath := filepath.Join(fixtureDir, "Go-Regular.ttf")
-	if err := os.WriteFile(fontPath, goregular.TTF, 0600); err != nil {
+	if err := os.WriteFile(fontPath, goregular.TTF, 0o600); err != nil {
 		t.Fatalf("write font fixture: %v", err)
 	}
 

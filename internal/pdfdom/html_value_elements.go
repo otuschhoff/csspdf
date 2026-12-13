@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strconv"
 
-	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 	"golang.org/x/net/html"
+
+	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 func htmlBuildCurrencyValue(node *html.Node) (*ElemCurrencyValue, error) {

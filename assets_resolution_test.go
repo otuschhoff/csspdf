@@ -286,7 +286,7 @@ func TestAssetInputResolveAssets_CSSLayers_OrderAndLegacyAppend(t *testing.T) {
 	if idxBase < 0 || idxDoc < 0 || idxLegacy < 0 {
 		t.Fatalf("expected composed css to include base/doc/legacy declarations")
 	}
-	if !(idxBase < idxDoc && idxDoc < idxLegacy) {
+	if idxBase >= idxDoc || idxDoc >= idxLegacy {
 		t.Fatalf("expected composed css order base -> doc -> legacy; got %q", css)
 	}
 }
@@ -438,7 +438,7 @@ func TestAssetInputResolveAssets_CSSLayers_MixedSourceTypes(t *testing.T) {
 	if idx10 < 0 || idx11 < 0 || idx12 < 0 {
 		t.Fatalf("expected composed css to include all mixed-source declarations")
 	}
-	if !(idx10 < idx11 && idx11 < idx12) {
+	if idx10 >= idx11 || idx11 >= idx12 {
 		t.Fatalf("expected composed css order inline -> file -> fs; got %q", css)
 	}
 }

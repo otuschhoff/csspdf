@@ -113,6 +113,7 @@ func decodePNGSub(current, output []byte) {
 		output[index] = current[index] + left
 	}
 }
+
 func decodePNGUp(current, output, previous []byte) {
 	for index := range current {
 		upper := byte(0)
@@ -122,6 +123,7 @@ func decodePNGUp(current, output, previous []byte) {
 		output[index] = current[index] + upper
 	}
 }
+
 func decodePNGAverage(current, output, previous []byte) {
 	for index := range current {
 		left, upper := byte(0), byte(0)
@@ -134,6 +136,7 @@ func decodePNGAverage(current, output, previous []byte) {
 		output[index] = current[index] + byte((int(left)+int(upper))/2)
 	}
 }
+
 func decodePNGPaeth(current, output, previous []byte) {
 	for index := range current {
 		left, upper, upperLeft := byte(0), byte(0), byte(0)
@@ -205,6 +208,7 @@ func decodeXRefPredictor(decoded []byte, raw string) ([]byte, error) {
 	}
 	return decodePNGPredictor(decoded, columns)
 }
+
 func parseXRefIndex(dictionary map[string]string) ([]int, error) {
 	if raw, ok := dictionary["Index"]; ok {
 		index, valid := parseIntArray(raw)
@@ -219,6 +223,7 @@ func parseXRefIndex(dictionary map[string]string) ([]int, error) {
 	}
 	return []int{0, size}, nil
 }
+
 func countXRefEntries(index []int) int {
 	total := 0
 	for position := 1; position < len(index); position += 2 {

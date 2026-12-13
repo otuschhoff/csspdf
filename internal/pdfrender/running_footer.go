@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/otuschhoff/gofpdf"
+
 	"github.com/otuschhoff/csspdf/internal/i18n"
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
-	"github.com/otuschhoff/gofpdf"
 )
 
 func (l *LayoutPDF) SetRunningFooterTemplateFromElement(name string, footerElem pdfdom.PDFElementNode) error {

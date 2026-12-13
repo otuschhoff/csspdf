@@ -7,11 +7,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/otuschhoff/gofpdf"
+
 	"github.com/otuschhoff/csspdf/internal/format"
 	"github.com/otuschhoff/csspdf/internal/i18n"
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
-	"github.com/otuschhoff/gofpdf"
 )
 
 // LayoutPDF holds the shared PDF document and pre-built templates used by all

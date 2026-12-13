@@ -99,14 +99,14 @@ func TestMigrateAssetInputLegacyCSSToSingleLayer_ConvertsAndPreservesOrder(t *te
 	if idxLegacy < 0 || idxBase < 0 || idxDoc < 0 {
 		t.Fatalf("expected migrated composed css to contain all declarations")
 	}
-	if !(idxLegacy < idxBase && idxBase < idxDoc) {
+	if idxLegacy >= idxBase || idxBase >= idxDoc {
 		t.Fatalf("expected prepended legacy layer then base then doc; got %q", css)
 	}
 }
 
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("failed to write %s: %v", path, err)
 	}
 }

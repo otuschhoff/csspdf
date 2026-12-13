@@ -1,17 +1,16 @@
 package csspdf
 
 import (
-	"github.com/otuschhoff/csspdf/internal/pdfrender"
 	"github.com/otuschhoff/gofpdf"
+
+	"github.com/otuschhoff/csspdf/internal/pdfrender"
 )
 
 func legacyProfileTemplateFactories() map[string]pdfrender.TemplateFactory {
 	ringLogo := func(pdf *gofpdf.Fpdf) gofpdf.Template {
 		return pdfrender.CreateRingLogoTemplate(pdf, pdfrender.LogoBaseRadius, pdfrender.LogoTplCenter, pdfrender.LogoTplCenter)
 	}
-	noticeIcon := func(pdf *gofpdf.Fpdf) gofpdf.Template {
-		return pdfrender.CreateNoticeIconTemplate(pdf)
-	}
+	noticeIcon := pdfrender.CreateNoticeIconTemplate
 	return map[string]pdfrender.TemplateFactory{
 		"ringlogo":    ringLogo,
 		"ring-logo":   ringLogo,

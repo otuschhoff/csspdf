@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 	"golang.org/x/net/html"
+
+	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 func htmlBuildTable(node *html.Node, options ParseOptions) (*ElemTable, error) {

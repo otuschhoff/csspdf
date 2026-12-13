@@ -164,6 +164,9 @@ var cssAttributeMappings = map[string]cssAttributeMapping{
 }
 
 func SetOrReplaceAttr(node *html.Node, key, value string) {
+	if node == nil {
+		return
+	}
 	for idx := range node.Attr {
 		if node.Attr[idx].Key == key {
 			node.Attr[idx].Val = value
@@ -174,6 +177,9 @@ func SetOrReplaceAttr(node *html.Node, key, value string) {
 }
 
 func FindFirst(n *html.Node, tag string) *html.Node {
+	if n == nil {
+		return nil
+	}
 	if n.Type == html.ElementNode && n.Data == tag {
 		return n
 	}
@@ -186,6 +192,9 @@ func FindFirst(n *html.Node, tag string) *html.Node {
 }
 
 func FindFirstByID(n *html.Node, tag, id string) *html.Node {
+	if n == nil {
+		return nil
+	}
 	if n.Type == html.ElementNode && n.Data == tag && AttrVal(n, "id") == id {
 		return n
 	}
@@ -198,6 +207,9 @@ func FindFirstByID(n *html.Node, tag, id string) *html.Node {
 }
 
 func AttrVal(n *html.Node, key string) string {
+	if n == nil {
+		return ""
+	}
 	for _, a := range n.Attr {
 		if a.Key == key {
 			return a.Val
@@ -207,6 +219,9 @@ func AttrVal(n *html.Node, key string) string {
 }
 
 func ElemChildren(n *html.Node) []*html.Node {
+	if n == nil {
+		return nil
+	}
 	var out []*html.Node
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type == html.ElementNode {

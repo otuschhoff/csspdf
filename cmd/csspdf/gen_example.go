@@ -83,6 +83,7 @@ func resolveLayeredTemplateBaseDir() (string, error) {
 
 	return "", os.ErrNotExist
 }
+
 func printUsage(w io.Writer, programName string) {
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintf(w, "  %s <subcommand> [options]\n", programName)
@@ -113,7 +114,7 @@ func runLayered(programName string, args []string, stdout, stderr io.Writer) int
 		return 2
 	}
 
-	if err := os.MkdirAll(filepath.Dir(*outputPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(*outputPath), 0o755); err != nil {
 		fmt.Fprintf(stderr, "Error creating output directory: %v\n", err)
 		return 1
 	}

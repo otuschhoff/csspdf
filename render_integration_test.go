@@ -98,7 +98,7 @@ func TestRenderToFile_PreservesExistingDestinationOnRenderFailure(t *testing.T) 
 	dir := t.TempDir()
 	outputPath := filepath.Join(dir, "document.pdf")
 	original := []byte("existing output")
-	if err := os.WriteFile(outputPath, original, 0640); err != nil {
+	if err := os.WriteFile(outputPath, original, 0o640); err != nil {
 		t.Fatalf("write existing destination: %v", err)
 	}
 
@@ -119,7 +119,7 @@ func TestRenderToFile_PreservesExistingDestinationOnRenderFailure(t *testing.T) 
 func TestRenderToFile_AtomicallyReplacesDestinationAndPreservesMode(t *testing.T) {
 	dir := t.TempDir()
 	outputPath := filepath.Join(dir, "document.pdf")
-	if err := os.WriteFile(outputPath, []byte("old"), 0640); err != nil {
+	if err := os.WriteFile(outputPath, []byte("old"), 0o640); err != nil {
 		t.Fatalf("write existing destination: %v", err)
 	}
 
@@ -143,7 +143,7 @@ func TestRenderToFile_AtomicallyReplacesDestinationAndPreservesMode(t *testing.T
 		t.Fatalf("stat replaced destination: %v", statErr)
 	}
 	if runtime.GOOS != "windows" {
-		if gotMode := info.Mode().Perm(); gotMode != 0640 {
+		if gotMode := info.Mode().Perm(); gotMode != 0o640 {
 			t.Fatalf("destination mode = %o, want 640", gotMode)
 		}
 	}
@@ -163,7 +163,7 @@ func TestRenderToFile_NewDestinationIsOwnerOnly(t *testing.T) {
 	if statErr != nil {
 		t.Fatalf("stat output: %v", statErr)
 	}
-	if got := info.Mode().Perm(); got != 0600 {
+	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("new output mode = %o, want 600", got)
 	}
 }
@@ -217,7 +217,7 @@ func TestRender_I18nSource_FilePath(t *testing.T) {
 	tempDir := t.TempDir()
 	filePath := tempDir + "/i18n.json"
 	content := `{"_floatSeparator":{"xx":"."},"_kiloSeparator":{"xx":","},"invoice":{"title":{"xx":"Invoice"}}}`
-	if err := os.WriteFile(filePath, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(filePath, []byte(content), 0o644); err != nil {
 		t.Fatalf("failed to write temp i18n file: %v", err)
 	}
 
@@ -269,7 +269,9 @@ func TestTransformGenericSection_InjectsImplicitPageObject(t *testing.T) {
 		t.Fatalf("failed to create layout: %v", err)
 	}
 	layout.StartFlow()
-	layout.BeginPage(1)
+	if err := layout.BeginPage(1); err != nil {
+		t.Fatalf("failed to begin page: %v", err)
+	}
 	layout.EnsureTotalPagesAtLeast(3)
 
 	section := Section{

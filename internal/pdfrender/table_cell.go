@@ -485,6 +485,8 @@ func textAlignToTableAlign(align pdfdom.TextAlign) string {
 		return "C"
 	case pdfdom.TextAlignRight:
 		return "R"
+	case pdfdom.TextAlignLeft:
+		return "L"
 	default:
 		return "L"
 	}

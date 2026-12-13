@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	"github.com/otuschhoff/gofpdf"
+
+	"github.com/otuschhoff/csspdf/internal/pdfdom"
 )
 
 // RenderCreateTemplateElement captures an element's children in a named template.
