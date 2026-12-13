@@ -85,26 +85,35 @@ func parseTableColumns(tableDef *TableDef, table *pdfdom.ElemTable) (bool, error
 		if groupCount > 1 {
 			return false, fmt.Errorf("table may contain at most one colgroup")
 		}
-		tableDef.Columns = make([]ColumnDef, 0, len(group.ElementChildren()))
-		for _, node := range group.ElementChildren() {
-			column, ok := node.(*pdfdom.ElemCol)
-			if !ok {
-				return false, fmt.Errorf("colgroup contains non-col child")
-			}
-			width, ok := column.Attribute("width")
-			if !ok || strings.TrimSpace(width) == "" {
-				tableDef.Columns = append(tableDef.Columns, ColumnDef{})
-				continue
-			}
-			var parsed float64
-			if _, err := fmt.Sscanf(strings.TrimSpace(width), "%f", &parsed); err != nil {
-				return false, newInvalidColWidthError(column, len(tableDef.Columns)+1, width)
-			}
-			tableDef.Columns = append(tableDef.Columns, ColumnDef{Width: parsed})
+		columns, err := parseColgroupColumns(group)
+		if err != nil {
+			return false, err
 		}
+		tableDef.Columns = columns
 		defined = true
 	}
 	return defined, nil
+}
+
+func parseColgroupColumns(group *pdfdom.ElemColgroup) ([]ColumnDef, error) {
+	columns := make([]ColumnDef, 0, len(group.ElementChildren()))
+	for _, node := range group.ElementChildren() {
+		column, ok := node.(*pdfdom.ElemCol)
+		if !ok {
+			return nil, fmt.Errorf("colgroup contains non-col child")
+		}
+		width, ok := column.Attribute("width")
+		if !ok || strings.TrimSpace(width) == "" {
+			columns = append(columns, ColumnDef{})
+			continue
+		}
+		var parsed float64
+		if _, err := fmt.Sscanf(strings.TrimSpace(width), "%f", &parsed); err != nil {
+			return nil, newInvalidColWidthError(column, len(columns)+1, width)
+		}
+		columns = append(columns, ColumnDef{Width: parsed})
+	}
+	return columns, nil
 }
 
 func (l *LayoutPDF) appendTableChildren(tableDef *TableDef, table *pdfdom.ElemTable, columnsDefined *bool) error {

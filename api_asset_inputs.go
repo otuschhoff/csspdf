@@ -125,12 +125,7 @@ func (in AssetInput) ResolveWithBaseDir(baseDir string) (Assets, error) {
 	if len(in.CSSLayers) > 0 {
 		merged.CSSLayers = append([]CSSLayerInput(nil), in.CSSLayers...)
 		if !in.CSS.IsSet() {
-			defaultCSSPath := filepath.Join(baseDir, "doc.css")
-			if stat, err := os.Stat(defaultCSSPath); err == nil && !stat.IsDir() {
-				merged.CSS = TextSource{FilePath: defaultCSSPath}
-			} else {
-				merged.CSS = TextSource{}
-			}
+			merged.CSS = optionalFileTextSource(filepath.Join(baseDir, "doc.css"))
 		}
 	}
 	if in.Flow.IsSet() {
@@ -141,6 +136,13 @@ func (in AssetInput) ResolveWithBaseDir(baseDir string) (Assets, error) {
 	}
 
 	return merged.ResolveAssets()
+}
+
+func optionalFileTextSource(path string) TextSource {
+	if stat, err := os.Stat(path); err == nil && !stat.IsDir() {
+		return TextSource{FilePath: path}
+	}
+	return TextSource{}
 }
 
 func (in AssetInput) ResolveAssets() (Assets, error) {

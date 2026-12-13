@@ -137,27 +137,31 @@ func scaleColumnsToTableWidth(widths []float64, tableWidth float64) float64 {
 func (tr *TableRenderer) preferredColumnWidths(table *TableDef, widths []float64, padding float64) []float64 {
 	preferred := append([]float64(nil), widths...)
 	for _, row := range table.Rows {
-		columnIndex := 0
-		for _, cell := range row.Cells {
-			span := normalizedColspan(cell.Colspan)
-			if columnIndex >= len(preferred) || columnIndex+span > len(preferred) {
-				break
-			}
-			required := tr.measureNoWrapCellRequiredWidth(&cell, padding)
-			if !cell.NoWrap {
-				required = math.Min(required*0.65, 420)
-			}
-			current := sumWidths(preferred[columnIndex : columnIndex+span])
-			if required > current {
-				extra := (required - current) / float64(span)
-				for index := columnIndex; index < columnIndex+span; index++ {
-					preferred[index] += extra
-				}
-			}
-			columnIndex += span
-		}
+		tr.expandRowPreferredWidths(row.Cells, preferred, padding)
 	}
 	return preferred
+}
+
+func (tr *TableRenderer) expandRowPreferredWidths(cells []CellDef, preferred []float64, padding float64) {
+	columnIndex := 0
+	for _, cell := range cells {
+		span := normalizedColspan(cell.Colspan)
+		if columnIndex >= len(preferred) || columnIndex+span > len(preferred) {
+			break
+		}
+		required := tr.measureNoWrapCellRequiredWidth(&cell, padding)
+		if !cell.NoWrap {
+			required = math.Min(required*0.65, 420)
+		}
+		current := sumWidths(preferred[columnIndex : columnIndex+span])
+		if required > current {
+			extra := (required - current) / float64(span)
+			for index := columnIndex; index < columnIndex+span; index++ {
+				preferred[index] += extra
+			}
+		}
+		columnIndex += span
+	}
 }
 
 func (tr *TableRenderer) enforceNoWrapColumnWidths(table *TableDef, widths []float64, padding float64) {

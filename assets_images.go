@@ -21,31 +21,38 @@ func confinedImageLoader(ctx context.Context, input RenderInput, limits RenderLi
 	if input.ResourceResolver == nil {
 		return nil
 	}
+	base := strings.TrimSpace(input.AssetBaseDir)
 	return func(name string) (pdfrender.ImageResource, error) {
-		candidates := []string{name}
-		base := strings.TrimSpace(input.AssetBaseDir)
-		candidates = append(candidates, filepath.Join(base, "images", name), filepath.Join(base, "images", filepath.Base(name)))
-		var lastErr error
-		for _, candidate := range candidates {
-			data, err := input.ResourceResolver.ReadFile(ctx, candidate, limits.ImageBytes)
-			if err != nil {
-				if !errors.Is(err, os.ErrNotExist) {
-					return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", candidate, err)
-				}
-				lastErr = err
-				continue
-			}
-			imageType, pixels, ok := supportedImageType(data)
-			if !ok {
-				return pdfrender.ImageResource{}, fmt.Errorf("image resource %q is not a supported PNG, JPEG, or GIF file", candidate)
-			}
-			if pixels > limits.ImagePixels {
-				return pdfrender.ImageResource{}, &BudgetError{Stage: "decoded image pixels", Limit: limits.ImagePixels, Actual: pixels}
-			}
-			return pdfrender.ImageResource{Name: "confined:" + candidate, Type: imageType, Data: data}, nil
-		}
-		return pdfrender.ImageResource{}, fmt.Errorf("image resource %q is unavailable: %w", name, lastErr)
+		candidates := []string{name, filepath.Join(base, "images", name), filepath.Join(base, "images", filepath.Base(name))}
+		return loadConfinedImageCandidates(ctx, input.ResourceResolver, limits, name, candidates)
 	}
+}
+
+func loadConfinedImageCandidates(ctx context.Context, resolver ResourceResolver, limits RenderLimits, name string, candidates []string) (pdfrender.ImageResource, error) {
+	var lastErr error
+	for _, candidate := range candidates {
+		data, err := resolver.ReadFile(ctx, candidate, limits.ImageBytes)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", candidate, err)
+			}
+			lastErr = err
+			continue
+		}
+		return decodeConfinedImage(candidate, data, limits.ImagePixels)
+	}
+	return pdfrender.ImageResource{}, fmt.Errorf("image resource %q is unavailable: %w", name, lastErr)
+}
+
+func decodeConfinedImage(candidate string, data []byte, maxPixels int64) (pdfrender.ImageResource, error) {
+	imageType, pixels, ok := supportedImageType(data)
+	if !ok {
+		return pdfrender.ImageResource{}, fmt.Errorf("image resource %q is not a supported PNG, JPEG, or GIF file", candidate)
+	}
+	if pixels > maxPixels {
+		return pdfrender.ImageResource{}, &BudgetError{Stage: "decoded image pixels", Limit: maxPixels, Actual: pixels}
+	}
+	return pdfrender.ImageResource{Name: "confined:" + candidate, Type: imageType, Data: data}, nil
 }
 
 func supportedImageType(data []byte) (string, int64, bool) {

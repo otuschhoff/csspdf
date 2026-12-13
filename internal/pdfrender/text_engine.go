@@ -274,28 +274,40 @@ func (e *PDFTextEngine) layoutElementNode(node PDFElementNode, parentStyle PDFTe
 type elementSpacing struct{ marginTop, marginBottom, paddingTop, paddingRight, paddingBottom, paddingLeft float64 }
 
 func elementSpacingFor(node PDFElementNode, style PDFTextStyle) elementSpacing {
-	spacing := elementSpacing{}
-	if node.ElementType() == "div" {
-		spacing.marginTop = htmlLengthToFloat(node, "marginTop", "margin-top")
-		spacing.marginBottom = htmlLengthToFloat(node, "marginBottom", "margin-bottom")
-		padding := htmlLengthToFloat(node, "padding")
-		spacing.paddingTop, spacing.paddingRight, spacing.paddingBottom, spacing.paddingLeft = padding, padding, padding, padding
-		if value := htmlLengthToFloat(node, "paddingTop", "padding-top"); value > 0 {
-			spacing.paddingTop = value
+	switch node.ElementType() {
+	case "div":
+		return divElementSpacing(node)
+	case "h1":
+		return elementSpacing{
+			marginTop:    elementMargin(node, "marginTop", "margin-top", style.FontSize*0.67),
+			marginBottom: elementMargin(node, "marginBottom", "margin-bottom", style.FontSize*0.67),
 		}
-		if value := htmlLengthToFloat(node, "paddingRight", "padding-right"); value > 0 {
-			spacing.paddingRight = value
-		}
-		if value := htmlLengthToFloat(node, "paddingBottom", "padding-bottom"); value > 0 {
-			spacing.paddingBottom = value
-		}
-		if value := htmlLengthToFloat(node, "paddingLeft", "padding-left"); value > 0 {
-			spacing.paddingLeft = value
-		}
+	default:
+		return elementSpacing{}
 	}
-	if node.ElementType() == "h1" {
-		spacing.marginTop = elementMargin(node, "marginTop", "margin-top", style.FontSize*0.67)
-		spacing.marginBottom = elementMargin(node, "marginBottom", "margin-bottom", style.FontSize*0.67)
+}
+
+func divElementSpacing(node PDFElementNode) elementSpacing {
+	padding := htmlLengthToFloat(node, "padding")
+	spacing := elementSpacing{
+		marginTop:     htmlLengthToFloat(node, "marginTop", "margin-top"),
+		marginBottom:  htmlLengthToFloat(node, "marginBottom", "margin-bottom"),
+		paddingTop:    padding,
+		paddingRight:  padding,
+		paddingBottom: padding,
+		paddingLeft:   padding,
+	}
+	if value := htmlLengthToFloat(node, "paddingTop", "padding-top"); value > 0 {
+		spacing.paddingTop = value
+	}
+	if value := htmlLengthToFloat(node, "paddingRight", "padding-right"); value > 0 {
+		spacing.paddingRight = value
+	}
+	if value := htmlLengthToFloat(node, "paddingBottom", "padding-bottom"); value > 0 {
+		spacing.paddingBottom = value
+	}
+	if value := htmlLengthToFloat(node, "paddingLeft", "padding-left"); value > 0 {
+		spacing.paddingLeft = value
 	}
 	return spacing
 }

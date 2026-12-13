@@ -28,25 +28,35 @@ func lookupErrorInterface() *types.Interface {
 func run(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok || !isFmtErrorf(pass, call) || len(call.Args) < 2 {
-				return true
-			}
-			format, known := staticString(pass, call.Args[0])
-			if !known || hasWrappingVerb(format) {
-				return true
-			}
-			for _, argument := range call.Args[1:] {
-				argumentType := pass.TypesInfo.TypeOf(argument)
-				if argumentType != nil && types.Implements(argumentType, errorType) {
-					pass.Reportf(call.Pos(), "fmt.Errorf formats an error without %%w")
-					break
-				}
-			}
+			inspectErrorfCall(pass, node)
 			return true
 		})
 	}
 	return nil, nil
+}
+
+func inspectErrorfCall(pass *analysis.Pass, node ast.Node) {
+	call, ok := node.(*ast.CallExpr)
+	if !ok || !isFmtErrorf(pass, call) || len(call.Args) < 2 {
+		return
+	}
+	format, known := staticString(pass, call.Args[0])
+	if !known || hasWrappingVerb(format) {
+		return
+	}
+	if hasErrorArgument(pass, call.Args[1:]) {
+		pass.Reportf(call.Pos(), "fmt.Errorf formats an error without %%w")
+	}
+}
+
+func hasErrorArgument(pass *analysis.Pass, args []ast.Expr) bool {
+	for _, argument := range args {
+		argumentType := pass.TypesInfo.TypeOf(argument)
+		if argumentType != nil && types.Implements(argumentType, errorType) {
+			return true
+		}
+	}
+	return false
 }
 
 func isFmtErrorf(pass *analysis.Pass, call *ast.CallExpr) bool {

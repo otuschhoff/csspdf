@@ -56,34 +56,7 @@ func flattenTranslationsForLocale(source map[string]any, locale string) (map[str
 func flattenTranslationNode(node any, prefix, locale string, out map[string]string) error {
 	switch typed := node.(type) {
 	case map[string]any:
-		if localizedValue, ok := typed[locale]; ok {
-			if prefix == "" {
-				return fmt.Errorf("locale leaf %q found at root", locale)
-			}
-			text, ok := localizedValue.(string)
-			if !ok {
-				return fmt.Errorf("key %q locale %q is not a string", prefix, locale)
-			}
-			out[prefix] = text
-			return nil
-		}
-
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-
-		for _, key := range keys {
-			nextPrefix := key
-			if prefix != "" {
-				nextPrefix = prefix + "." + key
-			}
-			if err := flattenTranslationNode(typed[key], nextPrefix, locale, out); err != nil {
-				return err
-			}
-		}
-		return nil
+		return flattenTranslationMap(typed, prefix, locale, out)
 	case string:
 		if prefix == "" {
 			return fmt.Errorf("string value found at root")
@@ -96,6 +69,37 @@ func flattenTranslationNode(node any, prefix, locale string, out map[string]stri
 		}
 		return fmt.Errorf("unsupported translation node type at key %q: %T", prefix, node)
 	}
+}
+
+func flattenTranslationMap(typed map[string]any, prefix, locale string, out map[string]string) error {
+	if localizedValue, ok := typed[locale]; ok {
+		if prefix == "" {
+			return fmt.Errorf("locale leaf %q found at root", locale)
+		}
+		text, isString := localizedValue.(string)
+		if !isString {
+			return fmt.Errorf("key %q locale %q is not a string", prefix, locale)
+		}
+		out[prefix] = text
+		return nil
+	}
+
+	keys := make([]string, 0, len(typed))
+	for key := range typed {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	for _, key := range keys {
+		nextPrefix := key
+		if prefix != "" {
+			nextPrefix = prefix + "." + key
+		}
+		if err := flattenTranslationNode(typed[key], nextPrefix, locale, out); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // T translates a key to the current locale.

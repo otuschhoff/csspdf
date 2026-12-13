@@ -26,15 +26,11 @@ func resolveI18nInputContext(ctx context.Context, locale string, input RenderInp
 		resolver = TrustedFileResolver{}
 	}
 	if !i18nSource.IsSet() {
-		baseDir := strings.TrimSpace(input.AssetBaseDir)
-		if baseDir != "" {
-			candidate := filepath.Join(baseDir, "i18n.json")
-			if data, readErr := resolver.ReadFile(ctx, candidate, limits.SourceBytes); readErr == nil {
-				i18nSource = JSONSource{Raw: data}
-			} else if !errors.Is(readErr, os.ErrNotExist) {
-				return nil, fmt.Errorf("read i18n resource %q: %w", candidate, readErr)
-			}
+		resolved, err := detectBaseDirI18nSource(ctx, resolver, input.AssetBaseDir, limits.SourceBytes)
+		if err != nil {
+			return nil, err
 		}
+		i18nSource = resolved
 	}
 	if !i18nSource.IsSet() {
 		inst, err := i18n.New(locale)
@@ -52,4 +48,20 @@ func resolveI18nInputContext(ctx context.Context, locale string, input RenderInp
 		return nil, fmt.Errorf("initialize i18n for locale %q: %w", locale, err)
 	}
 	return inst, nil
+}
+
+func detectBaseDirI18nSource(ctx context.Context, resolver ResourceResolver, assetBaseDir string, maxBytes int64) (JSONSource, error) {
+	baseDir := strings.TrimSpace(assetBaseDir)
+	if baseDir == "" {
+		return JSONSource{}, nil
+	}
+	candidate := filepath.Join(baseDir, "i18n.json")
+	data, err := resolver.ReadFile(ctx, candidate, maxBytes)
+	if err == nil {
+		return JSONSource{Raw: data}, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return JSONSource{}, nil
+	}
+	return JSONSource{}, fmt.Errorf("read i18n resource %q: %w", candidate, err)
 }
