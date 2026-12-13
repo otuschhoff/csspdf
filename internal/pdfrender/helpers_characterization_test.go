@@ -221,7 +221,7 @@ func TestLayoutFlowStateAndPageMetadata(t *testing.T) {
 		t.Fatalf("page metadata = %#v", metadata)
 	}
 	var warning string
-	layout.SetWarningFunc(func(format string, args ...any) { warning = format })
+	layout.SetWarningFunc(func(format string, _ ...any) { warning = format })
 	layout.warnf("warning")
 	if warning != "warning" {
 		t.Fatalf("warning callback received %q", warning)

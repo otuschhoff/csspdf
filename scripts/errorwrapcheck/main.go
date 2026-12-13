@@ -1,3 +1,5 @@
+// Command errorwrapcheck runs the internal/errorwrapcheck analyzer as a
+// standalone singlechecker tool.
 package main
 
 import (

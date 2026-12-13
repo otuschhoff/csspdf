@@ -1,3 +1,5 @@
+// Package templating parses CSS stylesheets, @page rules, and HTML templates
+// with bounded execution.
 package templating
 
 import (

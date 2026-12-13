@@ -9,13 +9,14 @@ import (
 	"strings"
 )
 
-// AssetInput resolves all render assets from flexible sources.
+// CSSLayerInput declares an unresolved stylesheet layer source.
 type CSSLayerInput struct {
 	Name     string
 	Source   TextSource
 	Optional bool
 }
 
+// HTMLLayerInput declares an unresolved HTML template layer source.
 type HTMLLayerInput struct {
 	Name     string
 	Source   TextSource
@@ -80,6 +81,7 @@ func (l CSSLayerInput) resolve(ctx context.Context, resolver ResourceResolver, m
 	return CSSLayer{Name: name, CSS: cssText, Optional: l.Optional}, false, nil
 }
 
+// AssetInput resolves all render assets from flexible sources.
 type AssetInput struct {
 	HTML       TextSource
 	HTMLLayers []HTMLLayerInput
@@ -145,6 +147,7 @@ func optionalFileTextSource(path string) TextSource {
 	return TextSource{}
 }
 
+// ResolveAssets resolves all configured asset sources into an Assets value.
 func (in AssetInput) ResolveAssets() (Assets, error) {
 	return in.resolveAssetsContext(context.Background(), TrustedFileResolver{}, 0)
 }

@@ -1,3 +1,5 @@
+// Command csspdf provides CLI utilities for DOM inspection, example
+// generation, and bounded PDF stream dumping.
 package main
 
 import (

@@ -152,12 +152,12 @@ func TestRenderBudgetsRejectResolvedAssetsAndSourceData(t *testing.T) {
 }
 
 func TestI18nTemplateMacrosShareOutputBudgetAndContext(t *testing.T) {
-	_, err := renderI18nTemplateNodeWithOptions(map[string]any{"one": "1234", "two": "5678"}, nil, nil, context.Background(), 7)
+	_, err := renderI18nTemplateNodeWithOptions(context.Background(), map[string]any{"one": "1234", "two": "5678"}, nil, nil, 7)
 	assertBudgetStage(t, err, "i18n template output bytes")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = renderI18nTemplateNodeWithOptions(map[string]any{"value": "text"}, nil, nil, ctx, 100)
+	_, err = renderI18nTemplateNodeWithOptions(ctx, map[string]any{"value": "text"}, nil, nil, 100)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected canceled i18n expansion, got %v", err)
 	}

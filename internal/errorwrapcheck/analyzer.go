@@ -1,3 +1,5 @@
+// Package errorwrapcheck implements a go/analysis analyzer that checks
+// fmt.Errorf calls for proper %w error wrapping.
 package errorwrapcheck
 
 import (

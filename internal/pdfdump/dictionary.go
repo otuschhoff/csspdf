@@ -125,17 +125,17 @@ func parsePDFObjectToken(value string, start int) (string, int) {
 	return parseBareOrReferenceToken(value, start)
 }
 
-func parseNestedDelimitedToken(value string, start int, open, close string) (string, int) {
-	depth, index := 1, start+len(open)
+func parseNestedDelimitedToken(value string, start int, openDelim, closeDelim string) (string, int) {
+	depth, index := 1, start+len(openDelim)
 	for index < len(value) {
-		if strings.HasPrefix(value[index:], open) {
+		if strings.HasPrefix(value[index:], openDelim) {
 			depth++
-			index += len(open)
+			index += len(openDelim)
 			continue
 		}
-		if strings.HasPrefix(value[index:], close) {
+		if strings.HasPrefix(value[index:], closeDelim) {
 			depth--
-			index += len(close)
+			index += len(closeDelim)
 			if depth == 0 {
 				return value[start:index], index
 			}

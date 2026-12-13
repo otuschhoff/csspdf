@@ -1,3 +1,5 @@
+// Package pdfdump inspects and formats PDF objects and streams with bounded
+// input and decompression limits.
 package pdfdump
 
 import (
