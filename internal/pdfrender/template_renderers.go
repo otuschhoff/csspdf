@@ -64,8 +64,12 @@ func renderDocTemplateFlow(l *LayoutPDF, elements []pdfdom.PDFElementNode, persi
 	}
 
 	state := newDocFlowState(l, persistCursor)
-	for _, elem := range remaining {
-		if err := state.renderFlowElement(elem); err != nil {
+	for idx, elem := range remaining {
+		var nextElem pdfdom.PDFElementNode
+		if idx+1 < len(remaining) {
+			nextElem = remaining[idx+1]
+		}
+		if err := state.renderFlowElement(elem, nextElem); err != nil {
 			return err
 		}
 	}
@@ -86,11 +90,14 @@ func registerRunningFooter(l *LayoutPDF, elements []pdfdom.PDFElementNode) ([]pd
 	return remaining, nil
 }
 
-func (state *docFlowState) renderFlowElement(elem pdfdom.PDFElementNode) error {
+func (state *docFlowState) renderFlowElement(elem, nextElem pdfdom.PDFElementNode) error {
 	if err := state.layout.ctx.Err(); err != nil {
 		return fmt.Errorf("layout canceled: %w", err)
 	}
 	if err := state.applyPageBreak(ShouldBreakPageBefore(elem), "before"); err != nil {
+		return err
+	}
+	if err := state.applyKeepWithNext(elem, nextElem); err != nil {
 		return err
 	}
 	skipPageAfter, err := state.renderElement(elem)
@@ -101,6 +108,61 @@ func (state *docFlowState) renderFlowElement(elem pdfdom.PDFElementNode) error {
 		return nil
 	}
 	return state.applyPageBreak(ShouldBreakPageAfter(elem), "after")
+}
+
+func (state *docFlowState) applyKeepWithNext(elem, nextElem pdfdom.PDFElementNode) error {
+	if !state.persistCursor || nextElem == nil || !ShouldAvoidBreakAfter(elem) || state.currentY <= state.y {
+		return nil
+	}
+	elemHeight := state.estimateFlowBlockHeight(elem)
+	nextHeight := state.estimateKeepNextHeight(nextElem)
+	if elemHeight <= 0 || nextHeight <= 0 {
+		return nil
+	}
+	if state.currentY+elemHeight+nextHeight <= state.layout.CurrentFlowBottom() {
+		return nil
+	}
+	return state.nextPage()
+}
+
+func (state *docFlowState) estimateFlowBlockHeight(node pdfdom.PDFElementNode) float64 {
+	xPos, _, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
+	if absolute {
+		return 0
+	}
+	metrics, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: state.currentY, Width: width, Fit: pdfdom.TextFitWrap})
+	if err != nil {
+		return 0
+	}
+	return metrics.Height
+}
+
+func (state *docFlowState) estimateKeepNextHeight(node pdfdom.PDFElementNode) float64 {
+	if table, ok := node.(*pdfdom.ElemTable); ok {
+		return state.estimateTableKeepHeight(table)
+	}
+	return state.estimateFlowBlockHeight(node)
+}
+
+func (state *docFlowState) estimateTableKeepHeight(table *pdfdom.ElemTable) float64 {
+	_, _, width, absolute := state.layout.ResolveFlowPlacement(table, state.x, state.currentY, state.maxWidth)
+	if absolute {
+		return 0
+	}
+	tableDef, err := state.layout.TableDefFromElement(table, width)
+	if err != nil || len(tableDef.Rows) == 0 {
+		return 0
+	}
+	heights, err := state.layout.tableRenderer.resolvedRowHeights(tableDef)
+	if err != nil || len(heights) == 0 {
+		return 0
+	}
+	keepRows := min(leadingHeaderRowCount(tableDef.Rows)+1, len(heights))
+	total := tableCursorGap
+	for i := range keepRows {
+		total += heights[i]
+	}
+	return total
 }
 
 func (state *docFlowState) applyPageBreak(required bool, position string) error {

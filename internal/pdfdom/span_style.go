@@ -23,6 +23,8 @@ var normalizedHTMLAttributes = map[string]string{
 	"row-height-min": "rowHeightMin", "padding-top": "paddingTop", "padding-right": "paddingRight",
 	"padding-bottom": "paddingBottom", "padding-left": "paddingLeft", "background-color": "backgroundColor",
 	"border-width": "borderWidth", "border-style": "borderStyle", "border-color": "borderColor",
+	"border-top": "borderTop", "border-right": "borderRight", "border-bottom": "borderBottom", "border-left": "borderLeft",
+	"border-radius": "borderRadius", "vertical-align": "verticalAlign",
 	"margin-top": "marginTop", "margin-bottom": "marginBottom", "break-before": "breakBefore",
 	"break-after": "breakAfter", "white-space": "whiteSpace", "table-layout": "tableLayout",
 }
@@ -124,6 +126,30 @@ func applySpanBoxAttribute(style *PDFTextStyle, attribute html.Attribute) error 
 		style.BorderWidth = value
 	case "border":
 		applySpanBorder(style, attribute.Val)
+	case "border-radius", "borderRadius":
+		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
+			style.BorderRadius = value
+		}
+	case "padding":
+		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
+			style.PaddingTop, style.PaddingRight, style.PaddingBottom, style.PaddingLeft = value, value, value, value
+		}
+	case "padding-top", "paddingTop":
+		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
+			style.PaddingTop = value
+		}
+	case "padding-right", "paddingRight":
+		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
+			style.PaddingRight = value
+		}
+	case "padding-bottom", "paddingBottom":
+		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
+			style.PaddingBottom = value
+		}
+	case "padding-left", "paddingLeft":
+		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
+			style.PaddingLeft = value
+		}
 	}
 	return nil
 }
@@ -144,5 +170,7 @@ func applySpanBorder(style *PDFTextStyle, value string) {
 func emptyTextStyle(style *PDFTextStyle) bool {
 	return style.FontFace == "" && style.FontStyle == "" && style.FontSize == 0 && style.FontColor == "" &&
 		style.Align == "" && style.LineHeight == 0 && style.BackgroundColor == "" && style.BorderColor == "" &&
-		style.BorderStyle == "" && style.BorderWidth == 0 && !style.FontStyleSet
+		style.BorderStyle == "" && style.BorderWidth == 0 && style.BorderRadius == 0 &&
+		style.PaddingTop == 0 && style.PaddingRight == 0 && style.PaddingBottom == 0 && style.PaddingLeft == 0 &&
+		!style.FontStyleSet
 }

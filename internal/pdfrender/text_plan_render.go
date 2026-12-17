@@ -23,28 +23,31 @@ func (e *PDFTextEngine) renderPlanBackground(plan *textPlan) {
 	if plan.backgroundColor == "" || plan.backgroundHeight <= 0 {
 		return
 	}
-	r, g, b := hexToRGB(plan.backgroundColor)
-	e.pdf.SetFillColor(r, g, b)
 	width := plan.backgroundWidth
 	if width <= 0 {
 		width = plan.metrics.Width
 	}
-	if width > 0 {
-		e.pdf.Rect(plan.box.X, plan.box.Y, width, plan.backgroundHeight, "F")
-	}
+	drawBoxFill(e.pdf, hexToRGB, plan.box.X, plan.box.Y, width, plan.backgroundHeight, plan.backgroundColor, plan.borders.Radius)
 }
 
 func (e *PDFTextEngine) renderPlanBorder(plan *textPlan) {
-	if plan.borderWidth <= 0 || plan.borderStyle == "none" || plan.backgroundHeight <= 0 {
+	if plan.backgroundHeight <= 0 {
+		return
+	}
+	width := plan.backgroundWidth
+	if width <= 0 {
+		width = plan.metrics.Width
+	}
+	if plan.borders.anyActive() {
+		drawBoxStroke(e.pdf, hexToRGB, plan.box.X, plan.box.Y, width, plan.backgroundHeight, plan.borders)
+		return
+	}
+	if plan.borderWidth <= 0 || plan.borderStyle == "none" {
 		return
 	}
 	r, g, b := hexToRGB(plan.borderColor)
 	e.pdf.SetDrawColor(r, g, b)
 	e.pdf.SetLineWidth(plan.borderWidth)
-	width := plan.backgroundWidth
-	if width <= 0 {
-		width = plan.metrics.Width
-	}
 	if width > 0 {
 		e.pdf.Rect(plan.box.X, plan.box.Y, width, plan.backgroundHeight, "D")
 	}

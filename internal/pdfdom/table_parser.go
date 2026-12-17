@@ -140,7 +140,7 @@ func htmlBuildTableCellChild(node *html.Node, options ParseOptions) (PDFNode, bo
 	switch node.Data {
 	case "br":
 		return NewElemBr(), true, nil
-	case "span":
+	case "span", "div", "p":
 		built, err = htmlBuildSpan(node, options)
 	case "ul":
 		built, err = htmlBuildUnorderedList(node, options)

@@ -12,8 +12,9 @@ type resolvedTableLayout struct {
 
 func (tr *TableRenderer) resolveTableLayout(table *TableDef) resolvedTableLayout {
 	padding, rowHeight := tableLayoutDefaults(table)
-	widths, flexible, fixed, minimumFlexible := initialColumnWidths(table.Columns)
-	tableWidth := tr.resolveRequestedTableWidth(table.Width, fixed, minimumFlexible, len(flexible))
+	tableWidth := tr.resolveInitialTableWidth(table)
+	widths, flexible, fixed, minimumFlexible := initialColumnWidths(table.Columns, tableWidth)
+	tableWidth = tr.resolveRequestedTableWidth(table.Width, fixed, minimumFlexible, len(flexible))
 	if strings.EqualFold(strings.TrimSpace(table.TableLayout), "auto") {
 		tr.allocatePreferredFlexWidths(table, widths, flexible, padding, tableWidth-fixed)
 	} else {
@@ -24,9 +25,18 @@ func (tr *TableRenderer) resolveTableLayout(table *TableDef) resolvedTableLayout
 	return resolvedTableLayout{tableWidth: scaleColumnsToTableWidth(widths, tableWidth), padding: padding, rowHeightMin: rowHeight, colWidths: widths}
 }
 
+func (tr *TableRenderer) resolveInitialTableWidth(table *TableDef) float64 {
+	if table.Width > 0 {
+		return table.Width
+	}
+	pageWidth, _ := tr.pdf.GetPageSize()
+	left, _, right, _ := tr.pdf.GetMargins()
+	return pageWidth - left - right
+}
+
 func tableLayoutDefaults(table *TableDef) (float64, float64) {
 	padding, rowHeight := table.Padding, table.RowHeightMin
-	if padding <= 0 {
+	if !table.PaddingSet && padding <= 0 {
 		padding = 5
 	}
 	if rowHeight <= 0 {
@@ -35,10 +45,15 @@ func tableLayoutDefaults(table *TableDef) (float64, float64) {
 	return padding, rowHeight
 }
 
-func initialColumnWidths(columns []ColumnDef) ([]float64, []int, float64, float64) {
+func initialColumnWidths(columns []ColumnDef, tableWidth float64) ([]float64, []int, float64, float64) {
 	widths, flexible := make([]float64, len(columns)), make([]int, 0, len(columns))
 	fixed, minimumFlexible := 0.0, 0.0
 	for index, column := range columns {
+		if column.WidthPct > 0 && tableWidth > 0 {
+			w := tableWidth * column.WidthPct / 100
+			widths[index], fixed = w, fixed+w
+			continue
+		}
 		if column.Width > 0 {
 			widths[index], fixed = column.Width, fixed+column.Width
 			continue

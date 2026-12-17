@@ -15,15 +15,15 @@ func (l *LayoutPDF) TableDefFromElement(table *pdfdom.ElemTable, availableWidth 
 	if err != nil {
 		return nil, err
 	}
-	padding, err := parseLayoutFloatAttr(table, "padding")
+	padding, paddingSet, err := parseOptionalLayoutLengthAttr(table, "padding")
 	if err != nil {
 		return nil, err
 	}
-	rowHeight, err := parseLayoutFloatAttr(table, "rowHeightMin")
+	rowHeight, _, err := parseOptionalLayoutLengthAttr(table, "rowHeightMin")
 	if err != nil {
 		return nil, err
 	}
-	tableDef := &TableDef{Width: width, Padding: padding, RowHeightMin: rowHeight}
+	tableDef := &TableDef{Width: width, Padding: padding, PaddingSet: paddingSet, RowHeightMin: rowHeight}
 	applyTableStyle(tableDef, table)
 	columnsDefined, err := parseTableColumns(tableDef, table)
 	if err != nil {
@@ -56,23 +56,12 @@ func applyTableMargins(tableDef *TableDef, table *pdfdom.ElemTable) {
 }
 
 func applyTableBorder(tableDef *TableDef, table *pdfdom.ElemTable) {
-	tableDef.BorderColor = firstTrimmedAttribute(table, "borderColor", "border-color")
-	tableDef.BorderStyle = strings.ToLower(firstTrimmedAttribute(table, "borderStyle", "border-style"))
-	tableDef.BorderWidth = htmlLengthToFloat(table, "borderWidth", "border-width")
-	border, ok := table.Attribute("border")
-	if !ok {
-		return
-	}
-	width, style, color := templateload.ParseBorderShorthand(border)
-	if tableDef.BorderWidth <= 0 {
-		tableDef.BorderWidth = width
-	}
-	if tableDef.BorderStyle == "" {
-		tableDef.BorderStyle = style
-	}
-	if tableDef.BorderColor == "" {
-		tableDef.BorderColor = color
-	}
+	borders := parseBoxBorders(table)
+	tableDef.Borders = borders
+	tableDef.BorderColor = borders.All.Color
+	tableDef.BorderStyle = borders.All.Style
+	tableDef.BorderWidth = borders.All.Width
+	tableDef.BorderWidthSet = borders.All.WidthSet
 }
 
 func parseTableColumns(tableDef *TableDef, table *pdfdom.ElemTable) (bool, error) {
@@ -108,8 +97,17 @@ func parseColgroupColumns(group *pdfdom.ElemColgroup) ([]ColumnDef, error) {
 			columns = append(columns, ColumnDef{})
 			continue
 		}
+		trimmed := strings.TrimSpace(width)
+		if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
+			pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64)
+			if err != nil || pct <= 0 {
+				return nil, newInvalidColWidthError(column, len(columns)+1, width)
+			}
+			columns = append(columns, ColumnDef{WidthPct: pct})
+			continue
+		}
 		var parsed float64
-		if _, err := fmt.Sscanf(strings.TrimSpace(width), "%f", &parsed); err != nil {
+		if _, err := fmt.Sscanf(trimmed, "%f", &parsed); err != nil {
 			return nil, newInvalidColWidthError(column, len(columns)+1, width)
 		}
 		columns = append(columns, ColumnDef{Width: parsed})
@@ -164,7 +162,7 @@ func (l *LayoutPDF) appendTableRow(tableDef *TableDef, row *pdfdom.ElemTr, isHea
 		tableDef.Columns, *columnsDefined = columns, true
 	}
 	rowDef := RowDef{Header: isHeader}
-	if fill, ok := row.Attribute("fill"); ok {
+	if fill := firstTrimmedAttribute(row, "fill", "backgroundColor", "background-color"); fill != "" {
 		rowDef.Fill = fill
 	}
 	if stroke, ok := row.Attribute("stroke"); ok {
@@ -200,6 +198,7 @@ func columnsFromCells(cells []pdfdom.PDFNode) ([]ColumnDef, error) {
 		span = normalizedColspan(span)
 		if span > 1 {
 			column.Width /= float64(span)
+			column.WidthPct /= float64(span)
 			column.MinWidth /= float64(span)
 			column.MaxWidth /= float64(span)
 		}
@@ -237,6 +236,16 @@ func applyCellFontAndColors(cell *CellDef, elem pdfdom.PDFElementNode) {
 	}
 	cell.FontColor = firstTrimmedAttribute(elem, "fontColor", "font-color")
 	cell.Background = firstTrimmedAttribute(elem, "fill", "backgroundColor", "background-color")
+	applyCellBorder(cell, elem)
+}
+
+func applyCellBorder(cell *CellDef, elem pdfdom.PDFElementNode) {
+	borders := parseBoxBorders(elem)
+	cell.Borders = borders
+	cell.BorderColor = borders.All.Color
+	cell.BorderStyle = borders.All.Style
+	cell.BorderWidth = borders.All.Width
+	cell.BorderWidthSet = borders.All.WidthSet
 }
 
 func applyCellDimensions(cell *CellDef, elem pdfdom.PDFElementNode) {
@@ -260,6 +269,9 @@ func applyCellDimensions(cell *CellDef, elem pdfdom.PDFElementNode) {
 }
 
 func applyCellAlignment(cell *CellDef, elem pdfdom.PDFElementNode, isHeader bool) bool {
+	whiteSpace := firstTrimmedAttribute(elem, "whiteSpace", "white-space")
+	cell.NoWrap = strings.EqualFold(whiteSpace, "nowrap")
+	cell.VAlign = strings.ToLower(firstTrimmedAttribute(elem, "verticalAlign", "vertical-align"))
 	if align, ok := elem.Attribute("align"); ok {
 		cell.Align = tableAlignFromAttr(align)
 		return true
@@ -267,8 +279,6 @@ func applyCellAlignment(cell *CellDef, elem pdfdom.PDFElementNode, isHeader bool
 	if isHeader {
 		cell.Align = "C"
 	}
-	whiteSpace := firstTrimmedAttribute(elem, "whiteSpace", "white-space")
-	cell.NoWrap = strings.EqualFold(whiteSpace, "nowrap")
 	return false
 }
 
@@ -334,11 +344,17 @@ func applyMainCellTextStyle(cell *CellDef, style *pdfdom.PDFTextStyle, explicitA
 	}
 	cell.Bold = cell.Bold || strings.Contains(style.FontStyle, "B")
 	cell.Small = style.FontSize > 0 && style.FontSize <= 7
+	if style.BackgroundColor != "" {
+		cell.BadgeBackground = style.BackgroundColor
+		cell.BadgeRadius = style.BorderRadius
+		cell.BadgePaddingX = max(style.PaddingLeft, style.PaddingRight)
+		cell.BadgePaddingY = max(style.PaddingTop, style.PaddingBottom)
+	}
 }
 
 func applySubCellTextStyle(cell *CellDef, style *pdfdom.PDFTextStyle) {
 	if style != nil {
-		cell.SubFontFace, cell.SubFontColor, cell.SubFontSize = style.FontFace, style.FontColor, style.FontSize
+		cell.SubFontFace, cell.SubFontStyle, cell.SubFontColor, cell.SubFontSize = style.FontFace, style.FontStyle, style.FontColor, style.FontSize
 	}
 }
 
@@ -426,16 +442,16 @@ func renderElementOpenTag(node pdfdom.PDFElementNode) string {
 	return builder.String()
 }
 
-func parseLayoutFloatAttr(node pdfdom.PDFElementNode, attribute string) (float64, error) {
+func parseOptionalLayoutLengthAttr(node pdfdom.PDFElementNode, attribute string) (float64, bool, error) {
 	value, ok := node.Attribute(attribute)
-	if !ok {
-		return 0, fmt.Errorf("missing required %s attribute on %s", attribute, node.ElementType())
+	if !ok || strings.TrimSpace(value) == "" {
+		return 0, false, nil
 	}
-	var parsed float64
-	if _, err := fmt.Sscanf(value, "%f", &parsed); err != nil {
-		return 0, fmt.Errorf("invalid %s attribute on %s: %q", attribute, node.ElementType(), value)
+	parsed, valid := templateload.ParseLengthValue(value)
+	if !valid || parsed < 0 {
+		return 0, false, fmt.Errorf("invalid %s attribute on %s: %q", attribute, node.ElementType(), value)
 	}
-	return parsed, nil
+	return parsed, true, nil
 }
 
 func tableCellFromNode(node pdfdom.PDFNode) (pdfdom.PDFElementNode, error) {
@@ -452,7 +468,14 @@ func tableCellFromNode(node pdfdom.PDFNode) (pdfdom.PDFElementNode, error) {
 func columnDefFromCell(cell pdfdom.PDFElementNode) ColumnDef {
 	column := ColumnDef{}
 	if width, ok := cell.Attribute("width"); ok {
-		scanFloatAttribute(width, &column.Width)
+		trimmed := strings.TrimSpace(width)
+		if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
+			if pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64); err == nil && pct > 0 {
+				column.WidthPct = pct
+			}
+		} else {
+			scanFloatAttribute(trimmed, &column.Width)
+		}
 	}
 	if align, ok := cell.Attribute("align"); ok {
 		column.Align = tableAlignFromAttr(align)

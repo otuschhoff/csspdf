@@ -30,6 +30,11 @@ type PDFTextStyle struct {
 	BorderColor     string
 	BorderStyle     string
 	BorderWidth     float64
+	BorderRadius    float64
+	PaddingTop      float64
+	PaddingRight    float64
+	PaddingBottom   float64
+	PaddingLeft     float64
 }
 
 // Merge returns a style where missing values from override are inherited from base.
@@ -67,6 +72,21 @@ func (base PDFTextStyle) Merge(override *PDFTextStyle) PDFTextStyle {
 	}
 	if override.BorderWidth > 0 {
 		res.BorderWidth = override.BorderWidth
+	}
+	if override.BorderRadius > 0 {
+		res.BorderRadius = override.BorderRadius
+	}
+	if override.PaddingTop > 0 {
+		res.PaddingTop = override.PaddingTop
+	}
+	if override.PaddingRight > 0 {
+		res.PaddingRight = override.PaddingRight
+	}
+	if override.PaddingBottom > 0 {
+		res.PaddingBottom = override.PaddingBottom
+	}
+	if override.PaddingLeft > 0 {
+		res.PaddingLeft = override.PaddingLeft
 	}
 	return res.withDefaults()
 }
