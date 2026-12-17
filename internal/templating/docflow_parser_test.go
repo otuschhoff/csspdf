@@ -185,3 +185,34 @@ func TestCSSSupportContract(t *testing.T) {
 func containsString(values []string, want string) bool {
 	return slices.Contains(values, want)
 }
+
+func TestAnalyzeCSSSupportPageRules(t *testing.T) {
+	cssText := `
+@page {
+  size: A4 landscape;
+  margin-top: 24pt;
+  margin-right: 26pt;
+  margin-bottom: 28pt;
+  margin-left: 26pt;
+}
+@page :first {
+  margin: 12pt;
+}
+body { color: #111; }
+`
+	diagnostics, err := AnalyzeCSSSupport(cssText)
+	if err != nil {
+		t.Fatalf("AnalyzeCSSSupport returned error: %v", err)
+	}
+	if len(diagnostics) != 0 {
+		t.Fatalf("expected 0 diagnostics for valid @page rules, got %#v", diagnostics)
+	}
+
+	badDiags, err := AnalyzeCSSSupport(`@page :first { size: A4; bleed: 3mm; }`)
+	if err != nil {
+		t.Fatalf("AnalyzeCSSSupport returned error: %v", err)
+	}
+	if len(badDiags) != 1 || badDiags[0].Property != "bleed" || badDiags[0].Selector != "@page :first" {
+		t.Fatalf("unexpected @page diagnostics: %#v", badDiags)
+	}
+}

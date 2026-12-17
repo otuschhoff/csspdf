@@ -41,6 +41,7 @@ type TableDef struct {
 	Width           float64
 	TableLayout     string
 	Padding         float64
+	PaddingSet      bool
 	RowHeightMin    float64
 	MarginTop       float64
 	MarginBottom    float64
@@ -50,6 +51,8 @@ type TableDef struct {
 	BorderColor     string
 	BorderStyle     string
 	BorderWidth     float64
+	BorderWidthSet  bool
+	Borders         boxBorders
 	Columns         []ColumnDef
 	Rows            []RowDef
 }
@@ -57,6 +60,7 @@ type TableDef struct {
 // ColumnDef defines a column.
 type ColumnDef struct {
 	Width    float64
+	WidthPct float64
 	MinWidth float64
 	MaxWidth float64
 	Align    string
@@ -75,28 +79,39 @@ type RowDef struct {
 
 // CellDef defines a cell.
 type CellDef struct {
-	Text          string
-	SubText       string
-	FontFace      string
-	FontStyle     string
-	FontSize      float64
-	FontColor     string
-	Background    string
-	LineHeight    float64
-	Value         any
-	Type          string
-	Align         string
-	PaddingTop    float64
-	PaddingRight  float64
-	PaddingBottom float64
-	PaddingLeft   float64
-	Bold          bool
-	Small         bool
-	SubFontFace   string
-	SubFontColor  string
-	SubFontSize   float64
-	NoWrap        bool
-	Colspan       int
+	Text            string
+	SubText         string
+	FontFace        string
+	FontStyle       string
+	FontSize        float64
+	FontColor       string
+	Background      string
+	BorderColor     string
+	BorderStyle     string
+	BorderWidth     float64
+	BorderWidthSet  bool
+	Borders         boxBorders
+	LineHeight      float64
+	Value           any
+	Type            string
+	Align           string
+	VAlign          string
+	PaddingTop      float64
+	PaddingRight    float64
+	PaddingBottom   float64
+	PaddingLeft     float64
+	Bold            bool
+	Small           bool
+	SubFontFace     string
+	SubFontStyle    string
+	SubFontColor    string
+	SubFontSize     float64
+	BadgeBackground string
+	BadgeRadius     float64
+	BadgePaddingX   float64
+	BadgePaddingY   float64
+	NoWrap          bool
+	Colspan         int
 }
 
 const (
@@ -212,22 +227,62 @@ func (tr *TableRenderer) wrapSegmentLines(seg string, width float64, noWrap bool
 	if seg == "" || noWrap {
 		return []string{seg}
 	}
+	var lines []string
 	if tr.pdf.CurrentFontIsUTF8() {
-		wrapped := tr.pdf.SplitText(seg, width)
-		if len(wrapped) == 0 {
-			return []string{""}
+		lines = tr.pdf.SplitText(seg, width)
+	} else {
+		wrapped := tr.pdf.SplitLines([]byte(seg), width)
+		lines = make([]string, 0, len(wrapped))
+		for _, line := range wrapped {
+			lines = append(lines, string(line))
 		}
-		return wrapped
 	}
-	wrapped := tr.pdf.SplitLines([]byte(seg), width)
-	if len(wrapped) == 0 {
+	if len(lines) == 0 {
 		return []string{""}
 	}
-	lines := make([]string, 0, len(wrapped))
-	for _, line := range wrapped {
-		lines = append(lines, string(line))
+	return tr.breakOverflowingLines(lines, width)
+}
+
+func (tr *TableRenderer) breakOverflowingLines(lines []string, width float64) []string {
+	if width <= 0 {
+		return lines
 	}
-	return lines
+	var result []string
+	for idx, line := range lines {
+		if tr.pdf.GetStringWidth(line) <= width {
+			if result != nil {
+				result = append(result, line)
+			}
+			continue
+		}
+		if result == nil {
+			result = make([]string, 0, len(lines)+1)
+			result = append(result, lines[:idx]...)
+		}
+		result = append(result, tr.hardBreakLine(line, width)...)
+	}
+	if result == nil {
+		return lines
+	}
+	return result
+}
+
+func (tr *TableRenderer) hardBreakLine(line string, width float64) []string {
+	runes := []rune(line)
+	if len(runes) <= 1 {
+		return []string{line}
+	}
+	out := make([]string, 0, 2)
+	start := 0
+	for start < len(runes) {
+		end := start + 1
+		for end < len(runes) && tr.pdf.GetStringWidth(string(runes[start:end+1])) <= width {
+			end++
+		}
+		out = append(out, string(runes[start:end]))
+		start = end
+	}
+	return out
 }
 
 func (tr *TableRenderer) normalizeTableTextForCurrentFont(text string) string {
@@ -249,11 +304,7 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	if cell == nil {
 		return
 	}
-	if strings.TrimSpace(cell.Background) != "" {
-		r, g, b := tr.tableColor(cell.Background)
-		tr.pdf.SetFillColor(r, g, b)
-		tr.pdf.Rect(x, y, width, height, "F")
-	}
+	tr.drawCellBackgroundAndBorder(cell, x, y, width, height)
 
 	fontSize, lineHeightMul := tr.applyCellStyle(cell)
 
@@ -262,13 +313,89 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	if cell.Value != nil {
 		text = tr.formatCellValue(cell)
 	}
-	topP, rightP, _, leftP := tr.resolvedCellPadding(cell, padding)
+	topP, rightP, bottomP, leftP := tr.resolvedCellPadding(cell, padding)
 	contentWidth := math.Max(width-leftP-rightP, 1)
-	baseline := y + topP + fontSize
-	baseline = tr.renderCellTextLines(text, align, cell.NoWrap, x, width, leftP, rightP, contentWidth, baseline, fontSize*lineHeightMul)
+	mainLines := tr.wrapTextLines(text, contentWidth, cell.NoWrap)
+	mainHeight := float64(len(mainLines)) * fontSize * lineHeightMul
+	subHeight := tr.measureSubTextHeight(cell, contentWidth, fontSize)
+	totalContentHeight := mainHeight + subHeight
+
+	startY := y + topP
+	innerHeight := math.Max(height-topP-bottomP, 0)
+	switch cell.VAlign {
+	case "middle":
+		if innerHeight > totalContentHeight {
+			startY = y + topP + (innerHeight-totalContentHeight)/2
+		}
+	case "bottom":
+		if innerHeight > totalContentHeight {
+			startY = y + height - bottomP - totalContentHeight
+		}
+	}
+
+	hasBadge := strings.TrimSpace(cell.BadgeBackground) != "" && len(mainLines) > 0
+	var badgeX, badgeW float64
+	if hasBadge {
+		badgeX, badgeW = tr.drawCellBadge(cell, mainLines, align, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeightMul)
+		tr.applyCellStyle(cell)
+	}
+
+	baseline := startY + fontSize
+	for _, line := range mainLines {
+		textX := tr.alignedCellTextX(line, align, x, width, leftP, rightP, contentWidth)
+		if hasBadge {
+			textX = badgeX + (badgeW-tr.pdf.GetStringWidth(line))/2
+		}
+		tr.pdf.Text(textX, baseline, line)
+		baseline += fontSize * lineHeightMul
+	}
 	if cell.SubText != "" {
 		tr.renderCellSubText(cell, align, x, width, leftP, rightP, contentWidth, baseline, fontSize)
 	}
+}
+
+func (tr *TableRenderer) measureSubTextHeight(cell *CellDef, contentWidth, mainSize float64) float64 {
+	if cell.SubText == "" {
+		return 0
+	}
+	size := cell.SubFontSize
+	if size <= 0 {
+		size = math.Max(7, mainSize-3)
+	}
+	face := firstNonEmpty(cell.SubFontFace, cell.FontFace, defaultTableFontFace)
+	tr.pdf.SetFont(normalizeTableFontFace(face), normalizeTableFontStyle(cell.SubFontStyle), size)
+	lines := tr.wrapTextLines(cell.SubText, contentWidth, cell.NoWrap)
+	tr.applyCellStyle(cell)
+	return float64(len(lines)) * size * 1.2
+}
+
+func (tr *TableRenderer) drawCellBadge(cell *CellDef, lines []string, align string, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeightMul float64) (float64, float64) {
+	maxLineW := 0.0
+	for _, line := range lines {
+		if lw := tr.pdf.GetStringWidth(line); lw > maxLineW {
+			maxLineW = lw
+		}
+	}
+	padX := cell.BadgePaddingX
+	if padX <= 0 {
+		padX = 8
+	}
+	padY := cell.BadgePaddingY
+	if padY <= 0 {
+		padY = 4
+	}
+	badgeW := math.Min(maxLineW+2*padX, width)
+	badgeH := float64(len(lines))*fontSize*lineHeightMul + 2*padY
+	badgeX := x + leftP - padX
+	switch align {
+	case "R":
+		badgeX = x + width - rightP - badgeW
+	case "C":
+		badgeX = x + leftP + (contentWidth-badgeW)/2
+	}
+	badgeY := startY - padY + (fontSize*(lineHeightMul-1))/2
+	drawBoxFill(tr.pdf, tr.tableColor, badgeX, badgeY, badgeW, badgeH, cell.BadgeBackground, cell.BadgeRadius)
+	return badgeX, badgeW
 }
 
 func resolvedCellTextAlign(cell *CellDef) string {
@@ -304,7 +431,7 @@ func (tr *TableRenderer) renderCellSubText(cell *CellDef, align string, x, width
 	if size <= 0 {
 		size = math.Max(7, mainSize-3)
 	}
-	tr.pdf.SetFont(normalizeTableFontFace(face), "", size)
+	tr.pdf.SetFont(normalizeTableFontFace(face), normalizeTableFontStyle(cell.SubFontStyle), size)
 	if len(color) >= 4 && color[0] == '#' {
 		red, green, blue := tr.tableColor(color)
 		tr.pdf.SetTextColor(red, green, blue)
@@ -489,39 +616,40 @@ func (tr *TableRenderer) drawRowBackground(x, y, width, height float64, bgColor 
 	}
 }
 
+func (tr *TableRenderer) drawCellBackgroundAndBorder(cell *CellDef, x, y, width, height float64) {
+	borders := resolvedBorders(cell.Borders, cell.BorderStyle, cell.BorderColor, cell.BorderWidth, cell.BorderWidthSet)
+	drawBoxFill(tr.pdf, tr.tableColor, x, y, width, height, cell.Background, borders.Radius)
+	drawBoxStroke(tr.pdf, tr.tableColor, x, y, width, height, borders)
+}
+
 func (tr *TableRenderer) drawTableBackgroundAndBorder(x, y, width, height float64, table *TableDef) {
 	if table == nil || width <= 0 || height <= 0 {
 		return
 	}
-	hasFill := strings.TrimSpace(table.Background) != ""
-	hasBorder := strings.TrimSpace(table.BorderStyle) != "" &&
-		strings.ToLower(strings.TrimSpace(table.BorderStyle)) != "none"
-	if !hasFill && !hasBorder {
-		return
-	}
-	style := ""
-	if hasFill {
-		r, g, b := tr.tableColor(table.Background)
-		tr.pdf.SetFillColor(r, g, b)
-		style = "F"
-	}
-	if hasBorder {
-		tr.applyTableBorderStyle(table)
-		style += "D"
-	}
-	tr.pdf.Rect(x, y, width, height, style)
+	borders := resolvedBorders(table.Borders, table.BorderStyle, table.BorderColor, table.BorderWidth, table.BorderWidthSet)
+	drawBoxFill(tr.pdf, tr.tableColor, x, y, width, height, table.Background, borders.Radius)
+	drawBoxStroke(tr.pdf, tr.tableColor, x, y, width, height, borders)
 }
 
-func (tr *TableRenderer) applyTableBorderStyle(table *TableDef) {
-	bc := table.BorderColor
-	if strings.TrimSpace(bc) == "" {
-		bc = "#000"
+func resolvedBorders(borders boxBorders, style, color string, width float64, widthSet bool) boxBorders {
+	if !borders.hasSideOverride() && borders.All.Style == "" && !borders.All.WidthSet {
+		borders.All = borderSide{
+			Style:    style,
+			Color:    color,
+			Width:    width,
+			WidthSet: widthSet,
+		}
 	}
-	r, g, b := tr.tableColor(bc)
-	tr.pdf.SetDrawColor(r, g, b)
-	bw := table.BorderWidth
-	if bw <= 0 {
-		bw = 1
+	return borders
+}
+
+func hasExplicitBorder(borderStyle string, borderWidth float64, borderWidthSet bool) bool {
+	style := strings.ToLower(strings.TrimSpace(borderStyle))
+	if style == "" || style == "none" {
+		return false
 	}
-	tr.pdf.SetLineWidth(bw)
+	if borderWidthSet && borderWidth <= 0 {
+		return false
+	}
+	return true
 }

@@ -142,6 +142,7 @@ type textPlan struct {
 	borderColor      string
 	borderStyle      string
 	borderWidth      float64
+	borders          boxBorders
 }
 
 func (e *PDFTextEngine) layoutNode(node PDFNode, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
@@ -273,31 +274,12 @@ func (e *PDFTextEngine) layoutElementNode(node PDFElementNode, parentStyle PDFTe
 
 func applyElementDecoration(plan *textPlan, node PDFElementNode) {
 	plan.backgroundColor = firstElementAttribute(node, "backgroundColor", "background-color")
-	width := htmlLengthToFloat(node, "borderWidth", "border-width")
-	style := strings.ToLower(firstElementAttribute(node, "borderStyle", "border-style"))
-	color := firstElementAttribute(node, "borderColor", "border-color")
-	if raw, ok := node.Attribute("border"); ok {
-		shorthandWidth, shorthandStyle, shorthandColor := htmlParseBorderShorthand(raw)
-		if width <= 0 {
-			width = shorthandWidth
-		}
-		if style == "" {
-			style = shorthandStyle
-		}
-		if color == "" {
-			color = shorthandColor
-		}
+	plan.borders = parseBoxBorders(node)
+	if plan.borders.All.active() {
+		plan.borderWidth = plan.borders.All.resolvedWidth()
+		plan.borderStyle = plan.borders.All.Style
+		plan.borderColor = plan.borders.All.resolvedColor()
 	}
-	if style == "" || style == "none" {
-		return
-	}
-	if width <= 0 {
-		width = 1
-	}
-	if color == "" {
-		color = "#000"
-	}
-	plan.borderWidth, plan.borderStyle, plan.borderColor = width, style, color
 }
 
 func firstElementAttribute(node PDFElementNode, names ...string) string {

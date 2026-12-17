@@ -125,3 +125,89 @@ func TestDefaultTemplateFuncMapWithContext_FormatLocalizedDateStyles(t *testing.
 		t.Fatalf("unexpected YYYY-MM month format: %q", got)
 	}
 }
+
+func TestDefaultTemplateFuncMap_CompareJSONNumbers(t *testing.T) {
+	assets := Assets{
+		HTML: `{{define "document"}}<div>{{if gt .Source.Failed 0}}FAIL{{else}}PASS{{end}}|{{if eq .Source.Total 8}}EIGHT{{end}}|{{if le .Source.Failed 0}}ZERO{{end}}|{{if ne .Source.Name "other"}}OK{{end}}</div>{{end}}`,
+		CSS: `@page { size: A4; margin: 20pt; }
+body { font-family: Helvetica; font-size: 10pt; }`,
+		Flow: Flow{
+			MainFlow: []Section{{
+				Template:    "document",
+				Transformer: "generic",
+				Payload:     PayloadConfig{IncludeSource: true},
+			}},
+		},
+	}
+
+	pdfBytes, err := RenderToBytes(RenderInput{
+		Assets: assets,
+		SourceData: map[string]any{
+			"Failed": 0,
+			"Total":  8,
+			"Name":   "restore",
+		},
+	})
+	if err != nil {
+		t.Fatalf("RenderToBytes with json.Number comparisons failed: %v", err)
+	}
+	if len(pdfBytes) == 0 {
+		t.Fatalf("expected non-empty PDF output")
+	}
+}
+
+func TestRenderEnhancedReportCSSFeatures(t *testing.T) {
+	cssText := `
+@page { size: A4 landscape; margin: 24pt; }
+body { font-family: Helvetica; font-size: 9pt; }
+.banner { background-color: #0F2B46; border-radius: 6pt; padding: 10pt; }
+.heading { font-size: 11pt; font-weight: bold; border-bottom: 1.5pt solid #1D5B8F; break-after: avoid; margin-top: 8pt; margin-bottom: 4pt; }
+.kpi { width: 100%; border: none; padding: 6pt; }
+.kpi td { border-left: 3pt solid #059669; background-color: #F4F7FA; vertical-align: middle; }
+.kpi-label { font-size: 7pt; color: #64748B; }
+.kpi-val { font-size: 14pt; font-weight: bold; color: #059669; }
+.badge { background-color: #059669; color: #FFFFFF; font-weight: bold; border-radius: 4pt; padding: 4pt; }
+.data { width: 100%; padding: 4pt; }
+.data tbody tr:nth-child(even) { background-color: #F8FAFC; }
+.data td { border-bottom: 0.5pt solid #CBD5E1; vertical-align: middle; }
+`
+	diags, err := AnalyzeCSSSupport(cssText)
+	if err != nil {
+		t.Fatalf("AnalyzeCSSSupport error: %v", err)
+	}
+	if len(diags) != 0 {
+		t.Fatalf("unexpected unsupported CSS diagnostics: %v", diags)
+	}
+
+	htmlText := `{{define "doc"}}
+<div class="banner">Header</div>
+<table class="kpi"><tbody><tr>
+  <td><div class="kpi-label">PASSED</div><div class="kpi-val">8</div></td>
+  <td><div class="badge">PASS</div></td>
+</tr></tbody></table>
+<div class="heading">Section 1</div>
+<table class="data"><thead><tr><th style="width:20%">Case</th><th style="width:80%">Path</th></tr></thead><tbody>
+  <tr><td>cifs_1</td><td>/a/very/long/unspaced/path/that/must/wrap/cleanly</td></tr>
+  <tr><td>cifs_2</td><td>/second/row/zebra</td></tr>
+</tbody></table>
+{{end}}`
+
+	pdfBytes, err := RenderToBytes(RenderInput{
+		Assets: Assets{
+			HTML: htmlText,
+			CSS:  cssText,
+			Flow: Flow{MainFlow: []Section{{
+				Template:    "doc",
+				Transformer: "generic",
+				Payload:     PayloadConfig{IncludeSource: true},
+			}}},
+		},
+		SourceData: map[string]any{"ok": true},
+	})
+	if err != nil {
+		t.Fatalf("RenderToBytes failed: %v", err)
+	}
+	if len(pdfBytes) == 0 {
+		t.Fatalf("expected non-empty PDF")
+	}
+}

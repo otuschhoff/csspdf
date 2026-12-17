@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/otuschhoff/gofpdf"
+
+	"github.com/otuschhoff/csspdf/internal/pdfdom"
 )
 
 func TestTableHexToRGB(t *testing.T) {
@@ -222,5 +224,163 @@ func TestResolveTableLayout_DoesNotExceedExplicitWidth(t *testing.T) {
 	}
 	if layout.tableWidth > table.Width+0.001 {
 		t.Fatalf("resolved table width exceeds explicit width: got=%f width=%f", layout.tableWidth, table.Width)
+	}
+}
+
+func TestWrapTextLinesHardBreaksLongUnspacedTokens(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	pdf.SetFont("Courier", "", 7)
+	r := NewTableRenderer(pdf, nil)
+
+	token := "FILESET_RESTORE_FILE_3c144cf2-46c4-460f-94bb-4ffd89f6974c_6730d71e:::0"
+	const maxWidth = 100.0
+	lines := r.wrapTextLines(token, maxWidth, false)
+	if len(lines) < 2 {
+		t.Fatalf("expected long token to wrap into multiple lines, got %v", lines)
+	}
+	var rebuilt strings.Builder
+	for i, line := range lines {
+		if w := pdf.GetStringWidth(line); w > maxWidth+0.01 {
+			t.Errorf("line %d (%q) width %.2f exceeds maxWidth %.2f", i, line, w, maxWidth)
+		}
+		rebuilt.WriteString(line)
+	}
+	if rebuilt.String() != token {
+		t.Fatalf("rebuilt token = %q, want %q", rebuilt.String(), token)
+	}
+}
+
+func TestHasExplicitBorderRespectsZeroWidth(t *testing.T) {
+	if hasExplicitBorder("solid", 0, true) {
+		t.Fatalf("expected explicit border-width: 0 with border-style: solid to suppress border")
+	}
+	if hasExplicitBorder("none", 1, true) {
+		t.Fatalf("expected border-style: none to suppress border")
+	}
+	if !hasExplicitBorder("solid", 0, false) {
+		t.Fatalf("expected border-style: solid without explicit border-width to draw default border")
+	}
+	if !hasExplicitBorder("solid", 0.5, true) {
+		t.Fatalf("expected border-style: solid with border-width: 0.5 to draw border")
+	}
+}
+
+func TestTableDefOptionalPaddingAndUnitsAndCellBorders(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	layout := &LayoutPDF{PDF: pdf, tableRenderer: NewTableRenderer(pdf, nil)}
+
+	// 1. Omitted padding and rowHeightMin use defaults; td border is parsed.
+	table := pdfdom.NewElemTable()
+	table.SetAttribute("width", "100%")
+	tr := pdfdom.NewElemTr()
+	td := pdfdom.NewElemTd()
+	td.SetAttribute("border", "0.5pt solid #CBD5E1")
+	mustAddNode(t, tr, td)
+	mustAddNode(t, table, tr)
+
+	def, err := layout.TableDefFromElement(table, 500)
+	if err != nil {
+		t.Fatalf("TableDefFromElement with default padding failed: %v", err)
+	}
+	if def.PaddingSet {
+		t.Fatalf("expected PaddingSet=false when padding omitted")
+	}
+	cell := def.Rows[0].Cells[0]
+	if cell.BorderStyle != "solid" || cell.BorderWidth != 0.5 || cell.BorderColor != "#cbd5e1" {
+		t.Fatalf("unexpected cell border: style=%q width=%v color=%q", cell.BorderStyle, cell.BorderWidth, cell.BorderColor)
+	}
+
+	// 2. Explicit pt units on padding and zero padding are respected.
+	table.SetAttribute("padding", "6pt")
+	table.SetAttribute("rowHeightMin", "14pt")
+	def, err = layout.TableDefFromElement(table, 500)
+	if err != nil {
+		t.Fatalf("TableDefFromElement with pt units failed: %v", err)
+	}
+	if !def.PaddingSet || def.Padding != 6 || def.RowHeightMin != 14 {
+		t.Fatalf("unexpected parsed table padding/rowHeightMin: %+v", def)
+	}
+
+	table.SetAttribute("padding", "0pt")
+	def, err = layout.TableDefFromElement(table, 500)
+	if err != nil {
+		t.Fatalf("TableDefFromElement with 0pt padding failed: %v", err)
+	}
+	resolved := layout.tableRenderer.resolveTableLayout(def)
+	if resolved.padding != 0 {
+		t.Fatalf("expected explicit 0pt padding to resolve to 0, got %v", resolved.padding)
+	}
+
+	// 3. Invalid padding still returns an error.
+	table.SetAttribute("padding", "wide")
+	if _, err := layout.TableDefFromElement(table, 500); err == nil {
+		t.Fatalf("expected invalid padding attribute to fail")
+	}
+}
+
+func TestMixedPercentageAndFixedColumnWidths(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	r := NewTableRenderer(pdf, nil)
+	table := &TableDef{
+		Width: 500,
+		Columns: []ColumnDef{
+			{WidthPct: 20}, // 100pt
+			{Width: 150},   // 150pt
+			{},             // flexible -> remaining 250pt
+		},
+		Rows: []RowDef{{Cells: []CellDef{{Text: "A"}, {Text: "B"}, {Text: "C"}}}},
+	}
+	layout := r.resolveTableLayout(table)
+	want := []float64{100, 150, 250}
+	for i, w := range want {
+		if math.Abs(layout.colWidths[i]-w) > 0.01 {
+			t.Fatalf("col[%d] width = %.2f, want %.2f (all=%v)", i, layout.colWidths[i], w, layout.colWidths)
+		}
+	}
+}
+
+func TestTableRowZebraPerSideBordersRadiusAndVAlign(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	layout := &LayoutPDF{PDF: pdf, tableRenderer: NewTableRenderer(pdf, nil)}
+
+	table := pdfdom.NewElemTable()
+	table.SetAttribute("width", "100%")
+	table.SetAttribute("borderRadius", "4pt")
+	tr := pdfdom.NewElemTr()
+	tr.SetAttribute("backgroundColor", "#F8FAFC")
+	td := pdfdom.NewElemTd()
+	td.SetAttribute("width", "40%")
+	td.SetAttribute("verticalAlign", "middle")
+	td.SetAttribute("borderBottom", "0.5pt solid #CBD5E1")
+	td.SetAttribute("borderLeft", "3pt solid #059669")
+	mustAddNode(t, tr, td)
+	mustAddNode(t, table, tr)
+
+	def, err := layout.TableDefFromElement(table, 500)
+	if err != nil {
+		t.Fatalf("TableDefFromElement failed: %v", err)
+	}
+	if def.Borders.Radius != 4 {
+		t.Fatalf("table borderRadius = %v, want 4", def.Borders.Radius)
+	}
+	if def.Columns[0].WidthPct != 40 {
+		t.Fatalf("col[0].WidthPct = %v, want 40", def.Columns[0].WidthPct)
+	}
+	if def.Rows[0].Fill != "#F8FAFC" {
+		t.Fatalf("row fill = %q, want #F8FAFC", def.Rows[0].Fill)
+	}
+	cell := def.Rows[0].Cells[0]
+	if cell.VAlign != "middle" {
+		t.Fatalf("cell.VAlign = %q, want middle", cell.VAlign)
+	}
+	if !cell.Borders.Bottom.active() || !cell.Borders.Left.active() || cell.Borders.Top.active() {
+		t.Fatalf("unexpected per-side cell borders: %+v", cell.Borders)
+	}
+	if err := layout.tableRenderer.RenderTable(def); err != nil {
+		t.Fatalf("RenderTable failed: %v", err)
 	}
 }

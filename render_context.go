@@ -3,6 +3,7 @@ package csspdf
 import (
 	"fmt"
 	htmltmpl "html/template"
+	"maps"
 	"strings"
 	"time"
 )
@@ -31,16 +32,19 @@ func buildFuncMap(input RenderInput, defaultLocale, payloadLocale string) htmltm
 	if nowFn == nil {
 		nowFn = time.Now
 	}
+	funcs := compareTemplateFuncs()
 	if input.FuncMapFactoryEx != nil {
-		return input.FuncMapFactoryEx(FuncContext{
+		maps.Copy(funcs, input.FuncMapFactoryEx(FuncContext{
 			DefaultLocale:       defaultLocale,
 			PayloadLocale:       payloadLocale,
 			DefaultCurrencyCode: defaultCurrencyCode,
 			Now:                 nowFn,
-		})
+		}))
+		return funcs
 	}
 	if input.FuncMapFactory != nil {
-		return input.FuncMapFactory(defaultLocale, payloadLocale)
+		maps.Copy(funcs, input.FuncMapFactory(defaultLocale, payloadLocale))
+		return funcs
 	}
-	return nil
+	return funcs
 }

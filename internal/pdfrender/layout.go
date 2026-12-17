@@ -351,6 +351,15 @@ func ShouldBreakPageAfter(node pdfdom.PDFElementNode) bool {
 	return value == "page"
 }
 
+// ShouldAvoidBreakAfter reports whether node carries a break-after:avoid attribute.
+func ShouldAvoidBreakAfter(node pdfdom.PDFElementNode) bool {
+	value := flowBreakValue(node, "breakAfter")
+	if value == "" {
+		value = flowBreakValue(node, "break-after")
+	}
+	return value == "avoid"
+}
+
 func flowBreakValue(node pdfdom.PDFElementNode, attr string) string {
 	if node == nil {
 		return ""

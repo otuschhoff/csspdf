@@ -31,6 +31,7 @@ func DefaultTemplateFuncMapWithContext(ctx FuncContext) htmltmpl.FuncMap {
 	funcs := dateTemplateFuncs(ctx, nowFn)
 	maps.Copy(funcs, aggregateTemplateFuncs())
 	maps.Copy(funcs, currencyTemplateFuncs(currency))
+	maps.Copy(funcs, compareTemplateFuncs())
 	return funcs
 }
 
