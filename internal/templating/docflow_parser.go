@@ -147,7 +147,7 @@ func lookupCSSAttributeMapping(property string) (cssAttributeMapping, bool) {
 	switch property {
 	case "text-align":
 		return cssAttributeMapping{attribute: "align", lowercase: true}, true
-	case "position", "break-before", "break-after", "white-space", "table-layout", "vertical-align":
+	case "position", "break-before", "break-after", "break-inside", "white-space", "table-layout", "vertical-align":
 		return cssAttributeMapping{attribute: property, lowercase: true}, true
 	case "top", "right", "bottom", "left", "width", "height", "fill",
 		"border", "border-width", "border-style", "border-color",

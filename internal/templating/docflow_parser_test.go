@@ -36,6 +36,11 @@ func TestCSSDeclarationToAttr_MapsBreakProperties(t *testing.T) {
 		t.Fatalf("expected break-after=page mapping, got attr=%q value=%q ok=%v", attr, value, ok)
 	}
 
+	attr, value, ok = CSSDeclarationToAttr(&css.Declaration{Property: "break-inside", Value: "avoid"})
+	if !ok || attr != "break-inside" || value != "avoid" {
+		t.Fatalf("expected break-inside=avoid mapping, got attr=%q value=%q ok=%v", attr, value, ok)
+	}
+
 	attr, value, ok = CSSDeclarationToAttr(&css.Declaration{Property: "fill", Value: "#DDDDDD"})
 	if !ok || attr != "fill" || value != "#DDDDDD" {
 		t.Fatalf("expected fill mapping, got attr=%q value=%q ok=%v", attr, value, ok)

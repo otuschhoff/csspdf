@@ -360,6 +360,15 @@ func ShouldAvoidBreakAfter(node pdfdom.PDFElementNode) bool {
 	return value == "avoid"
 }
 
+// ShouldAvoidBreakInside reports whether node carries a break-inside:avoid attribute.
+func ShouldAvoidBreakInside(node pdfdom.PDFElementNode) bool {
+	value := flowBreakValue(node, "breakInside")
+	if value == "" {
+		value = flowBreakValue(node, "break-inside")
+	}
+	return value == "avoid"
+}
+
 func flowBreakValue(node pdfdom.PDFElementNode, attr string) string {
 	if node == nil {
 		return ""

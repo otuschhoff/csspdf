@@ -14,6 +14,7 @@ import (
 	"github.com/otuschhoff/csspdf/internal/format"
 	"github.com/otuschhoff/csspdf/internal/i18n"
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
+	"github.com/otuschhoff/csspdf/internal/pdfdump"
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
@@ -316,5 +317,84 @@ func TestTransformGenericSection_InjectsImplicitPageObject(t *testing.T) {
 	}
 	if got := page["width"]; got != 595.28 {
 		t.Fatalf("expected page.width=595.28, got %v", got)
+	}
+}
+
+func TestRender_BreakInsideAvoidKeepsSectionAndTableTogether(t *testing.T) {
+	cssText := `
+@page { size: A4; margin-top: 20pt; margin-right: 20pt; margin-bottom: 20pt; margin-left: 20pt; }
+body { font-family: Helvetica; font-size: 9pt; }
+.spacer { width: 100%; row-height-min: 620pt; }
+.section-title { font-size: 11pt; font-weight: bold; break-after: avoid; margin-top: 8pt; margin-bottom: 4pt; }
+.keep-table { width: 100%; row-height-min: 30pt; break-inside: avoid; }
+`
+	diags, err := AnalyzeCSSSupport(cssText)
+	if err != nil {
+		t.Fatalf("AnalyzeCSSSupport failed: %v", err)
+	}
+	if len(diags) != 0 {
+		t.Fatalf("unexpected CSS diagnostics: %v", diags)
+	}
+
+	htmlText := `{{define "doc"}}
+<table class="spacer"><tbody><tr><td>LEAD_BLOCK</td></tr></tbody></table>
+<div class="section-title">SECTION_KEEP_HEADING</div>
+<table class="keep-table">
+  <thead><tr><th>COL</th></tr></thead>
+  <tbody>
+    <tr><td>ROW_ALPHA</td></tr>
+    <tr><td>ROW_BETA</td></tr>
+    <tr><td>ROW_GAMMA</td></tr>
+    <tr><td>ROW_DELTA</td></tr>
+    <tr><td>ROW_EPSILON</td></tr>
+    <tr><td>ROW_ZETA</td></tr>
+  </tbody>
+</table>
+{{end}}{{define "page-number"}}<div>page</div>{{end}}`
+
+	pdfBytes, err := RenderToBytes(RenderInput{
+		Assets: Assets{
+			HTML: htmlText,
+			CSS:  cssText,
+			Flow: Flow{
+				MainFlow:   []Section{{Template: "doc", Transformer: "generic"}},
+				PageNumber: Section{Template: "page-number", Transformer: "generic"},
+			},
+		},
+		DefaultLocale:       "en",
+		DefaultCurrencyCode: "EUR",
+	})
+	if err != nil {
+		t.Fatalf("RenderToBytes failed: %v", err)
+	}
+
+	pdfPath := filepath.Join(t.TempDir(), "keep.pdf")
+	if err := os.WriteFile(pdfPath, pdfBytes, 0o600); err != nil {
+		t.Fatalf("write keep.pdf: %v", err)
+	}
+	var dump bytes.Buffer
+	if err := pdfdump.DumpPDFTo(pdfPath, &dump, pdfdump.Limits{InputBytes: 1 << 20, DecompressedBytes: 1 << 20}); err != nil {
+		t.Fatalf("DumpPDFTo failed: %v", err)
+	}
+	objects := strings.Split(dump.String(), "OBJECT: ")
+	var leadStream, keepStream string
+	for _, obj := range objects {
+		if strings.Contains(obj, "LEAD_BLOCK") {
+			leadStream = obj
+		}
+		if strings.Contains(obj, "SECTION_KEEP_HEADING") {
+			keepStream = obj
+		}
+	}
+	if leadStream == "" || keepStream == "" {
+		t.Fatalf("expected both LEAD_BLOCK and SECTION_KEEP_HEADING streams in dump")
+	}
+	if leadStream == keepStream {
+		t.Fatalf("expected SECTION_KEEP_HEADING to move to page 2 away from LEAD_BLOCK")
+	}
+	for _, want := range []string{"SECTION_KEEP_HEADING", "ROW_ALPHA", "ROW_ZETA"} {
+		if !strings.Contains(keepStream, want) {
+			t.Fatalf("expected %q on the same page stream as SECTION_KEEP_HEADING:\n%s", want, keepStream)
+		}
 	}
 }

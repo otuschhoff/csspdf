@@ -26,7 +26,7 @@ var normalizedHTMLAttributes = map[string]string{
 	"border-top": "borderTop", "border-right": "borderRight", "border-bottom": "borderBottom", "border-left": "borderLeft",
 	"border-radius": "borderRadius", "vertical-align": "verticalAlign",
 	"margin-top": "marginTop", "margin-bottom": "marginBottom", "break-before": "breakBefore",
-	"break-after": "breakAfter", "white-space": "whiteSpace", "table-layout": "tableLayout",
+	"break-after": "breakAfter", "break-inside": "breakInside", "white-space": "whiteSpace", "table-layout": "tableLayout",
 }
 
 func htmlBuildSpan(n *html.Node, options ParseOptions) (*PDFTextNode, error) {
