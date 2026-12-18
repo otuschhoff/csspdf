@@ -1,0 +1,155 @@
+package svgpdf
+
+import (
+	"math"
+	"strconv"
+	"strings"
+)
+
+// parseLength parses an SVG/CSS length into PDF points (1px = 0.75pt at 96dpi,
+// unitless = 1 user unit). Percentages resolve against ref when ref > 0.
+func parseLength(raw string, ref float64) (float64, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasSuffix(lower, "%") {
+		v, err := strconv.ParseFloat(strings.TrimSpace(lower[:len(lower)-1]), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, false
+		}
+		if ref > 0 {
+			return v * ref / 100.0, true
+		}
+		return v / 100.0, true
+	}
+	factor, numPart := splitLengthUnit(lower)
+	v, err := strconv.ParseFloat(strings.TrimSpace(numPart), 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v * factor, true
+}
+
+func splitLengthUnit(lower string) (float64, string) {
+	for _, unit := range lengthUnitFactors {
+		if strings.HasSuffix(lower, unit.suffix) {
+			return unit.factor, lower[:len(lower)-len(unit.suffix)]
+		}
+	}
+	return 1.0, lower
+}
+
+var lengthUnitFactors = []struct {
+	suffix string
+	factor float64
+}{
+	{"pt", 1.0},
+	{"px", 0.75},
+	{"in", 72.0},
+	{"cm", 72.0 / 2.54},
+	{"mm", 72.0 / 25.4},
+	{"pc", 12.0},
+	{"em", 12.0},
+	{"rem", 12.0},
+}
+
+// parseUserCoord parses an SVG coordinate in user units (unitless values stay
+// 1:1 in viewBox space; physical units convert to points; percentages resolve
+// against ref).
+func parseUserCoord(raw string, ref float64) (float64, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasSuffix(lower, "%") {
+		v, err := strconv.ParseFloat(strings.TrimSpace(lower[:len(lower)-1]), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, false
+		}
+		return v * ref / 100.0, true
+	}
+	if strings.HasSuffix(lower, "px") {
+		v, err := strconv.ParseFloat(strings.TrimSpace(lower[:len(lower)-2]), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, false
+		}
+		return v, true
+	}
+	return parseLength(trimmed, ref)
+}
+
+func parseViewBox(raw string) ViewBox {
+	nums := parseNumberList(raw)
+	if len(nums) != 4 || nums[2] <= 0 || nums[3] <= 0 {
+		return ViewBox{}
+	}
+	return ViewBox{
+		MinX:   nums[0],
+		MinY:   nums[1],
+		Width:  nums[2],
+		Height: nums[3],
+		Valid:  true,
+	}
+}
+
+func parsePreserveAspectRatio(raw string) PreserveAspectRatio {
+	fields := strings.Fields(strings.TrimSpace(raw))
+	if len(fields) == 0 {
+		return PreserveAspectRatio{Align: "xMidYMid"}
+	}
+	idx := 0
+	if fields[0] == "defer" {
+		idx = 1
+	}
+	if idx >= len(fields) {
+		return PreserveAspectRatio{Align: "xMidYMid"}
+	}
+	par := PreserveAspectRatio{Align: fields[idx]}
+	if idx+1 < len(fields) && strings.EqualFold(fields[idx+1], "slice") {
+		par.Slice = true
+	}
+	return par
+}
+
+// computeViewBoxTransform computes the affine transform mapping viewBox coords
+// into the target viewport [0, targetW] x [0, targetH].
+func computeViewBoxTransform(vb ViewBox, par PreserveAspectRatio, targetW, targetH float64) Matrix {
+	if !vb.Valid || vb.Width <= 0 || vb.Height <= 0 || targetW <= 0 || targetH <= 0 {
+		return IdentityMatrix()
+	}
+	sx := targetW / vb.Width
+	sy := targetH / vb.Height
+	if strings.EqualFold(par.Align, "none") {
+		return translateMatrix(-vb.MinX*sx, -vb.MinY*sy).Mul(scaleMatrix(sx, sy))
+	}
+	scale := math.Min(sx, sy)
+	if par.Slice {
+		scale = math.Max(sx, sy)
+	}
+	extraX := targetW - vb.Width*scale
+	extraY := targetH - vb.Height*scale
+	alignX, alignY := aspectAlignFactors(par.Align)
+	tx := extraX*alignX - vb.MinX*scale
+	ty := extraY*alignY - vb.MinY*scale
+	return translateMatrix(tx, ty).Mul(scaleMatrix(scale, scale))
+}
+
+func aspectAlignFactors(align string) (float64, float64) {
+	ax, ay := 0.5, 0.5
+	switch {
+	case strings.HasPrefix(align, "xMin"):
+		ax = 0
+	case strings.HasPrefix(align, "xMax"):
+		ax = 1
+	}
+	switch {
+	case strings.HasSuffix(align, "YMin"):
+		ay = 0
+	case strings.HasSuffix(align, "YMax"):
+		ay = 1
+	}
+	return ax, ay
+}

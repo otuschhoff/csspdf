@@ -1,0 +1,222 @@
+package svgpdf
+
+import (
+	"math"
+	"sort"
+	"strings"
+
+	"github.com/otuschhoff/gofpdf"
+)
+
+// resolveGradient resolves href inheritance for a gradient definition, with
+// cycle protection.
+func (doc *Document) resolveGradient(id string) (*Gradient, bool) {
+	if doc == nil {
+		return nil, false
+	}
+	visited := make(map[string]struct{})
+	var chain []*Gradient
+	curID := id
+	for curID != "" {
+		if _, seen := visited[curID]; seen {
+			break
+		}
+		visited[curID] = struct{}{}
+		g, ok := doc.Gradients[curID]
+		if !ok {
+			break
+		}
+		chain = append(chain, g)
+		curID = g.Href
+	}
+	if len(chain) == 0 {
+		return nil, false
+	}
+	merged := mergeGradientChain(chain)
+	return merged, true
+}
+
+func mergeGradientChain(chain []*Gradient) *Gradient {
+	base := *chain[0]
+	for i := 1; i < len(chain); i++ {
+		parent := chain[i]
+		if len(base.Stops) == 0 && len(parent.Stops) > 0 {
+			base.Stops = parent.Stops
+		}
+		if !base.HasTransform && parent.HasTransform {
+			base.Transform = parent.Transform
+			base.HasTransform = true
+		}
+		mergeGradientCoords(&base, parent)
+	}
+	return &base
+}
+
+func mergeGradientCoords(dst, src *Gradient) {
+	mergeOptionalFloat(&dst.X1, &dst.HasX1, src.X1, src.HasX1)
+	mergeOptionalFloat(&dst.Y1, &dst.HasY1, src.Y1, src.HasY1)
+	mergeOptionalFloat(&dst.X2, &dst.HasX2, src.X2, src.HasX2)
+	mergeOptionalFloat(&dst.Y2, &dst.HasY2, src.Y2, src.HasY2)
+	mergeOptionalFloat(&dst.CX, &dst.HasCX, src.CX, src.HasCX)
+	mergeOptionalFloat(&dst.CY, &dst.HasCY, src.CY, src.HasCY)
+	mergeOptionalFloat(&dst.R, &dst.HasR, src.R, src.HasR)
+	mergeOptionalFloat(&dst.FX, &dst.HasFX, src.FX, src.HasFX)
+	mergeOptionalFloat(&dst.FY, &dst.HasFY, src.FY, src.HasFY)
+}
+
+func mergeOptionalFloat(dst *float64, dstHas *bool, src float64, srcHas bool) {
+	if !*dstHas && srcHas {
+		*dst = src
+		*dstHas = true
+	}
+}
+
+func buildColorStops(stops []GradientStop) []gofpdf.ColorStop {
+	if len(stops) == 0 {
+		return nil
+	}
+	sorted := make([]GradientStop, len(stops))
+	copy(sorted, stops)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return sorted[i].Offset < sorted[j].Offset
+	})
+	out := make([]gofpdf.ColorStop, 0, len(sorted)+2)
+	if sorted[0].Offset > 0 {
+		first := sorted[0]
+		out = append(out, gofpdf.ColorStop{Position: 0, R: int(first.Color.R), G: int(first.Color.G), B: int(first.Color.B)})
+	}
+	for _, s := range sorted {
+		out = append(out, gofpdf.ColorStop{Position: s.Offset, R: int(s.Color.R), G: int(s.Color.G), B: int(s.Color.B)})
+	}
+	if sorted[len(sorted)-1].Offset < 1 {
+		last := sorted[len(sorted)-1]
+		out = append(out, gofpdf.ColorStop{Position: 1, R: int(last.Color.R), G: int(last.Color.G), B: int(last.Color.B)})
+	}
+	if len(out) == 1 {
+		out = append(out, gofpdf.ColorStop{Position: 1, R: out[0].R, G: out[0].G, B: out[0].B})
+	}
+	return out
+}
+
+func (r *renderer) fillWithGradient(segs []pathSegment, gradID string, style renderStyle) {
+	grad, ok := r.doc.resolveGradient(gradID)
+	if !ok || len(grad.Stops) == 0 {
+		return
+	}
+	bounds := segmentsBounds(segs)
+	if !bounds.Valid || bounds.width() <= 0 || bounds.height() <= 0 {
+		return
+	}
+	stops := buildColorStops(grad.Stops)
+	if len(stops) < 2 {
+		return
+	}
+
+	alpha := clampUnit(style.opacity * style.fillOpacity)
+	r.tpl.TransformBegin()
+	defer r.tpl.TransformEnd()
+
+	if alpha < 0.999 {
+		r.tpl.SetAlpha(alpha, "Normal")
+	}
+	emitPathSegments(r.tpl, segs)
+	if style.fillRule == "evenodd" {
+		r.tpl.RawWriteStr("W* n")
+	} else {
+		r.tpl.RawWriteStr("W n")
+	}
+
+	if grad.Kind == GradientLinear {
+		r.emitLinearGradient(grad, bounds, stops)
+		return
+	}
+	r.emitRadialGradient(grad, bounds, stops)
+}
+
+func (r *renderer) emitLinearGradient(grad *Gradient, bounds Rect, stops []gofpdf.ColorStop) {
+	x1, y1, x2, y2 := 0.0, 0.0, 1.0, 0.0
+	if grad.HasX1 {
+		x1 = grad.X1
+	}
+	if grad.HasY1 {
+		y1 = grad.Y1
+	}
+	if grad.HasX2 {
+		x2 = grad.X2
+	}
+	if grad.HasY2 {
+		y2 = grad.Y2
+	}
+	if strings.EqualFold(grad.Units, "userSpaceOnUse") {
+		if grad.HasTransform {
+			x1, y1 = grad.Transform.Apply(x1, y1)
+			x2, y2 = grad.Transform.Apply(x2, y2)
+		}
+		x1 = (x1 - bounds.MinX) / bounds.width()
+		y1 = (y1 - bounds.MinY) / bounds.height()
+		x2 = (x2 - bounds.MinX) / bounds.width()
+		y2 = (y2 - bounds.MinY) / bounds.height()
+	} else if grad.HasTransform {
+		x1, y1 = grad.Transform.Apply(x1, y1)
+		x2, y2 = grad.Transform.Apply(x2, y2)
+	}
+	// gofpdf gradient normalized coordinates have (0,0) at lower-left and (1,1) at upper-right.
+	if len(stops) == 2 {
+		r.tpl.LinearGradient(
+			bounds.MinX, bounds.MinY, bounds.width(), bounds.height(),
+			stops[0].R, stops[0].G, stops[0].B,
+			stops[1].R, stops[1].G, stops[1].B,
+			x1, 1.0-y1, x2, 1.0-y2,
+		)
+		return
+	}
+	r.tpl.LinearGradientMultiStop(
+		bounds.MinX, bounds.MinY, bounds.width(), bounds.height(),
+		stops,
+		x1, 1.0-y1, x2, 1.0-y2,
+	)
+}
+
+func (r *renderer) emitRadialGradient(grad *Gradient, bounds Rect, stops []gofpdf.ColorStop) {
+	cx, cy, rad := 0.5, 0.5, 0.5
+	if grad.HasCX {
+		cx = grad.CX
+	}
+	if grad.HasCY {
+		cy = grad.CY
+	}
+	if grad.HasR {
+		rad = grad.R
+	}
+	fx, fy := cx, cy
+	if grad.HasFX {
+		fx = grad.FX
+	}
+	if grad.HasFY {
+		fy = grad.FY
+	}
+	if strings.EqualFold(grad.Units, "userSpaceOnUse") {
+		maxDim := math.Max(bounds.width(), bounds.height())
+		cx = (cx - bounds.MinX) / bounds.width()
+		cy = (cy - bounds.MinY) / bounds.height()
+		fx = (fx - bounds.MinX) / bounds.width()
+		fy = (fy - bounds.MinY) / bounds.height()
+		if maxDim > 0 {
+			rad /= maxDim
+		}
+	}
+	if len(stops) == 2 {
+		r.tpl.RadialGradient(
+			bounds.MinX, bounds.MinY, bounds.width(), bounds.height(),
+			stops[0].R, stops[0].G, stops[0].B,
+			stops[1].R, stops[1].G, stops[1].B,
+			fx, 1.0-fy, cx, 1.0-cy, rad,
+		)
+		return
+	}
+	r.tpl.RadialGradientMultiStop(
+		bounds.MinX, bounds.MinY, bounds.width(), bounds.height(),
+		stops,
+		fx, 1.0-fy, cx, 1.0-cy, rad,
+	)
+}

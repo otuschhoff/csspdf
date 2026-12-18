@@ -81,6 +81,10 @@ func collectPlanBands(plan *textPlan, originY float64, bands *[]verticalBand) {
 		top := plan.box.Y - originY
 		*bands = append(*bands, verticalBand{top: top, bottom: top + plan.imageHeight})
 	}
+	if plan.svgDoc != nil && plan.svgHeight > 0 {
+		top := plan.box.Y - originY
+		*bands = append(*bands, verticalBand{top: top, bottom: top + plan.svgHeight})
+	}
 	for _, child := range plan.children {
 		collectPlanBands(child, originY, bands)
 	}
@@ -123,6 +127,9 @@ func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, ta
 			e.pdf.RegisterImageOptionsReader(plan.imagePath, gofpdf.ImageOptions{ImageType: plan.imageType}, bytes.NewReader(plan.imageData))
 		}
 		e.pdf.ImageOptions(plan.imagePath, plan.box.X, plan.box.Y+shiftY, plan.imageWidth, plan.imageHeight, false, gofpdf.ImageOptions{ImageType: plan.imageType}, 0, "")
+	}
+	if plan.svgDoc != nil && plan.svgHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.svgHeight <= windowBottom {
+		e.renderPlanSvg(plan, shiftY)
 	}
 
 	e.applyStyle(plan.style)

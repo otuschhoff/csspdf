@@ -1,0 +1,293 @@
+package svgpdf
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"golang.org/x/net/html"
+)
+
+// ParseString parses raw SVG markup (or an HTML snippet containing an <svg>)
+// into a Document.
+func ParseString(raw string, limits Limits) (*Document, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, errors.New("svg markup is empty")
+	}
+	parsed, err := html.Parse(strings.NewReader("<html><body>" + raw + "</body></html>"))
+	if err != nil {
+		return nil, fmt.Errorf("parse svg html: %w", err)
+	}
+	svgNode := findFirstElement(parsed, "svg")
+	if svgNode == nil {
+		return nil, errors.New("no <svg> element found")
+	}
+	return ParseHTMLNode(svgNode, limits)
+}
+
+// ParseHTMLNode converts an *html.Node representing an <svg> element into a
+// Document, indexing <defs>, gradients, and clip paths while enforcing limits.
+func ParseHTMLNode(svgNode *html.Node, limits Limits) (*Document, error) {
+	if svgNode == nil || svgNode.Type != html.ElementNode || !strings.EqualFold(svgNode.Data, "svg") {
+		return nil, errors.New("root node must be an <svg> element")
+	}
+	lim := limits.withDefaults()
+	doc := &Document{
+		DefsByID:  make(map[string]*Node),
+		Gradients: make(map[string]*Gradient),
+		ClipPaths: make(map[string]*ClipPath),
+	}
+	counter := 0
+	root, err := convertHTMLNode(svgNode, doc, lim, &counter, 1)
+	if err != nil {
+		return nil, err
+	}
+	doc.Root = root
+	populateRootMetrics(doc, root)
+	return doc, nil
+}
+
+func findFirstElement(n *html.Node, tag string) *html.Node {
+	if n == nil {
+		return nil
+	}
+	if n.Type == html.ElementNode && strings.EqualFold(n.Data, tag) {
+		return n
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if found := findFirstElement(c, tag); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func convertHTMLNode(n *html.Node, doc *Document, lim Limits, count *int, depth int) (*Node, error) {
+	if depth > lim.MaxDepth {
+		return nil, fmt.Errorf("svg depth limit exceeded: limit=%d", lim.MaxDepth)
+	}
+	*count++
+	if *count > lim.MaxNodes {
+		return nil, fmt.Errorf("svg node limit exceeded: limit=%d", lim.MaxNodes)
+	}
+
+	node := &Node{
+		Tag:   strings.ToLower(strings.TrimSpace(n.Data)),
+		Attrs: make(map[string]string, len(n.Attr)),
+	}
+	for _, a := range n.Attr {
+		key := normaliseSVGAttrKey(a.Namespace, a.Key)
+		node.Attrs[key] = a.Val
+	}
+	if rawStyle, ok := node.Attrs["style"]; ok {
+		node.StyleMap = parseInlineStyle(rawStyle)
+	}
+	if id := strings.TrimSpace(node.Attrs["id"]); id != "" {
+		node.ID = id
+		doc.DefsByID[id] = node
+	}
+
+	var textBuf strings.Builder
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if err := appendConvertedChild(node, c, &textBuf, doc, lim, count, depth); err != nil {
+			return nil, err
+		}
+	}
+	node.Text = textBuf.String()
+	indexDefinitionNode(doc, node)
+	return node, nil
+}
+
+func appendConvertedChild(parent *Node, child *html.Node, textBuf *strings.Builder, doc *Document, lim Limits, count *int, depth int) error {
+	switch child.Type {
+	case html.TextNode:
+		if parent.Tag == "text" || parent.Tag == "tspan" {
+			textBuf.WriteString(child.Data)
+		}
+		return nil
+	case html.ElementNode:
+		converted, err := convertHTMLNode(child, doc, lim, count, depth+1)
+		if err != nil {
+			return err
+		}
+		parent.Children = append(parent.Children, converted)
+		return nil
+	default:
+		return nil
+	}
+}
+
+func normaliseSVGAttrKey(ns, key string) string {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	if ns != "" && lower == "href" {
+		return "xlink:href"
+	}
+	return lower
+}
+
+func parseInlineStyle(raw string) map[string]string {
+	out := make(map[string]string)
+	for _, decl := range strings.Split(raw, ";") {
+		colon := strings.IndexByte(decl, ':')
+		if colon < 0 {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(decl[:colon]))
+		v := strings.TrimSpace(decl[colon+1:])
+		if k != "" && v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func populateRootMetrics(doc *Document, root *Node) {
+	doc.ViewBox = parseViewBox(root.Attrs["viewbox"])
+	doc.AspectRatio = parsePreserveAspectRatio(root.Attrs["preserveaspectratio"])
+	refW, refH := 0.0, 0.0
+	if doc.ViewBox.Valid {
+		refW, refH = doc.ViewBox.Width, doc.ViewBox.Height
+	}
+	if rawW := root.prop("width"); rawW != "" && !strings.HasSuffix(strings.TrimSpace(rawW), "%") {
+		if w, ok := parseLength(rawW, refW); ok && w > 0 {
+			doc.Width = w
+			doc.HasWidth = true
+		}
+	}
+	if rawH := root.prop("height"); rawH != "" && !strings.HasSuffix(strings.TrimSpace(rawH), "%") {
+		if h, ok := parseLength(rawH, refH); ok && h > 0 {
+			doc.Height = h
+			doc.HasHeight = true
+		}
+	}
+}
+
+func indexDefinitionNode(doc *Document, node *Node) {
+	if node.ID == "" {
+		return
+	}
+	switch node.Tag {
+	case "lineargradient":
+		doc.Gradients[node.ID] = parseGradientNode(node, GradientLinear)
+	case "radialgradient":
+		doc.Gradients[node.ID] = parseGradientNode(node, GradientRadial)
+	case "clippath":
+		units := strings.TrimSpace(node.Attrs["clippathunits"])
+		if units == "" {
+			units = "userSpaceOnUse"
+		}
+		doc.ClipPaths[node.ID] = &ClipPath{
+			ID:       node.ID,
+			Units:    units,
+			Children: node.Children,
+		}
+	}
+}
+
+func parseGradientNode(node *Node, kind GradientKind) *Gradient {
+	g := &Gradient{
+		ID:    node.ID,
+		Kind:  kind,
+		Href:  fragmentID(node.href()),
+		Units: strings.TrimSpace(node.Attrs["gradientunits"]),
+	}
+	if g.Units == "" {
+		g.Units = "objectBoundingBox"
+	}
+	if rawT := node.Attrs["gradienttransform"]; rawT != "" {
+		if m, ok := ParseTransform(rawT); ok {
+			g.Transform = m
+			g.HasTransform = true
+		}
+	}
+	parseGradientCoords(node, g)
+	for _, c := range node.Children {
+		if c.Tag == "stop" {
+			g.Stops = append(g.Stops, parseGradientStop(c))
+		}
+	}
+	return g
+}
+
+func parseGradientCoords(node *Node, g *Gradient) {
+	if g.Kind == GradientLinear {
+		g.X1, g.HasX1 = parseGradientCoord(node.Attrs["x1"])
+		g.Y1, g.HasY1 = parseGradientCoord(node.Attrs["y1"])
+		g.X2, g.HasX2 = parseGradientCoord(node.Attrs["x2"])
+		g.Y2, g.HasY2 = parseGradientCoord(node.Attrs["y2"])
+		return
+	}
+	g.CX, g.HasCX = parseGradientCoord(node.Attrs["cx"])
+	g.CY, g.HasCY = parseGradientCoord(node.Attrs["cy"])
+	g.R, g.HasR = parseGradientCoord(node.Attrs["r"])
+	g.FX, g.HasFX = parseGradientCoord(node.Attrs["fx"])
+	g.FY, g.HasFY = parseGradientCoord(node.Attrs["fy"])
+}
+
+func parseGradientCoord(raw string) (float64, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, false
+	}
+	if strings.HasSuffix(trimmed, "%") {
+		v, err := strconv.ParseFloat(strings.TrimSpace(trimmed[:len(trimmed)-1]), 64)
+		if err != nil {
+			return 0, false
+		}
+		return v / 100.0, true
+	}
+	v, err := strconv.ParseFloat(trimmed, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+func parseGradientStop(node *Node) GradientStop {
+	offset, ok := parseGradientCoord(node.Attrs["offset"])
+	if !ok {
+		offset = 0
+	}
+	stop := GradientStop{
+		Offset:  clampUnit(offset),
+		Color:   Color{R: 0, G: 0, B: 0, A: 1},
+		Opacity: 1.0,
+	}
+	if rawColor := node.prop("stop-color"); rawColor != "" {
+		if c, ok := parseColor(rawColor); ok {
+			stop.Color = c
+		}
+	}
+	if rawOpacity := node.prop("stop-opacity"); rawOpacity != "" {
+		if a, ok := parseAlphaValue(rawOpacity); ok {
+			stop.Opacity = a
+		}
+	}
+	return stop
+}
+
+func (n *Node) prop(name string) string {
+	if n == nil {
+		return ""
+	}
+	if v, ok := n.StyleMap[name]; ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	return strings.TrimSpace(n.Attrs[name])
+}
+
+func (n *Node) href() string {
+	if v := strings.TrimSpace(n.Attrs["href"]); v != "" {
+		return v
+	}
+	return strings.TrimSpace(n.Attrs["xlink:href"])
+}
+
+func fragmentID(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "#") && len(trimmed) > 1 {
+		return trimmed[1:]
+	}
+	return ""
+}

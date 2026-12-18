@@ -7,6 +7,7 @@ import (
 	"github.com/otuschhoff/gofpdf"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
+	"github.com/otuschhoff/csspdf/internal/svgpdf"
 )
 
 type (
@@ -31,6 +32,7 @@ type (
 	PDFTextNode     = pdfdom.PDFTextNode
 	ElemBr          = pdfdom.ElemBr
 	ElemImg         = pdfdom.ElemImg
+	ElemSvg         = pdfdom.ElemSvg
 )
 
 // PDFTextMetrics contains calculated dimensions and rendering metadata.
@@ -49,6 +51,7 @@ type PDFTextEngine struct {
 	defaultStyle    PDFTextStyle
 	glyphs          *FontGlyphRegistry
 	imageSearchDirs []string
+	svgSeq          int
 	imageLoader     ImageLoader
 }
 
@@ -135,6 +138,9 @@ type textPlan struct {
 	imageData        []byte
 	imageType        string
 	imageWidth       float64
+	svgDoc           *svgpdf.Document
+	svgWidth         float64
+	svgHeight        float64
 	imageHeight      float64
 	backgroundColor  string
 	backgroundHeight float64
@@ -160,6 +166,8 @@ func (e *PDFTextEngine) layoutNode(node PDFNode, parentStyle PDFTextStyle, box P
 		}, PDFTextMetrics{}, nil
 	case *ElemImg:
 		return e.layoutImageNode(n, parentStyle, box)
+	case *ElemSvg:
+		return e.layoutSvgNode(n, parentStyle, box)
 	case *pdfdom.ElemCurrencyValue:
 		return e.layoutValueNode(n.Format(e.formatter), n.ElementStyle(), parentStyle, box)
 	case *pdfdom.ElemDateValue:

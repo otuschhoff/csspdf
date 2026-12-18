@@ -99,6 +99,8 @@ func htmlBuildRootElement(node *html.Node, options ParseOptions) (PDFElementNode
 		element, err = htmlBuildTable(node, options)
 	case "img":
 		element = htmlBuildImage(node)
+	case "svg":
+		element, err = htmlBuildSvg(node)
 	case "use-template":
 		element = htmlBuildUseTemplate(node)
 	case "create-template":
@@ -180,6 +182,12 @@ func htmlAppendInlineSectionChild(div *ElemDiv, child *html.Node, style *PDFText
 		return true, div.Add(span)
 	case "img":
 		return true, div.Add(htmlBuildImage(child))
+	case "svg":
+		svg, err := htmlBuildSvg(child)
+		if err != nil {
+			return true, wrapHTMLNodeError(child, err)
+		}
+		return true, div.Add(svg)
 	case "use-template":
 		return true, div.Add(htmlBuildUseTemplate(child))
 	case "br":
@@ -228,6 +236,16 @@ func htmlBuildImage(n *html.Node) *ElemImg {
 	return img
 }
 
+func htmlBuildSvg(n *html.Node) (*ElemSvg, error) {
+	var buf bytes.Buffer
+	if err := html.Render(&buf, n); err != nil {
+		return nil, fmt.Errorf("serialize svg node: %w", err)
+	}
+	svg := NewElemSvg(buf.String())
+	htmlSetAttrs(svg, n.Attr)
+	return svg, nil
+}
+
 func htmlBuildUseTemplate(n *html.Node) *ElemUseTemplate {
 	elem := NewElemUseTemplate()
 	htmlSetAttrs(elem, n.Attr)
@@ -253,6 +271,8 @@ func htmlBuildCreateTemplate(n *html.Node, options ParseOptions) (*ElemCreateTem
 			content, err = htmlBuildTable(child, options)
 		case "img":
 			content = htmlBuildImage(child)
+		case "svg":
+			content, err = htmlBuildSvg(child)
 		case "use-template":
 			content = htmlBuildUseTemplate(child)
 		default:
@@ -340,6 +360,12 @@ func htmlAppendHeadingChild(heading PDFElementNode, child *html.Node, style *PDF
 			return false, wrapHTMLNodeError(child, err)
 		}
 		return addHeadingChild(heading, span)
+	case "svg":
+		svg, err := htmlBuildSvg(child)
+		if err != nil {
+			return false, wrapHTMLNodeError(child, err)
+		}
+		return addHeadingChild(heading, svg)
 	case "img":
 		return addHeadingChild(heading, htmlBuildImage(child))
 	case "br":
@@ -385,6 +411,10 @@ func htmlAppendParagraphChild(paragraph *ElemDiv, child *html.Node, style *PDFTe
 	if child.Type != html.ElementNode {
 		return nil
 	}
+	return htmlAppendParagraphElem(paragraph, child, style, options)
+}
+
+func htmlAppendParagraphElem(paragraph *ElemDiv, child *html.Node, style *PDFTextStyle, options ParseOptions) error {
 	if element, supported, err := htmlBuildValueElement(child); supported {
 		if err != nil {
 			return wrapHTMLNodeError(child, err)
@@ -400,6 +430,12 @@ func htmlAppendParagraphChild(paragraph *ElemDiv, child *html.Node, style *PDFTe
 		return paragraph.Add(span)
 	case "img":
 		return paragraph.Add(htmlBuildImage(child))
+	case "svg":
+		svg, err := htmlBuildSvg(child)
+		if err != nil {
+			return wrapHTMLNodeError(child, err)
+		}
+		return paragraph.Add(svg)
 	case "br":
 		return paragraph.Add(NewElemBr())
 	case "use-template":
