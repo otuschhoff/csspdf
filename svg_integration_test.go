@@ -64,8 +64,8 @@ svg.banner { width: 240pt; margin-top: 8pt; margin-bottom: 12pt; }
 		t.Fatal("expected non-empty PDF output")
 	}
 
-	if err := pdfcpuapi.Validate(bytes.NewReader(pdfBytes), nil); err != nil {
-		t.Fatalf("pdfcpu validation failed: %v", err)
+	if valErr := pdfcpuapi.Validate(bytes.NewReader(pdfBytes), nil); valErr != nil {
+		t.Fatalf("pdfcpu validation failed: %v", valErr)
 	}
 	pageCount, err := pdfcpuapi.PageCount(bytes.NewReader(pdfBytes), nil)
 	if err != nil {

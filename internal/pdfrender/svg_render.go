@@ -96,7 +96,7 @@ func svgFontResolver(defaultStyle PDFTextStyle) svgpdf.FontResolver {
 	if baseFamily == "" {
 		baseFamily = "Helvetica"
 	}
-	return func(family, weight, style string) (svgpdf.FontSelection, bool) {
+	return func(_, weight, style string) (svgpdf.FontSelection, bool) {
 		pdfStyle := svgFontStyleCode(weight, style)
 		if isCorePDFFont(baseFamily) {
 			return svgpdf.FontSelection{Family: baseFamily, Style: pdfStyle}, true
@@ -119,6 +119,7 @@ func svgFontStyleCode(weight, style string) string {
 		return ""
 	}
 }
+
 func svgImageLoader(loader ImageLoader) svgpdf.ImageLoader {
 	if loader == nil {
 		return nil

@@ -149,6 +149,8 @@ func segmentsBounds(segs []pathSegment) Rect {
 			r.includePoint(s.x0, s.y0)
 			r.includePoint(s.x1, s.y1)
 			r.includePoint(s.x, s.y)
+		case segClose:
+			// Close segment has no coordinates.
 		}
 	}
 	return r

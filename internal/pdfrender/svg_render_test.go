@@ -62,6 +62,40 @@ func TestTextEngineLayoutAndRenderSvg(t *testing.T) {
 		t.Fatal("unexpected svgFontStyleCode results")
 	}
 
+	if svgImageLoader(nil) != nil {
+		t.Fatal("expected nil svgImageLoader for nil input")
+	}
+	wrapped := svgImageLoader(func(name string) (ImageResource, error) {
+		return ImageResource{Name: name, Type: "PNG", Data: []byte("ok")}, nil
+	})
+	res, loadErr := wrapped("icon.png")
+	if loadErr != nil || res.Name != "icon.png" || res.Type != "PNG" {
+		t.Fatalf("unexpected wrapped svgImageLoader result: %+v err=%v", res, loadErr)
+	}
+
+	// Verify SVG continuation window rendering and glyph registry helpers.
+	plan, _, planErr := engine.layoutNode(svgNode, engine.defaultStyle, PDFTextBox{X: 20, Y: 30, Width: 200, Fit: TextFitWrap})
+	if planErr != nil {
+		t.Fatalf("layoutNode svg failed: %v", planErr)
+	}
+	bands := mergedPlanBands(plan, 30)
+	if len(bands) != 1 {
+		t.Fatalf("expected 1 vertical band for SVG plan, got %d", len(bands))
+	}
+	engine.renderPlanWindow(plan, 30, 0, 100, 30)
+
+	reg := NewFontGlyphRegistry()
+	reg.Record("Helvetica", "AB")
+	if got := string(reg.UsedGlyphs("Helvetica")); got != "AB" {
+		t.Fatalf("UsedGlyphs = %q, want AB", got)
+	}
+	if snap := reg.Snapshot(); len(snap["Helvetica"]) != 2 {
+		t.Fatalf("unexpected Snapshot: %+v", snap)
+	}
+	if clampBorderRadius(20, 10, 10) != 5 {
+		t.Fatal("expected clampBorderRadius to clamp to min(w,h)/2")
+	}
+
 	var out bytes.Buffer
 	if err := pdf.Output(&out); err != nil {
 		t.Fatalf("pdf.Output failed: %v", err)

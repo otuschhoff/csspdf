@@ -43,52 +43,60 @@ func (base PDFTextStyle) Merge(override *PDFTextStyle) PDFTextStyle {
 	if override == nil {
 		return res.withDefaults()
 	}
-	if override.FontFace != "" {
-		res.FontFace = override.FontFace
-	}
-	if override.FontStyleSet {
-		res.FontStyle = override.FontStyle
-	}
-	if override.FontSize > 0 {
-		res.FontSize = override.FontSize
-	}
-	if override.FontColor != "" {
-		res.FontColor = override.FontColor
-	}
-	if override.Align != "" {
-		res.Align = override.Align
-	}
-	if override.LineHeight > 0 {
-		res.LineHeight = override.LineHeight
-	}
-	if override.BackgroundColor != "" {
-		res.BackgroundColor = override.BackgroundColor
-	}
-	if override.BorderColor != "" {
-		res.BorderColor = override.BorderColor
-	}
-	if override.BorderStyle != "" {
-		res.BorderStyle = override.BorderStyle
-	}
-	if override.BorderWidth > 0 {
-		res.BorderWidth = override.BorderWidth
-	}
-	if override.BorderRadius > 0 {
-		res.BorderRadius = override.BorderRadius
-	}
-	if override.PaddingTop > 0 {
-		res.PaddingTop = override.PaddingTop
-	}
-	if override.PaddingRight > 0 {
-		res.PaddingRight = override.PaddingRight
-	}
-	if override.PaddingBottom > 0 {
-		res.PaddingBottom = override.PaddingBottom
-	}
-	if override.PaddingLeft > 0 {
-		res.PaddingLeft = override.PaddingLeft
-	}
+	mergeTextTypography(&res, override)
+	mergeTextBoxStyle(&res, override)
 	return res.withDefaults()
+}
+
+func mergeTextTypography(dst, src *PDFTextStyle) {
+	if src.FontFace != "" {
+		dst.FontFace = src.FontFace
+	}
+	if src.FontStyleSet {
+		dst.FontStyle = src.FontStyle
+	}
+	if src.FontSize > 0 {
+		dst.FontSize = src.FontSize
+	}
+	if src.FontColor != "" {
+		dst.FontColor = src.FontColor
+	}
+	if src.Align != "" {
+		dst.Align = src.Align
+	}
+	if src.LineHeight > 0 {
+		dst.LineHeight = src.LineHeight
+	}
+}
+
+func mergeTextBoxStyle(dst, src *PDFTextStyle) {
+	if src.BackgroundColor != "" {
+		dst.BackgroundColor = src.BackgroundColor
+	}
+	if src.BorderColor != "" {
+		dst.BorderColor = src.BorderColor
+	}
+	if src.BorderStyle != "" {
+		dst.BorderStyle = src.BorderStyle
+	}
+	if src.BorderWidth > 0 {
+		dst.BorderWidth = src.BorderWidth
+	}
+	if src.BorderRadius > 0 {
+		dst.BorderRadius = src.BorderRadius
+	}
+	if src.PaddingTop > 0 {
+		dst.PaddingTop = src.PaddingTop
+	}
+	if src.PaddingRight > 0 {
+		dst.PaddingRight = src.PaddingRight
+	}
+	if src.PaddingBottom > 0 {
+		dst.PaddingBottom = src.PaddingBottom
+	}
+	if src.PaddingLeft > 0 {
+		dst.PaddingLeft = src.PaddingLeft
+	}
 }
 
 func (base PDFTextStyle) withDefaults() PDFTextStyle {

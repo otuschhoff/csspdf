@@ -158,6 +158,11 @@ func parseTemplateNumber(value any) (parsedNumber, bool, error) {
 		return parsedNumber{floatVal: float64(v)}, true, nil
 	case reflect.Float32, reflect.Float64:
 		return parsedNumber{floatVal: rv.Float()}, true, nil
+	case reflect.Invalid, reflect.Bool, reflect.Complex64, reflect.Complex128,
+		reflect.Array, reflect.Chan, reflect.Func, reflect.Interface,
+		reflect.Map, reflect.Pointer, reflect.Slice, reflect.String,
+		reflect.Struct, reflect.UnsafePointer:
+		return parsedNumber{}, false, nil
 	default:
 		return parsedNumber{}, false, nil
 	}

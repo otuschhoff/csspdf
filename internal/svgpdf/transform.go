@@ -107,17 +107,16 @@ func ParseTransform(raw string) (Matrix, bool) {
 	return result, parsedAny
 }
 
-var transformBuilders = map[string]func([]float64) (Matrix, bool){
-	"matrix":    buildMatrixOp,
-	"translate": buildTranslateOp,
-	"scale":     buildScaleOp,
-	"rotate":    buildRotateOp,
-	"skewx":     buildSkewXOp,
-	"skewy":     buildSkewYOp,
-}
-
 func buildTransformOp(name string, args []float64) (Matrix, bool) {
-	fn, ok := transformBuilders[name]
+	builders := map[string]func([]float64) (Matrix, bool){
+		"matrix":    buildMatrixOp,
+		"translate": buildTranslateOp,
+		"scale":     buildScaleOp,
+		"rotate":    buildRotateOp,
+		"skewx":     buildSkewXOp,
+		"skewy":     buildSkewYOp,
+	}
+	fn, ok := builders[name]
 	if !ok {
 		return Matrix{}, false
 	}
@@ -178,7 +177,7 @@ func buildRotateOp(args []float64) (Matrix, bool) {
 
 // parseNumberList extracts whitespace- or comma-separated floating-point numbers.
 func parseNumberList(raw string) []float64 {
-	var out []float64
+	out := make([]float64, 0)
 	i := 0
 	for i < len(raw) {
 		i = skipSeparators(raw, i)
