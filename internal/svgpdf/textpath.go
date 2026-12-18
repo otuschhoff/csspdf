@@ -102,7 +102,7 @@ func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLe
 }
 
 func flattenSegments(segs []pathSegment) []pathSample {
-	var samples []pathSample
+	samples := make([]pathSample, 0)
 	var curX, curY, subX, subY, dist float64
 	hasCur := false
 

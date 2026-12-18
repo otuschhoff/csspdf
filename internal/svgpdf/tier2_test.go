@@ -133,7 +133,7 @@ func TestRenderTier2FeaturesToValidPDF(t *testing.T) {
 			}
 			return ImageResource{}, nil
 		},
-		Warnf: func(format string, args ...any) {
+		Warnf: func(format string, _ ...any) {
 			warnings = append(warnings, format)
 		},
 	})
@@ -179,15 +179,15 @@ func TestPatternTileLimitAndMarkerCycle(t *testing.T) {
 	}
 	var warned bool
 	pdf := newTestPDF()
-	if err := RenderToBox(pdf, doc, 0, 0, 100, 100, Options{
+	if renderErr := RenderToBox(pdf, doc, 0, 0, 100, 100, Options{
 		Limits: Limits{MaxPatternTiles: 10},
-		Warnf: func(format string, args ...any) {
+		Warnf: func(format string, _ ...any) {
 			if strings.Contains(format, "tile count capped") {
 				warned = true
 			}
 		},
-	}); err != nil {
-		t.Fatalf("RenderToBox failed: %v", err)
+	}); renderErr != nil {
+		t.Fatalf("RenderToBox failed: %v", renderErr)
 	}
 	if !warned {
 		t.Fatal("expected tile cap warning")
@@ -207,7 +207,7 @@ func TestPatternTileLimitAndMarkerCycle(t *testing.T) {
 		t.Fatalf("ParseString cyclic marker failed: %v", err)
 	}
 	pdf2 := newTestPDF()
-	if err := RenderToBox(pdf2, cDoc, 0, 0, 20, 20, Options{}); err == nil || !strings.Contains(err.Error(), "cycle") {
-		t.Fatalf("expected marker cycle error, got: %v", err)
+	if renderErr := RenderToBox(pdf2, cDoc, 0, 0, 20, 20, Options{}); renderErr == nil || !strings.Contains(renderErr.Error(), "cycle") {
+		t.Fatalf("expected marker cycle error, got: %v", renderErr)
 	}
 }

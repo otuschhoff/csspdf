@@ -121,16 +121,7 @@ func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, ta
 	windowTop := originY + start
 	windowBottom := originY + end
 	e.renderPlanWindowDecoration(plan, windowTop, windowBottom, shiftY)
-
-	if plan.imagePath != "" && plan.imageHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.imageHeight <= windowBottom {
-		if len(plan.imageData) > 0 {
-			e.pdf.RegisterImageOptionsReader(plan.imagePath, gofpdf.ImageOptions{ImageType: plan.imageType}, bytes.NewReader(plan.imageData))
-		}
-		e.pdf.ImageOptions(plan.imagePath, plan.box.X, plan.box.Y+shiftY, plan.imageWidth, plan.imageHeight, false, gofpdf.ImageOptions{ImageType: plan.imageType}, 0, "")
-	}
-	if plan.svgDoc != nil && plan.svgHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.svgHeight <= windowBottom {
-		e.renderPlanSvg(plan, shiftY)
-	}
+	e.renderPlanWindowReplaced(plan, windowTop, windowBottom, shiftY)
 
 	e.applyStyle(plan.style)
 	for line, text := range plan.lines {
@@ -144,6 +135,18 @@ func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, ta
 	}
 	for _, child := range plan.children {
 		e.renderPlanWindow(child, originY, start, end, targetY)
+	}
+}
+
+func (e *PDFTextEngine) renderPlanWindowReplaced(plan *textPlan, windowTop, windowBottom, shiftY float64) {
+	if plan.imagePath != "" && plan.imageHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.imageHeight <= windowBottom {
+		if len(plan.imageData) > 0 {
+			e.pdf.RegisterImageOptionsReader(plan.imagePath, gofpdf.ImageOptions{ImageType: plan.imageType}, bytes.NewReader(plan.imageData))
+		}
+		e.pdf.ImageOptions(plan.imagePath, plan.box.X, plan.box.Y+shiftY, plan.imageWidth, plan.imageHeight, false, gofpdf.ImageOptions{ImageType: plan.imageType}, 0, "")
+	}
+	if plan.svgDoc != nil && plan.svgHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.svgHeight <= windowBottom {
+		e.renderPlanSvg(plan, shiftY)
 	}
 }
 

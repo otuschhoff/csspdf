@@ -119,6 +119,8 @@ func appendConvertedChild(parent *Node, child *html.Node, textBuf *strings.Build
 		}
 		parent.Children = append(parent.Children, converted)
 		return nil
+	case html.ErrorNode, html.DocumentNode, html.CommentNode, html.DoctypeNode, html.RawNode:
+		return nil
 	default:
 		return nil
 	}

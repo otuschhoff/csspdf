@@ -185,6 +185,8 @@ func resolvePaintColor(p Paint, currentColor Color) (Color, bool) {
 		return p.Color, true
 	case PaintCurrentColor:
 		return currentColor, true
+	case PaintUnset, PaintNone, PaintURL:
+		return Color{}, false
 	default:
 		return Color{}, false
 	}

@@ -49,32 +49,35 @@ func (state *docFlowState) renderPaginatedTableStep(node *pdfdom.ElemTable, tabl
 	}
 	available := state.layout.CurrentFlowBottom() - *yPos - (*tableDef).MarginBottom - tableCursorGap
 	fragmentRows, end, baseHeight := selectTableFragment(*tableDef, rowHeights, headerCount, dataIndex, available, firstFragment)
-	if firstFragment && state.currentY > state.y && ShouldAvoidBreakInside(node) && end < len((*tableDef).Rows) {
-		fullPageAvailable := state.layout.CurrentFlowBottom() - state.y - (*tableDef).MarginTop - (*tableDef).MarginBottom - tableCursorGap
-		if tableTotalHeight(*tableDef, rowHeights) <= fullPageAvailable {
-			nextTable, nextX, nextY, pageErr := state.nextTablePage(node)
-			if pageErr != nil {
-				return dataIndex, false, pageErr
-			}
-			*tableDef, *xPos, *yPos = nextTable, nextX, nextY
-			return dataIndex, false, nil
+	if state.shouldDeferTableToNextPage(node, *tableDef, rowHeights, end, dataIndex, firstFragment) {
+		nextTable, nextX, nextY, pageErr := state.nextTablePage(node)
+		if pageErr != nil {
+			return dataIndex, false, pageErr
 		}
+		*tableDef, *xPos, *yPos = nextTable, nextX, nextY
+		return dataIndex, false, nil
 	}
 	if end == dataIndex {
-		if firstFragment && state.currentY > state.y {
-			nextTable, nextX, nextY, pageErr := state.nextTablePage(node)
-			if pageErr != nil {
-				return dataIndex, false, pageErr
-			}
-			*tableDef, *xPos, *yPos = nextTable, nextX, nextY
-			return dataIndex, false, nil
-		}
 		return dataIndex, false, fmt.Errorf("table row %d height %.2f exceeds available content height %.2f with repeated headers", dataIndex, rowHeights[dataIndex], available-baseHeight)
 	}
 	if err := state.renderTableFragment(*tableDef, fragmentRows, *xPos, *yPos, firstFragment); err != nil {
 		return dataIndex, false, fmt.Errorf("failed to render table fragment beginning at row %d: %w", dataIndex, err)
 	}
 	return end, true, nil
+}
+
+func (state *docFlowState) shouldDeferTableToNextPage(node *pdfdom.ElemTable, table *TableDef, rowHeights []float64, end, dataIndex int, firstFragment bool) bool {
+	if !firstFragment || state.currentY <= state.y {
+		return false
+	}
+	if end == dataIndex {
+		return true
+	}
+	if !ShouldAvoidBreakInside(node) || end >= len(table.Rows) {
+		return false
+	}
+	fullPageAvailable := state.layout.CurrentFlowBottom() - state.y - table.MarginTop - table.MarginBottom - tableCursorGap
+	return tableTotalHeight(table, rowHeights) <= fullPageAvailable
 }
 
 func (state *docFlowState) renderTableFragment(table *TableDef, rows []RowDef, x, y float64, first bool) error {

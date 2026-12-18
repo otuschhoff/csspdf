@@ -118,7 +118,8 @@ func emitClipPathOp(t interface {
 	CurveBezierCubicTo(cx0, cy0, cx1, cy1, x, y float64)
 	ClosePath()
 	RawWriteStr(str string)
-}, segs []pathSegment, evenOdd bool) {
+}, segs []pathSegment, evenOdd bool,
+) {
 	for _, s := range segs {
 		switch s.kind {
 		case segMove:
@@ -158,13 +159,14 @@ func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, t
 	tileStyle.color = style.color
 	refW, refH := tileW, tileH
 	var contentTransform Matrix
-	if pat.ViewBox.Valid {
+	switch {
+	case pat.ViewBox.Valid:
 		contentTransform = computeViewBoxTransform(pat.ViewBox, pat.AspectRatio, tileW, tileH)
 		refW, refH = pat.ViewBox.Width, pat.ViewBox.Height
-	} else if strings.EqualFold(pat.ContentUnits, "objectBoundingBox") {
+	case strings.EqualFold(pat.ContentUnits, "objectBoundingBox"):
 		contentTransform = scaleMatrix(bounds.width(), bounds.height())
 		refW, refH = 1, 1
-	} else {
+	default:
 		contentTransform = IdentityMatrix()
 	}
 

@@ -468,19 +468,23 @@ func tableCellFromNode(node pdfdom.PDFNode) (pdfdom.PDFElementNode, error) {
 func columnDefFromCell(cell pdfdom.PDFElementNode) ColumnDef {
 	column := ColumnDef{}
 	if width, ok := cell.Attribute("width"); ok {
-		trimmed := strings.TrimSpace(width)
-		if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
-			if pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64); err == nil && pct > 0 {
-				column.WidthPct = pct
-			}
-		} else {
-			scanFloatAttribute(trimmed, &column.Width)
-		}
+		parseColumnWidthAttr(width, &column)
 	}
 	if align, ok := cell.Attribute("align"); ok {
 		column.Align = tableAlignFromAttr(align)
 	}
 	return column
+}
+
+func parseColumnWidthAttr(raw string, column *ColumnDef) {
+	trimmed := strings.TrimSpace(raw)
+	if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
+		if pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64); err == nil && pct > 0 {
+			column.WidthPct = pct
+		}
+		return
+	}
+	scanFloatAttribute(trimmed, &column.Width)
 }
 
 // scanFloatAttribute leaves target unchanged when raw has no leading number.

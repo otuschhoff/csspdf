@@ -6,8 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/otuschhoff/gofpdf"
 	pdfcpuapi "github.com/pdfcpu/pdfcpu/pkg/api"
+
+	"github.com/otuschhoff/gofpdf"
 )
 
 func TestParseColorAndPaint(t *testing.T) {
@@ -161,8 +162,8 @@ func TestParseAndUseLimits(t *testing.T) {
 		t.Fatalf("ParseString cyclic failed: %v", err)
 	}
 	pdf := newTestPDF()
-	if err := RenderToBox(pdf, doc, 10, 10, 40, 40, Options{}); err == nil || !strings.Contains(err.Error(), "cycle") {
-		t.Fatalf("expected cycle error, got: %v", err)
+	if renderErr := RenderToBox(pdf, doc, 10, 10, 40, 40, Options{}); renderErr == nil || !strings.Contains(renderErr.Error(), "cycle") {
+		t.Fatalf("expected cycle error, got: %v", renderErr)
 	}
 
 	bombSVG := `<svg viewBox="0 0 20 20"><defs><rect id="r" width="2" height="2"/></defs><use href="#r"/><use href="#r"/><use href="#r"/></svg>`
@@ -171,8 +172,8 @@ func TestParseAndUseLimits(t *testing.T) {
 		t.Fatalf("ParseString bomb failed: %v", err)
 	}
 	pdf2 := newTestPDF()
-	if err := RenderToBox(pdf2, bombDoc, 10, 10, 40, 40, Options{Limits: Limits{MaxUseExpansions: 2}}); err == nil || !strings.Contains(err.Error(), "expansion limit") {
-		t.Fatalf("expected expansion limit error, got: %v", err)
+	if renderErr := RenderToBox(pdf2, bombDoc, 10, 10, 40, 40, Options{Limits: Limits{MaxUseExpansions: 2}}); renderErr == nil || !strings.Contains(renderErr.Error(), "expansion limit") {
+		t.Fatalf("expected expansion limit error, got: %v", renderErr)
 	}
 }
 
@@ -227,7 +228,7 @@ func TestRenderComprehensiveTier1SVGToValidPDF(t *testing.T) {
 	err = RenderToBox(pdf, doc, 36, 36, 200, 140, Options{
 		TemplateName: "Tier1Showcase",
 		DefaultFont:  FontSelection{Family: "Helvetica"},
-		Warnf: func(format string, args ...any) {
+		Warnf: func(format string, _ ...any) {
 			warnings = append(warnings, format)
 		},
 	})

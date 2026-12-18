@@ -111,6 +111,14 @@ func applySpanFontAttribute(style *PDFTextStyle, attribute html.Attribute) (bool
 }
 
 func applySpanBoxAttribute(style *PDFTextStyle, attribute html.Attribute) error {
+	if handled, err := applySpanBorderAttribute(style, attribute); handled {
+		return err
+	}
+	applySpanPaddingAttribute(style, attribute)
+	return nil
+}
+
+func applySpanBorderAttribute(style *PDFTextStyle, attribute html.Attribute) (bool, error) {
 	switch attribute.Key {
 	case "background-color", "backgroundColor":
 		style.BackgroundColor = strings.TrimSpace(attribute.Val)
@@ -121,37 +129,40 @@ func applySpanBoxAttribute(style *PDFTextStyle, attribute html.Attribute) error 
 	case "border-width", "borderWidth":
 		value, ok := tmpl.ParseLengthValue(attribute.Val)
 		if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-			return errors.New("border-width must be a non-negative finite length")
+			return true, errors.New("border-width must be a non-negative finite length")
 		}
 		style.BorderWidth = value
 	case "border":
 		applySpanBorder(style, attribute.Val)
 	case "border-radius", "borderRadius":
-		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
-			style.BorderRadius = value
-		}
+		assignPositiveLength(attribute.Val, &style.BorderRadius)
+	default:
+		return false, nil
+	}
+	return true, nil
+}
+
+func applySpanPaddingAttribute(style *PDFTextStyle, attribute html.Attribute) {
+	switch attribute.Key {
 	case "padding":
 		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
 			style.PaddingTop, style.PaddingRight, style.PaddingBottom, style.PaddingLeft = value, value, value, value
 		}
 	case "padding-top", "paddingTop":
-		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
-			style.PaddingTop = value
-		}
+		assignPositiveLength(attribute.Val, &style.PaddingTop)
 	case "padding-right", "paddingRight":
-		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
-			style.PaddingRight = value
-		}
+		assignPositiveLength(attribute.Val, &style.PaddingRight)
 	case "padding-bottom", "paddingBottom":
-		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
-			style.PaddingBottom = value
-		}
+		assignPositiveLength(attribute.Val, &style.PaddingBottom)
 	case "padding-left", "paddingLeft":
-		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
-			style.PaddingLeft = value
-		}
+		assignPositiveLength(attribute.Val, &style.PaddingLeft)
 	}
-	return nil
+}
+
+func assignPositiveLength(raw string, dst *float64) {
+	if value, ok := tmpl.ParseLengthValue(raw); ok && value > 0 {
+		*dst = value
+	}
 }
 
 func applySpanBorder(style *PDFTextStyle, value string) {

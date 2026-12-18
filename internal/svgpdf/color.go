@@ -218,6 +218,8 @@ func clampUnit(v float64) float64 {
 }
 
 // namedSVGColors contains the standard SVG 1.1 / CSS named colors.
+//
+//nolint:gochecknoglobals // immutable SVG 1.1 named color lookup table
 var namedSVGColors = map[string]Color{
 	"aliceblue":            {0xF0, 0xF8, 0xFF, 1},
 	"antiquewhite":         {0xFA, 0xEB, 0xD7, 1},

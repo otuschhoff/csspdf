@@ -121,17 +121,21 @@ func (p *pathParser) nextFlag() (bool, bool) {
 	return ch == '1', true
 }
 
-var pathCommandHandlers = map[byte]func(*pathParser, bool) error{
-	'M': (*pathParser).execMove,
-	'L': (*pathParser).execLine,
-	'H': (*pathParser).execHoriz,
-	'V': (*pathParser).execVert,
-	'C': (*pathParser).execCubic,
-	'S': (*pathParser).execSmoothCubic,
-	'Q': (*pathParser).execQuad,
-	'T': (*pathParser).execSmoothQuad,
-	'A': (*pathParser).execArc,
-	'Z': func(p *pathParser, _ bool) error { return p.execClose() },
+func lookupPathCommandHandler(upper byte) (func(*pathParser, bool) error, bool) {
+	handlers := map[byte]func(*pathParser, bool) error{
+		'M': (*pathParser).execMove,
+		'L': (*pathParser).execLine,
+		'H': (*pathParser).execHoriz,
+		'V': (*pathParser).execVert,
+		'C': (*pathParser).execCubic,
+		'S': (*pathParser).execSmoothCubic,
+		'Q': (*pathParser).execQuad,
+		'T': (*pathParser).execSmoothQuad,
+		'A': (*pathParser).execArc,
+		'Z': func(p *pathParser, _ bool) error { return p.execClose() },
+	}
+	h, ok := handlers[upper]
+	return h, ok
 }
 
 func (p *pathParser) execCommand(cmd byte) error {
@@ -143,7 +147,7 @@ func (p *pathParser) execCommand(cmd byte) error {
 	if rel {
 		upper = cmd - 'a' + 'A'
 	}
-	handler, ok := pathCommandHandlers[upper]
+	handler, ok := lookupPathCommandHandler(upper)
 	if !ok {
 		return fmt.Errorf("svg path: unsupported command %q", cmd)
 	}

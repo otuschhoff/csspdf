@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
+	// Register GIF, JPEG, and PNG decoders for image.DecodeConfig dimension checks.
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -56,10 +57,10 @@ func (r *renderer) resolveImageResource(href string) (ImageResource, image.Confi
 	if err != nil || !ok {
 		return ImageResource{}, image.Config{}, false, err
 	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(res.Data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+	cfg, _, decErr := image.DecodeConfig(bytes.NewReader(res.Data))
+	if decErr != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		r.warnf("svg <image> could not decode dimensions for %q", res.Name)
-		return ImageResource{}, image.Config{}, false, nil
+		return ImageResource{}, image.Config{}, false, nil //nolint:nilerr // undecodable SVG <image> warns and is skipped without aborting the document
 	}
 	return res, cfg, true, nil
 }
