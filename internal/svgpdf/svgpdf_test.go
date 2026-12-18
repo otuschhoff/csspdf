@@ -177,8 +177,6 @@ func TestParseAndUseLimits(t *testing.T) {
 }
 
 func TestRenderComprehensiveTier1SVGToValidPDF(t *testing.T) {
-	t.Parallel()
-
 	svgMarkup := `
 <svg viewBox="0 0 200 140" width="200pt" height="140pt" xmlns="http://www.w3.org/2000/svg">
   <title>Tier 1 Test</title>

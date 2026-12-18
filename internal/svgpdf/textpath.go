@@ -1,0 +1,175 @@
+package svgpdf
+
+import (
+	"math"
+	"strings"
+)
+
+type pathSample struct {
+	x, y float64
+	dist float64
+}
+
+func (r *renderer) renderTextPath(node *Node, style renderStyle, refW, refH float64) {
+	samples, ok := r.resolveTextPathSamples(node, refW, refH)
+	if !ok {
+		return
+	}
+	totalLen := samples[len(samples)-1].dist
+	text := collectTextPathContent(node)
+	if text == "" || totalLen <= 0 {
+		return
+	}
+
+	fillCol, alpha, hasFill := resolveEffectivePaint(style.fill, style.color, style.opacity, style.fillOpacity)
+	if !hasFill {
+		return
+	}
+
+	r.selectFont(style)
+	r.tpl.SetTextColor(int(fillCol.R), int(fillCol.G), int(fillCol.B))
+
+	offset := resolveTextPathOffset(node.Attrs["startoffset"], totalLen, r.tpl.GetStringWidth(text), style.textAnchor)
+	r.drawRunesAlongPath(text, samples, totalLen, offset, alpha)
+}
+
+func (r *renderer) resolveTextPathSamples(node *Node, refW, refH float64) ([]pathSample, bool) {
+	refID := fragmentID(node.href())
+	target, ok := r.doc.DefsByID[refID]
+	if refID == "" || !ok {
+		return nil, false
+	}
+	segs, ok, err := buildShapeSegments(target, r.limits.MaxPathCommands, refW, refH)
+	if err != nil || !ok || len(segs) == 0 {
+		return nil, false
+	}
+	if rawT := target.Attrs["transform"]; rawT != "" {
+		if m, hasT := ParseTransform(rawT); hasT && !m.IsIdentity() {
+			segs = transformSegments(segs, m)
+		}
+	}
+	samples := flattenSegments(segs)
+	return samples, len(samples) >= 2
+}
+
+func collectTextPathContent(node *Node) string {
+	var buf strings.Builder
+	buf.WriteString(node.Text)
+	for _, c := range node.Children {
+		if c.Tag == "tspan" {
+			buf.WriteString(c.Text)
+		}
+	}
+	return strings.TrimSpace(buf.String())
+}
+
+func resolveTextPathOffset(rawOffset string, totalLen, textWidth float64, textAnchor string) float64 {
+	offset := 0.0
+	if rawOffset != "" {
+		if v, ok := parseUserCoord(rawOffset, totalLen); ok {
+			offset = v
+		}
+	}
+	switch textAnchor {
+	case "middle":
+		offset -= textWidth / 2.0
+	case "end":
+		offset -= textWidth
+	}
+	return offset
+}
+
+func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLen, offset, alpha float64) {
+	pos := offset
+	for _, ch := range text {
+		glyph := string(ch)
+		w := r.tpl.GetStringWidth(glyph)
+		mid := pos + w/2.0
+		pos += w
+		if mid < 0 || mid > totalLen {
+			continue
+		}
+		px, py, angleDeg := samplePathAt(samples, mid)
+		m := translateMatrix(px, py).Mul(rotateMatrix(angleDeg))
+		r.tpl.TransformBegin()
+		if alpha < 0.999 {
+			r.tpl.SetAlpha(alpha, "Normal")
+		}
+		r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
+		r.tpl.Text(-w/2.0, 0, glyph)
+		r.tpl.TransformEnd()
+	}
+}
+
+func flattenSegments(segs []pathSegment) []pathSample {
+	var samples []pathSample
+	var curX, curY, subX, subY, dist float64
+	hasCur := false
+
+	addPt := func(x, y float64) {
+		if hasCur {
+			dist += math.Hypot(x-curX, y-curY)
+		}
+		samples = append(samples, pathSample{x: x, y: y, dist: dist})
+		curX, curY = x, y
+		hasCur = true
+	}
+
+	for _, s := range segs {
+		switch s.kind {
+		case segMove:
+			subX, subY = s.x, s.y
+			curX, curY = s.x, s.y
+			hasCur = true
+			samples = append(samples, pathSample{x: s.x, y: s.y, dist: dist})
+		case segLine:
+			addPt(s.x, s.y)
+		case segCubic:
+			if hasCur {
+				appendCubicSamples(curX, curY, s, addPt)
+			}
+		case segClose:
+			if hasCur && (curX != subX || curY != subY) {
+				addPt(subX, subY)
+			}
+		}
+	}
+	return samples
+}
+
+func appendCubicSamples(x0, y0 float64, s pathSegment, addPt func(x, y float64)) {
+	const steps = 16
+	for i := 1; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		bx, by := evalCubicBezier(x0, y0, s.x0, s.y0, s.x1, s.y1, s.x, s.y, t)
+		addPt(bx, by)
+	}
+}
+
+func evalCubicBezier(x0, y0, x1, y1, x2, y2, x3, y3, t float64) (float64, float64) {
+	u := 1 - t
+	u2, t2 := u*u, t*t
+	u3, t3 := u2*u, t2*t
+	x := u3*x0 + 3*u2*t*x1 + 3*u*t2*x2 + t3*x3
+	y := u3*y0 + 3*u2*t*y1 + 3*u*t2*y2 + t3*y3
+	return x, y
+}
+
+func samplePathAt(samples []pathSample, d float64) (float64, float64, float64) {
+	for i := 1; i < len(samples); i++ {
+		a, b := samples[i-1], samples[i]
+		if d <= b.dist || i == len(samples)-1 {
+			segLen := b.dist - a.dist
+			if segLen <= 1e-9 {
+				return b.x, b.y, 0
+			}
+			t := clampUnit((d - a.dist) / segLen)
+			x := a.x + (b.x-a.x)*t
+			y := a.y + (b.y-a.y)*t
+			angle := math.Atan2(b.y-a.y, b.x-a.x) * 180.0 / math.Pi
+			return x, y, angle
+		}
+	}
+	last := samples[len(samples)-1]
+	return last.x, last.y, 0
+}

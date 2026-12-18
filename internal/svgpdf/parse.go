@@ -37,12 +37,18 @@ func ParseHTMLNode(svgNode *html.Node, limits Limits) (*Document, error) {
 		DefsByID:  make(map[string]*Node),
 		Gradients: make(map[string]*Gradient),
 		ClipPaths: make(map[string]*ClipPath),
+		Patterns:  make(map[string]*Pattern),
+		Markers:   make(map[string]*Marker),
+		Masks:     make(map[string]*Mask),
 	}
+	nodeMap := make(map[*html.Node]*Node)
 	counter := 0
-	root, err := convertHTMLNode(svgNode, doc, lim, &counter, 1)
+	root, err := convertHTMLNode(svgNode, doc, nodeMap, lim, &counter, 1)
 	if err != nil {
 		return nil, err
 	}
+	applyEmbeddedStylesheets(svgNode, nodeMap)
+	indexDefinitionsTree(doc, root)
 	doc.Root = root
 	populateRootMetrics(doc, root)
 	return doc, nil
@@ -63,7 +69,7 @@ func findFirstElement(n *html.Node, tag string) *html.Node {
 	return nil
 }
 
-func convertHTMLNode(n *html.Node, doc *Document, lim Limits, count *int, depth int) (*Node, error) {
+func convertHTMLNode(n *html.Node, doc *Document, nodeMap map[*html.Node]*Node, lim Limits, count *int, depth int) (*Node, error) {
 	if depth > lim.MaxDepth {
 		return nil, fmt.Errorf("svg depth limit exceeded: limit=%d", lim.MaxDepth)
 	}
@@ -76,6 +82,7 @@ func convertHTMLNode(n *html.Node, doc *Document, lim Limits, count *int, depth 
 		Tag:   strings.ToLower(strings.TrimSpace(n.Data)),
 		Attrs: make(map[string]string, len(n.Attr)),
 	}
+	nodeMap[n] = node
 	for _, a := range n.Attr {
 		key := normaliseSVGAttrKey(a.Namespace, a.Key)
 		node.Attrs[key] = a.Val
@@ -90,24 +97,23 @@ func convertHTMLNode(n *html.Node, doc *Document, lim Limits, count *int, depth 
 
 	var textBuf strings.Builder
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if err := appendConvertedChild(node, c, &textBuf, doc, lim, count, depth); err != nil {
+		if err := appendConvertedChild(node, c, &textBuf, doc, nodeMap, lim, count, depth); err != nil {
 			return nil, err
 		}
 	}
 	node.Text = textBuf.String()
-	indexDefinitionNode(doc, node)
 	return node, nil
 }
 
-func appendConvertedChild(parent *Node, child *html.Node, textBuf *strings.Builder, doc *Document, lim Limits, count *int, depth int) error {
+func appendConvertedChild(parent *Node, child *html.Node, textBuf *strings.Builder, doc *Document, nodeMap map[*html.Node]*Node, lim Limits, count *int, depth int) error {
 	switch child.Type {
 	case html.TextNode:
-		if parent.Tag == "text" || parent.Tag == "tspan" {
+		if parent.Tag == "text" || parent.Tag == "tspan" || parent.Tag == "textpath" {
 			textBuf.WriteString(child.Data)
 		}
 		return nil
 	case html.ElementNode:
-		converted, err := convertHTMLNode(child, doc, lim, count, depth+1)
+		converted, err := convertHTMLNode(child, doc, nodeMap, lim, count, depth+1)
 		if err != nil {
 			return err
 		}
@@ -163,6 +169,16 @@ func populateRootMetrics(doc *Document, root *Node) {
 	}
 }
 
+func indexDefinitionsTree(doc *Document, node *Node) {
+	if node == nil {
+		return
+	}
+	indexDefinitionNode(doc, node)
+	for _, c := range node.Children {
+		indexDefinitionsTree(doc, c)
+	}
+}
+
 func indexDefinitionNode(doc *Document, node *Node) {
 	if node.ID == "" {
 		return
@@ -182,6 +198,12 @@ func indexDefinitionNode(doc *Document, node *Node) {
 			Units:    units,
 			Children: node.Children,
 		}
+	case "pattern":
+		doc.Patterns[node.ID] = parsePatternNode(node)
+	case "marker":
+		doc.Markers[node.ID] = parseMarkerNode(node)
+	case "mask":
+		doc.Masks[node.ID] = parseMaskNode(node)
 	}
 }
 
@@ -272,6 +294,9 @@ func (n *Node) prop(name string) string {
 		return ""
 	}
 	if v, ok := n.StyleMap[name]; ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	if v, ok := n.CSSMap[name]; ok && strings.TrimSpace(v) != "" {
 		return strings.TrimSpace(v)
 	}
 	return strings.TrimSpace(n.Attrs[name])

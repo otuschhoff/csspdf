@@ -1,0 +1,213 @@
+package svgpdf
+
+import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
+	"strings"
+	"testing"
+
+	pdfcpuapi "github.com/pdfcpu/pdfcpu/pkg/api"
+)
+
+func makeTinyPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.RGBA{R: 0x1D, G: 0x4E, B: 0xD8, A: 0xFF})
+	img.Set(1, 0, color.RGBA{R: 0x10, G: 0xB9, B: 0x81, A: 0xFF})
+	img.Set(0, 1, color.RGBA{R: 0xF5, G: 0x9E, B: 0x0B, A: 0xFF})
+	img.Set(1, 1, color.RGBA{R: 0xEF, G: 0x44, B: 0x44, A: 0xFF})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("png.Encode failed: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestEmbeddedStyleCascade(t *testing.T) {
+	t.Parallel()
+
+	markup := `
+<svg viewBox="0 0 100 50">
+  <style>
+    rect { fill: #112233; stroke-width: 2; }
+    .accent { fill: #445566; }
+    #override { fill: #778899; }
+  </style>
+  <rect id="a" width="20" height="20" fill="#000000"/>
+  <rect id="b" class="accent" width="20" height="20"/>
+  <rect id="override" class="accent" style="fill: #aabbcc" width="20" height="20"/>
+</svg>`
+
+	doc, err := ParseString(markup, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString failed: %v", err)
+	}
+	if got := doc.DefsByID["a"].prop("fill"); got != "#112233" {
+		t.Fatalf("expected <style> rule to override presentation attr, got %q", got)
+	}
+	if got := doc.DefsByID["b"].prop("fill"); got != "#445566" {
+		t.Fatalf("expected .accent rule, got %q", got)
+	}
+	if got := doc.DefsByID["override"].prop("fill"); got != "#aabbcc" {
+		t.Fatalf("expected inline style to override <style>, got %q", got)
+	}
+}
+
+func TestRenderTier2FeaturesToValidPDF(t *testing.T) {
+	pngBytes := makeTinyPNG(t)
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
+
+	svgMarkup := `
+<svg viewBox="0 0 320 220" width="320pt" height="220pt" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .arrow { stroke: #1e293b; stroke-width: 2; fill: none; marker-start: url(#dot); marker-mid: url(#dot); marker-end: url(#arrowHead); }
+    .curved-label { font-size: 10; fill: #0f172a; }
+  </style>
+  <defs>
+    <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/>
+    </marker>
+    <marker id="dot" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="4" markerHeight="4" markerUnits="userSpaceOnUse" orient="0">
+      <circle cx="3" cy="3" r="2.5" fill="#2563eb"/>
+    </marker>
+
+    <pattern id="baseStripes" width="8" height="8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="8" fill="#f8fafc"/>
+      <line x1="0" y1="0" x2="8" y2="8" stroke="#94a3b8" stroke-width="1"/>
+    </pattern>
+    <pattern id="stripes" href="#baseStripes" patternTransform="rotate(15)"/>
+
+    <symbol id="star" viewBox="0 0 20 20">
+      <polygon points="10,1 13,7 19,8 14,12 16,19 10,15 4,19 6,12 1,8 7,7" fill="#f59e0b"/>
+    </symbol>
+
+    <mask id="windowMask" maskUnits="userSpaceOnUse" x="10" y="130" width="80" height="60">
+      <rect x="10" y="130" width="80" height="60" fill="#000000"/>
+      <circle cx="50" cy="160" r="24" fill="#ffffff"/>
+    </mask>
+
+    <path id="curvePath" d="M 110 185 C 150 140 230 140 280 185"/>
+  </defs>
+
+  <!-- Pattern fill -->
+  <rect x="10" y="10" width="90" height="50" fill="url(#stripes)" stroke="#334155" stroke-width="1"/>
+
+  <!-- Markers on polyline and cubic path -->
+  <polyline class="arrow" points="120,25 180,55 240,20 295,50"/>
+  <path d="M 120 90 C 160 65 220 115 280 85" fill="none" stroke="#0f766e" stroke-width="1.5" marker-start="url(#arrowHead)" marker-end="url(#arrowHead)"/>
+
+  <!-- Symbol with viewBox + explicit width/height -->
+  <use href="#star" x="15" y="75" width="32" height="32"/>
+  <use href="#star" x="55" y="75" width="20" height="20"/>
+
+  <!-- Mask -->
+  <rect x="10" y="130" width="80" height="60" fill="#6366f1" mask="url(#windowMask)"/>
+
+  <!-- Embedded data URI image + confined loader image + blocked external image -->
+  <image x="255" y="120" width="24" height="24" href="` + dataURI + `" opacity="0.9"/>
+  <image x="285" y="120" width="24" height="24" href="confined-icon.png" preserveAspectRatio="xMidYMid meet"/>
+  <image x="285" y="150" width="20" height="20" href="https://example.com/blocked.png"/>
+
+  <!-- Text along curved path -->
+  <text class="curved-label" text-anchor="middle">
+    <textPath href="#curvePath" startOffset="50%">Curved Vector Label</textPath>
+  </text>
+</svg>`
+
+	doc, err := ParseString(svgMarkup, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString failed: %v", err)
+	}
+
+	var warnings []string
+	pdf := newTestPDF()
+	err = RenderToBox(pdf, doc, 36, 36, 320, 220, Options{
+		TemplateName: "Tier2Showcase",
+		DefaultFont:  FontSelection{Family: "Helvetica"},
+		ImageLoader: func(href string) (ImageResource, error) {
+			if href == "confined-icon.png" {
+				return ImageResource{Name: href, Type: "PNG", Data: pngBytes}, nil
+			}
+			return ImageResource{}, nil
+		},
+		Warnf: func(format string, args ...any) {
+			warnings = append(warnings, format)
+		},
+	})
+	if err != nil {
+		t.Fatalf("RenderToBox failed: %v", err)
+	}
+	if len(warnings) == 0 {
+		t.Fatal("expected warning for blocked external https:// image href")
+	}
+
+	var out bytes.Buffer
+	if err := pdf.Output(&out); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	pdfBytes := out.Bytes()
+	if err := pdfcpuapi.Validate(bytes.NewReader(pdfBytes), nil); err != nil {
+		t.Fatalf("pdfcpu validation failed: %v", err)
+	}
+	if !bytes.Contains(pdfBytes, []byte("/Subtype /Form")) {
+		t.Fatal("expected /Subtype /Form XObject")
+	}
+	if !bytes.Contains(pdfBytes, []byte("/Subtype /Image")) {
+		t.Fatal("expected embedded /Subtype /Image from <image> element")
+	}
+}
+
+func TestPatternTileLimitAndMarkerCycle(t *testing.T) {
+	t.Parallel()
+
+	manyTilesSVG := `
+<svg viewBox="0 0 100 100">
+  <defs>
+    <pattern id="tiny" width="1" height="1" patternUnits="userSpaceOnUse">
+      <rect width="1" height="1" fill="#000"/>
+    </pattern>
+  </defs>
+  <rect width="100" height="100" fill="url(#tiny)"/>
+</svg>`
+
+	doc, err := ParseString(manyTilesSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString failed: %v", err)
+	}
+	var warned bool
+	pdf := newTestPDF()
+	if err := RenderToBox(pdf, doc, 0, 0, 100, 100, Options{
+		Limits: Limits{MaxPatternTiles: 10},
+		Warnf: func(format string, args ...any) {
+			if strings.Contains(format, "tile count capped") {
+				warned = true
+			}
+		},
+	}); err != nil {
+		t.Fatalf("RenderToBox failed: %v", err)
+	}
+	if !warned {
+		t.Fatal("expected tile cap warning")
+	}
+
+	cyclicMarkerSVG := `
+<svg viewBox="0 0 20 20">
+  <defs>
+    <marker id="m1" markerWidth="4" markerHeight="4">
+      <line x1="0" y1="0" x2="4" y2="4" stroke="#000" marker-end="url(#m1)"/>
+    </marker>
+  </defs>
+  <line x1="0" y1="10" x2="20" y2="10" stroke="#000" marker-end="url(#m1)"/>
+</svg>`
+	cDoc, err := ParseString(cyclicMarkerSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString cyclic marker failed: %v", err)
+	}
+	pdf2 := newTestPDF()
+	if err := RenderToBox(pdf2, cDoc, 0, 0, 20, 20, Options{}); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("expected marker cycle error, got: %v", err)
+	}
+}

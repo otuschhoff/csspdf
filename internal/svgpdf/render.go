@@ -70,6 +70,7 @@ type renderer struct {
 	pageH         float64
 	unitScale     float64
 	useExpansions int
+	imageSeq      int
 	activeUseIDs  map[string]struct{}
 }
 
@@ -154,6 +155,14 @@ func (r *renderer) renderNode(node *Node, parentStyle renderStyle, refW, refH fl
 		}
 	}
 
+	if maskID, ok := parseURLRef(node.prop("mask")); ok {
+		if mask, exists := r.doc.Masks[maskID]; exists {
+			r.tpl.TransformBegin()
+			defer r.tpl.TransformEnd()
+			r.applyMask(mask, refW, refH)
+		}
+	}
+
 	return r.dispatchNode(node, style, refW, refH, depth)
 }
 
@@ -165,13 +174,15 @@ func (r *renderer) dispatchNode(node *Node, style renderStyle, refW, refH float6
 		return r.renderNestedSVG(node, style, refW, refH, depth+1)
 	case "use":
 		return r.renderUse(node, style, refW, refH, depth+1)
+	case "image":
+		return r.renderImage(node, style, refW, refH)
 	case "text":
 		if !style.hidden {
 			r.renderText(node, style, refW, refH)
 		}
 		return nil
 	case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
-		return r.renderShape(node, style, refW, refH)
+		return r.renderShape(node, style, refW, refH, depth)
 	default:
 		r.warnf("unsupported SVG element <%s> ignored", node.Tag)
 		return nil
@@ -181,6 +192,7 @@ func (r *renderer) dispatchNode(node *Node, style renderStyle, refW, refH float6
 func isNonRenderedSVGTag(tag string) bool {
 	switch tag {
 	case "defs", "lineargradient", "radialgradient", "stop", "clippath",
+		"pattern", "marker", "mask",
 		"title", "desc", "metadata", "style", "symbol":
 		return true
 	default:
@@ -250,9 +262,43 @@ func (r *renderer) renderUse(node *Node, style renderStyle, refW, refH float64, 
 		defer r.tpl.TransformEnd()
 	}
 	if target.Tag == "symbol" {
-		return r.renderChildren(target.Children, style, refW, refH, depth)
+		return r.renderSymbolUse(node, target, style, refW, refH, depth)
 	}
 	return r.renderNode(target, style, refW, refH, depth)
+}
+
+func (r *renderer) renderSymbolUse(useNode, sym *Node, style renderStyle, refW, refH float64, depth int) error {
+	w, hasW := parseUserCoord(useNode.Attrs["width"], refW)
+	h, hasH := parseUserCoord(useNode.Attrs["height"], refH)
+	vb := parseViewBox(sym.Attrs["viewbox"])
+	par := parsePreserveAspectRatio(sym.Attrs["preserveaspectratio"])
+	if !hasW || w <= 0 {
+		w = fallbackSymbolDim(vb.Valid, vb.Width, refW)
+	}
+	if !hasH || h <= 0 {
+		h = fallbackSymbolDim(vb.Valid, vb.Height, refH)
+	}
+	r.tpl.ClipRect(0, 0, w, h, false)
+	defer r.tpl.ClipEnd()
+
+	childRefW, childRefH := w, h
+	if vb.Valid {
+		m := computeViewBoxTransform(vb, par, w, h)
+		if !m.IsIdentity() {
+			r.tpl.TransformBegin()
+			r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
+			defer r.tpl.TransformEnd()
+		}
+		childRefW, childRefH = vb.Width, vb.Height
+	}
+	return r.renderChildren(sym.Children, style, childRefW, childRefH, depth)
+}
+
+func fallbackSymbolDim(hasVB bool, vbDim, refDim float64) float64 {
+	if hasVB && vbDim > 0 {
+		return vbDim
+	}
+	return refDim
 }
 
 func (r *renderer) applyClipPath(cp *ClipPath, refW, refH float64) {
@@ -284,7 +330,7 @@ func (r *renderer) applyClipPath(cp *ClipPath, refW, refH float64) {
 	}
 }
 
-func (r *renderer) renderShape(node *Node, style renderStyle, refW, refH float64) error {
+func (r *renderer) renderShape(node *Node, style renderStyle, refW, refH float64, depth int) error {
 	if style.hidden {
 		return nil
 	}
@@ -296,11 +342,13 @@ func (r *renderer) renderShape(node *Node, style renderStyle, refW, refH float64
 		return nil
 	}
 
-	r.paintShape(segs, style)
-	return nil
+	if err := r.paintShape(segs, style, depth); err != nil {
+		return err
+	}
+	return r.renderShapeMarkers(node.Tag, segs, style, depth)
 }
 
-func (r *renderer) paintShape(segs []pathSegment, style renderStyle) {
+func (r *renderer) paintShape(segs []pathSegment, style renderStyle, depth int) error {
 	fillCol, fillAlpha, hasSolidFill := resolveEffectivePaint(style.fill, style.color, style.opacity, style.fillOpacity)
 	strokeCol, strokeAlpha, hasStroke := resolveEffectivePaint(style.stroke, style.color, style.opacity, style.strokeOpacity)
 	if style.strokeWidth <= 0 {
@@ -308,15 +356,17 @@ func (r *renderer) paintShape(segs []pathSegment, style renderStyle) {
 	}
 
 	if style.fill.Kind == PaintURL {
-		r.fillWithGradient(segs, style.fill.RefID, style)
+		if err := r.fillWithURL(segs, style.fill.RefID, style, depth); err != nil {
+			return err
+		}
 		if hasStroke {
 			r.strokeOnly(segs, strokeCol, strokeAlpha, style)
 		}
-		return
+		return nil
 	}
 	if hasSolidFill && hasStroke && math.Abs(fillAlpha-strokeAlpha) < 0.001 {
 		r.fillAndStroke(segs, fillCol, strokeCol, fillAlpha, style)
-		return
+		return nil
 	}
 	if hasSolidFill {
 		r.fillOnly(segs, fillCol, fillAlpha, style.fillRule)
@@ -324,6 +374,18 @@ func (r *renderer) paintShape(segs []pathSegment, style renderStyle) {
 	if hasStroke {
 		r.strokeOnly(segs, strokeCol, strokeAlpha, style)
 	}
+	return nil
+}
+
+func (r *renderer) fillWithURL(segs []pathSegment, refID string, style renderStyle, depth int) error {
+	if _, ok := r.doc.Gradients[refID]; ok {
+		r.fillWithGradient(segs, refID, style)
+		return nil
+	}
+	if _, ok := r.doc.Patterns[refID]; ok {
+		return r.fillWithPattern(segs, refID, style, depth)
+	}
+	return nil
 }
 
 func resolveEffectivePaint(p Paint, currentColor Color, opacity, paintOpacity float64) (Color, float64, bool) {
@@ -403,12 +465,16 @@ func (r *renderer) renderText(node *Node, style renderStyle, refW, refH float64)
 		curX = r.drawTextRun(text, curX, curY, style)
 	}
 	for _, child := range node.Children {
-		if child.Tag != "tspan" {
-			continue
-		}
 		refDiag := math.Hypot(refW, refH) / math.Sqrt2
 		spanStyle := inheritStyle(style, child, refDiag)
 		if spanStyle.displayNone || spanStyle.hidden {
+			continue
+		}
+		if child.Tag == "textpath" {
+			r.renderTextPath(child, spanStyle, refW, refH)
+			continue
+		}
+		if child.Tag != "tspan" {
 			continue
 		}
 		if tx, ok := parseUserCoord(child.Attrs["x"], refW); ok {

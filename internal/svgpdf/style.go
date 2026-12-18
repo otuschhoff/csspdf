@@ -21,6 +21,9 @@ type renderStyle struct {
 	fontWeight    string
 	fontStyle     string
 	textAnchor    string // "start", "middle", "end"
+	markerStart   string
+	markerMid     string
+	markerEnd     string
 	displayNone   bool
 	hidden        bool
 }
@@ -58,8 +61,33 @@ func inheritStyle(parent renderStyle, node *Node, refSize float64) renderStyle {
 	}
 	applyColorAndPaint(&s, node)
 	applyStrokeStyle(&s, node, refSize)
+	applyMarkerStyle(&s, node)
 	applyTextStyle(&s, node, refSize)
 	return s
+}
+
+func applyMarkerStyle(s *renderStyle, node *Node) {
+	if raw := node.prop("marker"); raw != "" {
+		id := parseMarkerRef(raw)
+		s.markerStart, s.markerMid, s.markerEnd = id, id, id
+	}
+	if raw := node.prop("marker-start"); raw != "" {
+		s.markerStart = parseMarkerRef(raw)
+	}
+	if raw := node.prop("marker-mid"); raw != "" {
+		s.markerMid = parseMarkerRef(raw)
+	}
+	if raw := node.prop("marker-end"); raw != "" {
+		s.markerEnd = parseMarkerRef(raw)
+	}
+}
+
+func parseMarkerRef(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "none") {
+		return ""
+	}
+	id, _ := parseURLRef(raw)
+	return id
 }
 
 func applyColorAndPaint(s *renderStyle, node *Node) {

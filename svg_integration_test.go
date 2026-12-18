@@ -11,8 +11,6 @@ import (
 )
 
 func TestRenderInlineSVGElementsNatively(t *testing.T) {
-	t.Parallel()
-
 	htmlDoc := `{{define "doc"}}
 <h1>Vector SVG Report</h1>
 <svg class="banner" viewBox="0 0 240 60">
@@ -81,5 +79,62 @@ svg.banner { width: 240pt; margin-top: 8pt; margin-bottom: 12pt; }
 	}
 	if !bytes.Contains(pdfBytes, []byte("/Subtype /Form")) {
 		t.Fatal("expected /Subtype /Form XObject for inline SVG")
+	}
+}
+
+func TestRenderInlineSVGTier2RichFeatures(t *testing.T) {
+	htmlDoc := `{{define "doc"}}
+<h1>Tier 2 SVG Diagram</h1>
+<svg class="diagram" viewBox="0 0 300 120">
+  <style>
+    .edge { stroke: #1e293b; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    .node-box { fill: url(#grid); stroke: #0f172a; stroke-width: 1.5; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1e293b"/>
+    </marker>
+    <pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" fill="#f1f5f9"/>
+      <path d="M 10 0 L 0 0 0 10" fill="none" stroke="#cbd5e1" stroke-width="0.5"/>
+    </pattern>
+    <symbol id="check" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="7" fill="#16a34a"/>
+      <path d="M 4 8 L 7 11 L 12 5" fill="none" stroke="#ffffff" stroke-width="2"/>
+    </symbol>
+    <path id="arc" d="M 85 95 C 120 70 180 70 215 95"/>
+  </defs>
+  <rect class="node-box" x="10" y="20" width="80" height="40" rx="6"/>
+  <rect class="node-box" x="210" y="20" width="80" height="40" rx="6"/>
+  <line class="edge" x1="90" y1="40" x2="206" y2="40"/>
+  <use href="#check" x="272" y="12" width="18" height="18"/>
+  <text font-size="10" fill="#334155" text-anchor="middle">
+    <textPath href="#arc" startOffset="50%">Flow Pipeline</textPath>
+  </text>
+</svg>
+{{end}}`
+	cssDoc := `@page { size: A4; margin: 36pt; } svg.diagram { width: 300pt; margin-top: 10pt; }`
+
+	pdfBytes, err := csspdf.RenderToBytesContext(context.Background(), csspdf.RenderInput{
+		Assets: csspdf.Assets{
+			HTML: htmlDoc,
+			CSS:  cssDoc,
+			Flow: csspdf.Flow{
+				MainFlow: []csspdf.Section{{Template: "doc", Transformer: "generic"}},
+			},
+		},
+		SourceData: map[string]any{},
+	})
+	if err != nil {
+		t.Fatalf("csspdf.RenderToBytesContext failed: %v", err)
+	}
+	if err := pdfcpuapi.Validate(bytes.NewReader(pdfBytes), nil); err != nil {
+		t.Fatalf("pdfcpu validation failed: %v", err)
+	}
+	if bytes.Contains(pdfBytes, []byte("/Subtype /Image")) {
+		t.Fatal("expected pure vector Form XObject, found raster /Subtype /Image")
+	}
+	if !bytes.Contains(pdfBytes, []byte("/Subtype /Form")) {
+		t.Fatal("expected /Subtype /Form XObject for Tier 2 inline SVG")
 	}
 }
