@@ -1,0 +1,153 @@
+package svgpdf
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"math"
+	"strings"
+
+	"github.com/otuschhoff/gofpdf"
+)
+
+func (r *renderer) renderImage(node *Node, style renderStyle, refW, refH float64) error {
+	if style.hidden {
+		return nil
+	}
+	res, cfg, ok, err := r.resolveImageResource(node.href())
+	if err != nil || !ok {
+		return err
+	}
+
+	x, _ := parseUserCoord(node.Attrs["x"], refW)
+	y, _ := parseUserCoord(node.Attrs["y"], refH)
+	w := imageDimOrDefault(node.Attrs["width"], refW, float64(cfg.Width))
+	h := imageDimOrDefault(node.Attrs["height"], refH, float64(cfg.Height))
+
+	par := parsePreserveAspectRatio(node.Attrs["preserveaspectratio"])
+	dx, dy, dw, dh := fitImageToBox(x, y, w, h, float64(cfg.Width), float64(cfg.Height), par)
+
+	r.tpl.ClipRect(x, y, w, h, false)
+	defer r.tpl.ClipEnd()
+
+	if style.opacity < 0.999 {
+		r.tpl.TransformBegin()
+		r.tpl.SetAlpha(style.opacity, "Normal")
+		defer r.tpl.TransformEnd()
+	}
+
+	r.imageSeq++
+	imgName := fmt.Sprintf("svgimg:%d:%s", r.imageSeq, res.Name)
+	opts := gofpdf.ImageOptions{ImageType: res.Type}
+	r.tpl.RegisterImageOptionsReader(imgName, opts, bytes.NewReader(res.Data))
+	r.tpl.ImageOptions(imgName, dx, dy, dw, dh, false, opts, 0, "")
+	return nil
+}
+
+func (r *renderer) resolveImageResource(href string) (ImageResource, image.Config, bool, error) {
+	if href == "" {
+		return ImageResource{}, image.Config{}, false, nil
+	}
+	res, ok, err := r.loadSVGImage(href)
+	if err != nil || !ok {
+		return ImageResource{}, image.Config{}, false, err
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(res.Data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		r.warnf("svg <image> could not decode dimensions for %q", res.Name)
+		return ImageResource{}, image.Config{}, false, nil
+	}
+	return res, cfg, true, nil
+}
+
+func imageDimOrDefault(raw string, ref, fallback float64) float64 {
+	if v, ok := parseUserCoord(raw, ref); ok && v > 0 {
+		return v
+	}
+	return fallback
+}
+
+func (r *renderer) loadSVGImage(href string) (ImageResource, bool, error) {
+	lower := strings.ToLower(strings.TrimSpace(href))
+	if strings.HasPrefix(lower, "data:") {
+		res, err := decodeDataURIImage(href, r.limits.MaxImageBytes)
+		if err != nil {
+			r.warnf("svg <image> data URI ignored: %v", err)
+			return ImageResource{}, false, nil
+		}
+		return res, true, nil
+	}
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "file://") {
+		r.warnf("svg <image> external href %q blocked", href)
+		return ImageResource{}, false, nil
+	}
+	if r.opts.ImageLoader == nil {
+		r.warnf("svg <image> href %q ignored (no ImageLoader configured)", href)
+		return ImageResource{}, false, nil
+	}
+	res, err := r.opts.ImageLoader(href)
+	if err != nil {
+		return ImageResource{}, false, fmt.Errorf("load svg image %q: %w", href, err)
+	}
+	if int64(len(res.Data)) > r.limits.MaxImageBytes {
+		return ImageResource{}, false, fmt.Errorf("svg image %q exceeds max bytes (%d > %d)", href, len(res.Data), r.limits.MaxImageBytes)
+	}
+	return res, true, nil
+}
+
+func decodeDataURIImage(uri string, maxBytes int64) (ImageResource, error) {
+	comma := strings.IndexByte(uri, ',')
+	if comma < 0 {
+		return ImageResource{}, fmt.Errorf("malformed data URI")
+	}
+	meta := strings.ToLower(uri[5:comma])
+	if !strings.Contains(meta, ";base64") {
+		return ImageResource{}, fmt.Errorf("only base64 data URI images are supported")
+	}
+	payload := strings.TrimSpace(uri[comma+1:])
+	if int64(base64.StdEncoding.DecodedLen(len(payload))) > maxBytes {
+		return ImageResource{}, fmt.Errorf("data URI image exceeds limit %d bytes", maxBytes)
+	}
+	data, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		return ImageResource{}, fmt.Errorf("decode base64 image: %w", err)
+	}
+	imgType, ok := sniffImageType(data)
+	if !ok {
+		return ImageResource{}, fmt.Errorf("unsupported image format (must be PNG, JPEG, or GIF)")
+	}
+	return ImageResource{Name: "data-uri", Type: imgType, Data: data}, nil
+}
+
+func sniffImageType(data []byte) (string, bool) {
+	switch {
+	case len(data) >= 8 && bytes.Equal(data[:8], []byte("\x89PNG\r\n\x1a\n")):
+		return "PNG", true
+	case len(data) >= 3 && bytes.Equal(data[:3], []byte{0xff, 0xd8, 0xff}):
+		return "JPG", true
+	case len(data) >= 6 && (bytes.Equal(data[:6], []byte("GIF87a")) || bytes.Equal(data[:6], []byte("GIF89a"))):
+		return "GIF", true
+	default:
+		return "", false
+	}
+}
+
+func fitImageToBox(x, y, w, h, imgW, imgH float64, par PreserveAspectRatio) (float64, float64, float64, float64) {
+	if strings.EqualFold(par.Align, "none") || imgW <= 0 || imgH <= 0 {
+		return x, y, w, h
+	}
+	sx := w / imgW
+	sy := h / imgH
+	scale := math.Min(sx, sy)
+	if par.Slice {
+		scale = math.Max(sx, sy)
+	}
+	dw := imgW * scale
+	dh := imgH * scale
+	ax, ay := aspectAlignFactors(par.Align)
+	return x + (w-dw)*ax, y + (h-dh)*ay, dw, dh
+}

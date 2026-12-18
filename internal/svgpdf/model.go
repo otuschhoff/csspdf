@@ -9,6 +9,8 @@ type Limits struct {
 	MaxPathCommands  int
 	MaxUseExpansions int
 	MaxUseDepth      int
+	MaxPatternTiles  int
+	MaxImageBytes    int64
 }
 
 // DefaultLimits returns conservative safety limits for untrusted SVG input.
@@ -19,6 +21,8 @@ func DefaultLimits() Limits {
 		MaxPathCommands:  16384,
 		MaxUseExpansions: 256,
 		MaxUseDepth:      16,
+		MaxPatternTiles:  256,
+		MaxImageBytes:    4 * 1024 * 1024,
 	}
 }
 
@@ -39,8 +43,24 @@ func (l Limits) withDefaults() Limits {
 	if l.MaxUseDepth <= 0 {
 		l.MaxUseDepth = def.MaxUseDepth
 	}
+	if l.MaxPatternTiles <= 0 {
+		l.MaxPatternTiles = def.MaxPatternTiles
+	}
+	if l.MaxImageBytes <= 0 {
+		l.MaxImageBytes = def.MaxImageBytes
+	}
 	return l
 }
+
+// ImageResource holds decoded image bytes for an <image> inside an <svg>.
+type ImageResource struct {
+	Name string
+	Type string // "PNG", "JPG", or "GIF"
+	Data []byte
+}
+
+// ImageLoader resolves a relative/confined <image href="..."> inside an <svg>.
+type ImageLoader func(href string) (ImageResource, error)
 
 // FontSelection describes a resolved PDF font family and style for SVG text.
 type FontSelection struct {
@@ -58,6 +78,7 @@ type Options struct {
 	TemplateName string
 	ResolveFont  FontResolver
 	DefaultFont  FontSelection
+	ImageLoader  ImageLoader
 	Warnf        func(format string, args ...any)
 }
 
@@ -175,11 +196,54 @@ type ClipPath struct {
 	Children []*Node
 }
 
+// Pattern stores a parsed <pattern> definition.
+type Pattern struct {
+	ID            string
+	Href          string
+	Units         string // "objectBoundingBox" (default) or "userSpaceOnUse"
+	ContentUnits  string // "userSpaceOnUse" (default) or "objectBoundingBox"
+	HasTransform  bool
+	Transform     Matrix
+	X, Y          float64
+	Width, Height float64
+	HasX, HasY    bool
+	HasWidth      bool
+	HasHeight     bool
+	ViewBox       ViewBox
+	AspectRatio   PreserveAspectRatio
+	Children      []*Node
+}
+
+// Marker stores a parsed <marker> definition.
+type Marker struct {
+	ID           string
+	Units        string // "strokeWidth" (default) or "userSpaceOnUse"
+	Orient       string // "auto", "auto-start-reverse", or angle
+	RefX, RefY   float64
+	MarkerWidth  float64
+	MarkerHeight float64
+	ViewBox      ViewBox
+	AspectRatio  PreserveAspectRatio
+	Children     []*Node
+}
+
+// Mask stores a parsed <mask> definition.
+type Mask struct {
+	ID       string
+	Units    string // "objectBoundingBox" (default) or "userSpaceOnUse"
+	X, Y     float64
+	Width    float64
+	Height   float64
+	HasRect  bool
+	Children []*Node
+}
+
 // Node represents a single parsed SVG element in the document tree.
 type Node struct {
 	Tag      string
 	ID       string
 	Attrs    map[string]string
+	CSSMap   map[string]string
 	StyleMap map[string]string
 	Text     string
 	Children []*Node
@@ -197,6 +261,9 @@ type Document struct {
 	DefsByID    map[string]*Node
 	Gradients   map[string]*Gradient
 	ClipPaths   map[string]*ClipPath
+	Patterns    map[string]*Pattern
+	Markers     map[string]*Marker
+	Masks       map[string]*Mask
 }
 
 // IntrinsicSize returns the document's natural width and height in PDF points.

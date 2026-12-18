@@ -82,6 +82,7 @@ func (e *PDFTextEngine) renderPlanSvg(plan *textPlan, shiftY float64) {
 		TemplateName: fmt.Sprintf("InlineSVG-%d", e.svgSeq),
 		DefaultFont:  svgpdf.FontSelection{Family: e.defaultStyle.FontFace, Style: e.defaultStyle.FontStyle},
 		ResolveFont:  svgFontResolver(e.defaultStyle),
+		ImageLoader:  svgImageLoader(e.imageLoader),
 	}
 	if err := svgpdf.RenderToBox(e.pdf, plan.svgDoc, plan.box.X, plan.box.Y+shiftY, plan.svgWidth, plan.svgHeight, opts); err != nil {
 		if e.pdf.Error() == nil {
@@ -116,6 +117,18 @@ func svgFontStyleCode(weight, style string) string {
 		return "I"
 	default:
 		return ""
+	}
+}
+func svgImageLoader(loader ImageLoader) svgpdf.ImageLoader {
+	if loader == nil {
+		return nil
+	}
+	return func(href string) (svgpdf.ImageResource, error) {
+		res, err := loader(href)
+		if err != nil {
+			return svgpdf.ImageResource{}, err
+		}
+		return svgpdf.ImageResource{Name: res.Name, Type: res.Type, Data: res.Data}, nil
 	}
 }
 
