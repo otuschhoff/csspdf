@@ -34,6 +34,7 @@ func SupportedCSSProperties() []string {
 		"bottom",
 		"break-after",
 		"break-before",
+		"break-inside",
 		"color",
 		"fill",
 		"font-family",

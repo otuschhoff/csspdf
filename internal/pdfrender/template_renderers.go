@@ -157,6 +157,12 @@ func (state *docFlowState) estimateTableKeepHeight(table *pdfdom.ElemTable) floa
 	if err != nil || len(heights) == 0 {
 		return 0
 	}
+	if ShouldAvoidBreakInside(table) {
+		full := tableTotalHeight(tableDef, heights) + tableDef.MarginTop + tableDef.MarginBottom + tableCursorGap
+		if full <= state.layout.CurrentFlowBottom()-state.y {
+			return full
+		}
+	}
 	keepRows := min(leadingHeaderRowCount(tableDef.Rows)+1, len(heights))
 	total := tableCursorGap
 	for i := range keepRows {

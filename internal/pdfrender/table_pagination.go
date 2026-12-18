@@ -49,6 +49,17 @@ func (state *docFlowState) renderPaginatedTableStep(node *pdfdom.ElemTable, tabl
 	}
 	available := state.layout.CurrentFlowBottom() - *yPos - (*tableDef).MarginBottom - tableCursorGap
 	fragmentRows, end, baseHeight := selectTableFragment(*tableDef, rowHeights, headerCount, dataIndex, available, firstFragment)
+	if firstFragment && state.currentY > state.y && ShouldAvoidBreakInside(node) && end < len((*tableDef).Rows) {
+		fullPageAvailable := state.layout.CurrentFlowBottom() - state.y - (*tableDef).MarginTop - (*tableDef).MarginBottom - tableCursorGap
+		if tableTotalHeight(*tableDef, rowHeights) <= fullPageAvailable {
+			nextTable, nextX, nextY, pageErr := state.nextTablePage(node)
+			if pageErr != nil {
+				return dataIndex, false, pageErr
+			}
+			*tableDef, *xPos, *yPos = nextTable, nextX, nextY
+			return dataIndex, false, nil
+		}
+	}
 	if end == dataIndex {
 		if firstFragment && state.currentY > state.y {
 			nextTable, nextX, nextY, pageErr := state.nextTablePage(node)
@@ -119,4 +130,15 @@ func leadingHeaderRowCount(rows []RowDef) int {
 		count++
 	}
 	return count
+}
+
+func tableTotalHeight(table *TableDef, rowHeights []float64) float64 {
+	total := 0.0
+	if table != nil && table.Title != "" {
+		total += defaultTableFontSize + 10
+	}
+	for _, h := range rowHeights {
+		total += h
+	}
+	return total
 }
