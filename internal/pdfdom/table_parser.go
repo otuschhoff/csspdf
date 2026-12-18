@@ -135,23 +135,24 @@ func htmlBuildTableCellChild(node *html.Node, options ParseOptions) (PDFNode, bo
 	if node.Type != html.ElementNode {
 		return nil, false, nil
 	}
+	return htmlBuildTableCellElem(node, options)
+}
+
+func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, bool, error) {
+	if elem, supported, err := htmlBuildValueElement(node); supported {
+		return elem, true, err
+	}
 	var built PDFNode
 	var err error
 	switch node.Data {
 	case "br":
 		return NewElemBr(), true, nil
+	case "svg":
+		built, err = htmlBuildSvg(node)
 	case "span", "div", "p":
 		built, err = htmlBuildSpan(node, options)
 	case "ul":
 		built, err = htmlBuildUnorderedList(node, options)
-	case "currency-value":
-		built, err = htmlBuildCurrencyValue(node)
-	case "date-value":
-		return htmlBuildDateValue(node), true, nil
-	case "duration-value":
-		built, err = htmlBuildDurationValue(node)
-	case "man-days-value":
-		built, err = htmlBuildManDaysValue(node)
 	default:
 		return nil, false, nil
 	}

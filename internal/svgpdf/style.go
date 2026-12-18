@@ -1,0 +1,163 @@
+package svgpdf
+
+import "strings"
+
+// renderStyle holds the resolved, inheritable SVG presentation state for a node.
+type renderStyle struct {
+	fill          Paint
+	fillOpacity   float64
+	fillRule      string // "nonzero" or "evenodd"
+	stroke        Paint
+	strokeOpacity float64
+	strokeWidth   float64
+	lineCap       string // "butt", "round", "square"
+	lineJoin      string // "miter", "round", "bevel"
+	dashArray     []float64
+	dashOffset    float64
+	opacity       float64 // non-inherited per-element, multiplied on render
+	color         Color   // currentColor
+	fontFamily    string
+	fontSize      float64
+	fontWeight    string
+	fontStyle     string
+	textAnchor    string // "start", "middle", "end"
+	displayNone   bool
+	hidden        bool
+}
+
+func defaultRenderStyle() renderStyle {
+	return renderStyle{
+		fill:          Paint{Kind: PaintColor, Color: Color{R: 0, G: 0, B: 0, A: 1}},
+		fillOpacity:   1.0,
+		fillRule:      "nonzero",
+		stroke:        Paint{Kind: PaintNone},
+		strokeOpacity: 1.0,
+		strokeWidth:   1.0,
+		lineCap:       "butt",
+		lineJoin:      "miter",
+		opacity:       1.0,
+		color:         Color{R: 0, G: 0, B: 0, A: 1},
+		fontSize:      12.0,
+		textAnchor:    "start",
+	}
+}
+
+func inheritStyle(parent renderStyle, node *Node, refSize float64) renderStyle {
+	s := parent
+	s.opacity = parent.opacity
+	if raw := node.prop("opacity"); raw != "" {
+		if a, ok := parseAlphaValue(raw); ok {
+			s.opacity = clampUnit(parent.opacity * a)
+		}
+	}
+	if strings.EqualFold(node.prop("display"), "none") {
+		s.displayNone = true
+	}
+	if raw := strings.ToLower(node.prop("visibility")); raw != "" {
+		s.hidden = raw == "hidden" || raw == "collapse"
+	}
+	applyColorAndPaint(&s, node)
+	applyStrokeStyle(&s, node, refSize)
+	applyTextStyle(&s, node, refSize)
+	return s
+}
+
+func applyColorAndPaint(s *renderStyle, node *Node) {
+	if raw := node.prop("color"); raw != "" {
+		if c, ok := parseColor(raw); ok {
+			s.color = c
+		}
+	}
+	applyFillStyle(s, node)
+	applyStrokePaint(s, node)
+}
+
+func applyFillStyle(s *renderStyle, node *Node) {
+	if raw := node.prop("fill"); raw != "" {
+		if p, ok := parsePaint(raw); ok {
+			s.fill = p
+		}
+	}
+	if raw := node.prop("fill-opacity"); raw != "" {
+		if a, ok := parseAlphaValue(raw); ok {
+			s.fillOpacity = a
+		}
+	}
+	if raw := strings.ToLower(node.prop("fill-rule")); raw == "evenodd" || raw == "nonzero" {
+		s.fillRule = raw
+	}
+}
+
+func applyStrokePaint(s *renderStyle, node *Node) {
+	if raw := node.prop("stroke"); raw != "" {
+		if p, ok := parsePaint(raw); ok {
+			s.stroke = p
+		}
+	}
+	if raw := node.prop("stroke-opacity"); raw != "" {
+		if a, ok := parseAlphaValue(raw); ok {
+			s.strokeOpacity = a
+		}
+	}
+}
+
+func applyStrokeStyle(s *renderStyle, node *Node, refSize float64) {
+	if raw := node.prop("stroke-width"); raw != "" {
+		if w, ok := parseUserCoord(raw, refSize); ok && w >= 0 {
+			s.strokeWidth = w
+		}
+	}
+	if raw := strings.ToLower(node.prop("stroke-linecap")); raw == "butt" || raw == "round" || raw == "square" {
+		s.lineCap = raw
+	}
+	if raw := strings.ToLower(node.prop("stroke-linejoin")); raw == "miter" || raw == "round" || raw == "bevel" {
+		s.lineJoin = raw
+	}
+	applyDashStyle(s, node, refSize)
+}
+
+func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
+	if raw := node.prop("stroke-dasharray"); raw != "" {
+		if strings.EqualFold(raw, "none") {
+			s.dashArray = nil
+		} else if dashes := parseNumberList(raw); len(dashes) > 0 {
+			s.dashArray = dashes
+		}
+	}
+	if raw := node.prop("stroke-dashoffset"); raw != "" {
+		if off, ok := parseUserCoord(raw, refSize); ok {
+			s.dashOffset = off
+		}
+	}
+}
+
+func applyTextStyle(s *renderStyle, node *Node, refSize float64) {
+	if raw := node.prop("font-family"); raw != "" {
+		s.fontFamily = raw
+	}
+	if raw := node.prop("font-size"); raw != "" {
+		if sz, ok := parseUserCoord(raw, refSize); ok && sz > 0 {
+			s.fontSize = sz
+		}
+	}
+	if raw := node.prop("font-weight"); raw != "" {
+		s.fontWeight = strings.ToLower(raw)
+	}
+	if raw := node.prop("font-style"); raw != "" {
+		s.fontStyle = strings.ToLower(raw)
+	}
+	if raw := strings.ToLower(node.prop("text-anchor")); raw == "start" || raw == "middle" || raw == "end" {
+		s.textAnchor = raw
+	}
+}
+
+func resolvePaintColor(p Paint, currentColor Color) (Color, bool) {
+	switch p.Kind {
+	case PaintColor:
+		return p.Color, true
+	case PaintCurrentColor:
+		return currentColor, true
+	default:
+		return Color{}, false
+	}
+}

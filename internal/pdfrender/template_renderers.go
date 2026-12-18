@@ -248,7 +248,9 @@ func (state *docFlowState) renderElement(elem pdfdom.PDFElementNode) (bool, erro
 	case *pdfdom.ElemTable:
 		return false, state.renderTable(node)
 	case *pdfdom.ElemImg:
-		return state.renderImage(node)
+		return state.renderReplaced(node, "image")
+	case *pdfdom.ElemSvg:
+		return state.renderReplaced(node, "svg")
 	case *pdfdom.ElemUseTemplate:
 		return false, state.renderUseTemplate(node)
 	case *pdfdom.ElemCreateTemplate:
@@ -315,22 +317,22 @@ func (state *docFlowState) prepareBlockPlacement(node pdfdom.PDFElementNode, top
 	return xPos, contentTop - topMargin, width, absolute, nil
 }
 
-func (state *docFlowState) renderImage(node *pdfdom.ElemImg) (bool, error) {
+func (state *docFlowState) renderReplaced(node pdfdom.PDFElementNode, kind string) (bool, error) {
 	topMargin, bottomMargin := flowBlockMargins(node, nil)
-	xPos, yPos, width, absolute, skip, err := state.prepareImagePlacement(node, topMargin, bottomMargin)
+	xPos, yPos, width, absolute, skip, err := state.prepareReplacedPlacement(node, kind, topMargin, bottomMargin)
 	if err != nil || skip {
 		return skip, err
 	}
 	measured, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
 	if err != nil {
-		return true, state.layout.recoverableRenderError("failed to measure doc image", err)
+		return true, state.layout.recoverableRenderError("failed to measure doc "+kind, err)
 	}
-	if err = state.validateImageBounds(absolute, xPos, yPos, measured); err != nil {
+	if err = state.validateReplacedBounds(kind, absolute, xPos, yPos, measured); err != nil {
 		return false, err
 	}
 	metrics, err := state.engine.RenderInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
 	if err != nil {
-		return true, state.layout.recoverableRenderError("failed to render doc image", err)
+		return true, state.layout.recoverableRenderError("failed to render doc "+kind, err)
 	}
 	if !absolute {
 		state.currentY = yPos + topMargin + max(0, metrics.Height-topMargin-bottomMargin)
@@ -339,7 +341,7 @@ func (state *docFlowState) renderImage(node *pdfdom.ElemImg) (bool, error) {
 	return false, nil
 }
 
-func (state *docFlowState) prepareImagePlacement(node *pdfdom.ElemImg, topMargin, bottomMargin float64) (float64, float64, float64, bool, bool, error) {
+func (state *docFlowState) prepareReplacedPlacement(node pdfdom.PDFElementNode, kind string, topMargin, bottomMargin float64) (float64, float64, float64, bool, bool, error) {
 	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
 	if absolute {
 		return xPos, yPos, width, true, false, nil
@@ -348,7 +350,7 @@ func (state *docFlowState) prepareImagePlacement(node *pdfdom.ElemImg, topMargin
 	yPos = contentTop - topMargin
 	metrics, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
 	if err != nil {
-		return 0, 0, 0, false, true, state.layout.recoverableRenderError("failed to measure doc image", err)
+		return 0, 0, 0, false, true, state.layout.recoverableRenderError("failed to measure doc "+kind, err)
 	}
 	contentHeight := max(0, metrics.Height-topMargin-bottomMargin)
 	if state.currentY <= state.y || contentTop+contentHeight+bottomMargin <= state.layout.CurrentFlowBottom() {
@@ -362,11 +364,11 @@ func (state *docFlowState) prepareImagePlacement(node *pdfdom.ElemImg, topMargin
 	return xPos, contentTop - topMargin, width, absolute, false, nil
 }
 
-func (state *docFlowState) validateImageBounds(absolute bool, xPos, yPos float64, measured PDFTextMetrics) error {
+func (state *docFlowState) validateReplacedBounds(kind string, absolute bool, xPos, yPos float64, measured PDFTextMetrics) error {
 	if absolute {
-		return validateAbsoluteElementBounds("image", xPos, yPos, measured.Width, measured.Height, state.layout.pageWidth, state.layout.pageHeight)
+		return validateAbsoluteElementBounds(kind, xPos, yPos, measured.Width, measured.Height, state.layout.pageWidth, state.layout.pageHeight)
 	}
-	return validateWholeBlockHeight("image", measured.Height, state.layout.CurrentFlowBottom()-yPos)
+	return validateWholeBlockHeight(kind, measured.Height, state.layout.CurrentFlowBottom()-yPos)
 }
 
 func (state *docFlowState) renderTable(node *pdfdom.ElemTable) error {
@@ -452,7 +454,7 @@ func flowBlockMargins(node pdfdom.PDFElementNode, table *TableDef) (float64, flo
 	case *pdfdom.ElemH2, *pdfdom.ElemH3:
 		top = htmlLengthToFloat(n, "marginTop", "margin-top")
 		bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
-	case *pdfdom.ElemImg:
+	case *pdfdom.ElemImg, *pdfdom.ElemSvg:
 		top = htmlLengthToFloat(n, "marginTop", "margin-top")
 		bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
 	case *pdfdom.ElemTable:

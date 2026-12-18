@@ -114,6 +114,12 @@ type (
 	ElemCreateTemplate struct{ baseElementNode }
 )
 
+// ElemSvg represents an inline <svg> vector graphic element.
+type ElemSvg struct {
+	baseElementNode
+	RawMarkup string
+}
+
 // ElemCurrencyValue formats a float64 as a locale-aware currency string.
 type ElemCurrencyValue struct {
 	baseElementNode
@@ -164,6 +170,7 @@ func (*ElemUl) isPDFNode()             {}
 func (*ElemOl) isPDFNode()             {}
 func (*ElemLi) isPDFNode()             {}
 func (*ElemImg) isPDFNode()            {}
+func (*ElemSvg) isPDFNode()            {}
 func (*ElemUseTemplate) isPDFNode()    {}
 func (*ElemCreateTemplate) isPDFNode() {}
 func (*ElemCurrencyValue) isPDFNode()  {}
@@ -191,6 +198,7 @@ func (e *ElemUl) ElementType() string             { return "ul" }
 func (e *ElemOl) ElementType() string             { return "ol" }
 func (e *ElemLi) ElementType() string             { return "li" }
 func (e *ElemImg) ElementType() string            { return "img" }
+func (e *ElemSvg) ElementType() string            { return "svg" }
 func (e *ElemUseTemplate) ElementType() string    { return "use-template" }
 func (e *ElemCreateTemplate) ElementType() string { return "create-template" }
 func (e *ElemCurrencyValue) ElementType() string  { return "currency-value" }
@@ -319,6 +327,12 @@ func NewElemImg() *ElemImg {
 	return n
 }
 
+func NewElemSvg(rawMarkup string) *ElemSvg {
+	n := &ElemSvg{RawMarkup: rawMarkup}
+	n.owner = n
+	return n
+}
+
 func NewElemUseTemplate() *ElemUseTemplate {
 	n := &ElemUseTemplate{}
 	n.owner = n
@@ -431,6 +445,10 @@ func (e *ElemBr) validateChild(_ PDFNode) error {
 
 func (e *ElemImg) validateChild(_ PDFNode) error {
 	return errors.New("img may not have children")
+}
+
+func (e *ElemSvg) validateChild(_ PDFNode) error {
+	return errors.New("svg may not have children")
 }
 
 func (e *ElemUseTemplate) validateChild(_ PDFNode) error {

@@ -13,6 +13,7 @@ func (e *PDFTextEngine) renderPlan(plan *textPlan) {
 	e.renderPlanBackground(plan)
 	e.renderPlanBorder(plan)
 	e.renderPlanImage(plan)
+	e.renderPlanSvg(plan, 0)
 	e.renderPlanText(plan)
 	for _, child := range plan.children {
 		e.renderPlan(child)
