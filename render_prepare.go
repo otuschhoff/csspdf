@@ -9,6 +9,7 @@ import (
 
 	"github.com/otuschhoff/csspdf/internal/flowrender"
 	"github.com/otuschhoff/csspdf/internal/format"
+	"github.com/otuschhoff/csspdf/internal/i18n"
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
 	"github.com/otuschhoff/csspdf/internal/svgpdf"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
@@ -113,7 +114,6 @@ func (b *artifactBuilder) prepareLayout(assets Assets, fonts []pdfrender.FontReg
 		return nil, err
 	}
 	locale := defaultString(b.input.DefaultLocale, DefaultLocale)
-	currencyCode := defaultString(b.input.DefaultCurrencyCode, DefaultCurrencyCode)
 	defaults := templateload.PageSettings{Width: width, Height: height, Margins: toInternalPageMargins(b.input.DefaultMargins)}
 	defaultPage, firstPage, err := templateload.ParseCSSPageSettings(assets.CSS, defaults, templateload.ParseLengthValue)
 	if err != nil {
@@ -125,19 +125,24 @@ func (b *artifactBuilder) prepareLayout(assets Assets, fonts []pdfrender.FontReg
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize i18n: %w", err)
 	}
+	return newRenderLayout(b.ctx, b.input, b.limits, defaultPage, firstPage, i18nInst, fonts)
+}
+
+func newRenderLayout(ctx context.Context, input RenderInput, limits RenderLimits, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {
+	currencyCode := defaultString(input.DefaultCurrencyCode, DefaultCurrencyCode)
 	var metadataTime time.Time
-	if b.input.Now != nil {
-		metadataTime = b.input.Now()
+	if input.Now != nil {
+		metadataTime = input.Now()
 	}
 	layout, err := pdfrender.NewLayoutPDFWithOptions(defaultPage, firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
-		FontRegistrations: fonts, ImageSearchDirs: resolveImageSearchDirs(b.input),
-		ImageLoader: confinedImageLoader(b.ctx, b.input, b.limits), StrictRenderErrors: !b.input.AllowPartialRender,
-		Context: b.ctx, MaxPages: b.limits.Pages,
+		FontRegistrations: fonts, ImageSearchDirs: resolveImageSearchDirs(input),
+		ImageLoader: confinedImageLoader(ctx, input, limits), StrictRenderErrors: !input.AllowPartialRender,
+		Context: ctx, MaxPages: limits.Pages,
 		SVGLimits: svgpdf.Limits{
-			MaxNodes:       b.limits.Nodes,
-			MaxDepth:       b.limits.Depth,
-			MaxImageBytes:  b.limits.ImageBytes,
-			MaxImagePixels: b.limits.ImagePixels,
+			MaxNodes:       limits.Nodes,
+			MaxDepth:       limits.Depth,
+			MaxImageBytes:  limits.ImageBytes,
+			MaxImagePixels: limits.ImagePixels,
 		},
 		TemplateFactories: legacyProfileTemplateFactories(), MetadataTime: metadataTime,
 	})

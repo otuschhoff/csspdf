@@ -44,6 +44,12 @@ type PDFTextMetrics struct {
 	WasClipped bool
 }
 
+type svgTemplateKey struct {
+	fontFace  string
+	fontStyle string
+	raw       string
+}
+
 // PDFTextEngine hides low-level PDF calls and renders declarative PDFNode trees.
 type PDFTextEngine struct {
 	pdf             *gofpdf.Fpdf
@@ -56,7 +62,7 @@ type PDFTextEngine struct {
 	svgSeq          int
 	svgLimits       svgpdf.Limits
 	svgDocCache     map[string]*svgpdf.Document
-	svgTplCache     map[string]gofpdf.Template
+	svgTplCache     map[svgTemplateKey]gofpdf.Template
 	imageLoader     ImageLoader
 }
 
@@ -73,7 +79,7 @@ func NewPDFTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
 		},
 		glyphs:      NewFontGlyphRegistry(),
 		svgDocCache: make(map[string]*svgpdf.Document),
-		svgTplCache: make(map[string]gofpdf.Template),
+		svgTplCache: make(map[svgTemplateKey]gofpdf.Template),
 	}
 }
 

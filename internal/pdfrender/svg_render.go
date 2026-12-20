@@ -96,7 +96,11 @@ func (e *PDFTextEngine) renderPlanSVG(plan *textPlan, shiftY float64) error {
 	if plan.svgDoc == nil || plan.svgWidth <= 0 || plan.svgHeight <= 0 {
 		return nil
 	}
-	cacheKey := e.defaultStyle.FontFace + "\x00" + e.defaultStyle.FontStyle + "\x00" + plan.svgRaw
+	cacheKey := svgTemplateKey{
+		fontFace:  e.defaultStyle.FontFace,
+		fontStyle: e.defaultStyle.FontStyle,
+		raw:       plan.svgRaw,
+	}
 	tpl, ok := e.svgTplCache[cacheKey]
 	if !ok {
 		e.svgSeq++
@@ -114,7 +118,7 @@ func (e *PDFTextEngine) renderPlanSVG(plan *textPlan, shiftY float64) error {
 			return fmt.Errorf("render inline svg: %w", err)
 		}
 		if e.svgTplCache == nil {
-			e.svgTplCache = make(map[string]gofpdf.Template)
+			e.svgTplCache = make(map[svgTemplateKey]gofpdf.Template)
 		}
 		e.svgTplCache[cacheKey] = tpl
 	}
