@@ -6,36 +6,36 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/otuschhoff/csspdf/internal/flowrender"
-	"github.com/otuschhoff/csspdf/internal/format"
+	"github.com/otuschhoff/csspdf/internal/i18n"
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
-	"github.com/otuschhoff/csspdf/internal/svgpdf"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
-// CompiledAssets holds pre-parsed templates, CSS selectors, @page settings, and
-// resolved font registrations so a single template/stylesheet configuration can
-// be rendered concurrently across many payloads without repeating compilation.
+// CompiledAssets holds pre-parsed templates, CSS selectors, @page settings,
+// i18n translations, and resolved font registrations so a single
+// template/stylesheet configuration can be rendered concurrently across many
+// payloads without repeating compilation.
 type CompiledAssets struct {
 	input       RenderInput
 	limits      RenderLimits
 	assets      Assets
 	prepared    *flowrender.PreparedFlow
 	fonts       []pdfrender.FontRegistration
+	i18n        *i18n.I18n
 	defaultPage templateload.PageSettings
 	firstPage   templateload.PageSettings
 }
 
-// CompileAssets compiles HTML templates, CSS rules, @page settings, and fonts
-// once for concurrent reuse.
+// CompileAssets compiles HTML templates, CSS rules, @page settings, i18n, and
+// fonts once for concurrent reuse.
 func CompileAssets(input RenderInput) (*CompiledAssets, error) {
 	return CompileAssetsContext(context.Background(), input)
 }
 
-// CompileAssetsContext compiles HTML templates, CSS rules, @page settings, and
-// fonts once with cancellation support for concurrent reuse.
+// CompileAssetsContext compiles HTML templates, CSS rules, @page settings,
+// i18n, and fonts once with cancellation support for concurrent reuse.
 func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAssets, error) {
 	if ctx == nil {
 		return nil, errors.New("compile context is required")
@@ -47,6 +47,18 @@ func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAsse
 	if err = ctx.Err(); err != nil {
 		return nil, fmt.Errorf("compile canceled: %w", err)
 	}
+	var compiled *CompiledAssets
+	if recErr := runWithPanicRecovery(func() error {
+		var buildErr error
+		compiled, buildErr = compileAssetsInternal(ctx, input, limits)
+		return buildErr
+	}); recErr != nil {
+		return nil, recErr
+	}
+	return compiled, nil
+}
+
+func compileAssetsInternal(ctx context.Context, input RenderInput, limits RenderLimits) (*CompiledAssets, error) {
 	builder := &artifactBuilder{ctx: ctx, input: input, limits: limits, warnf: warningFunc(input)}
 	assets, err := builder.prepareAssets()
 	if err != nil {
@@ -68,6 +80,12 @@ func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAsse
 	setPageDimensions(&defaultPage, width, height)
 	setPageDimensions(&firstPage, width, height)
 
+	locale := defaultString(input.DefaultLocale, DefaultLocale)
+	i18nInst, err := resolveI18nInputContext(ctx, locale, input, limits)
+	if err != nil {
+		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", fmt.Errorf("failed to initialize i18n: %w", err))
+	}
+
 	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
 	if err != nil {
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
@@ -78,6 +96,7 @@ func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAsse
 		assets:      assets,
 		prepared:    prepared,
 		fonts:       fonts,
+		i18n:        i18nInst,
 		defaultPage: defaultPage,
 		firstPage:   firstPage,
 	}, nil
@@ -130,30 +149,9 @@ func (c *CompiledAssets) buildArtifact(ctx context.Context, sourceData any) (*re
 	input.SourceData = sourceData
 	builder := &artifactBuilder{ctx: ctx, input: input, limits: c.limits, warnf: warningFunc(input)}
 
-	locale := defaultString(input.DefaultLocale, DefaultLocale)
-	currencyCode := defaultString(input.DefaultCurrencyCode, DefaultCurrencyCode)
-	i18nInst, err := resolveI18nInputContext(ctx, locale, input, c.limits)
+	layout, err := newRenderLayout(ctx, input, c.limits, c.defaultPage, c.firstPage, c.i18n, c.fonts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to initialize i18n: %w", err)
-	}
-	var metadataTime time.Time
-	if input.Now != nil {
-		metadataTime = input.Now()
-	}
-	layout, err := pdfrender.NewLayoutPDFWithOptions(c.defaultPage, c.firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
-		FontRegistrations: c.fonts, ImageSearchDirs: resolveImageSearchDirs(input),
-		ImageLoader: confinedImageLoader(ctx, input, c.limits), StrictRenderErrors: !input.AllowPartialRender,
-		Context: ctx, MaxPages: c.limits.Pages,
-		SVGLimits: svgpdf.Limits{
-			MaxNodes:       c.limits.Nodes,
-			MaxDepth:       c.limits.Depth,
-			MaxImageBytes:  c.limits.ImageBytes,
-			MaxImagePixels: c.limits.ImagePixels,
-		},
-		TemplateFactories: legacyProfileTemplateFactories(), MetadataTime: metadataTime,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("initialize PDF layout: %w", err)
+		return nil, err
 	}
 	sourceObj, err := builder.prepareSourceData(c.assets)
 	if err != nil {
