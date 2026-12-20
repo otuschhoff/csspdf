@@ -82,6 +82,9 @@ func resolveTextPathOffset(rawOffset string, totalLen, textWidth float64, textAn
 func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLen, offset, alpha float64) {
 	pos := offset
 	for _, ch := range text {
+		if r.opts.Context != nil && r.opts.Context.Err() != nil {
+			return
+		}
 		glyph := string(ch)
 		w := r.tpl.GetStringWidth(glyph)
 		mid := pos + w/2.0
@@ -92,8 +95,8 @@ func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLe
 		px, py, angleDeg := samplePathAt(samples, mid)
 		m := translateMatrix(px, py).Mul(rotateMatrix(angleDeg))
 		r.tpl.TransformBegin()
-		if alpha < 0.999 {
-			r.tpl.SetAlpha(alpha, "Normal")
+		if alpha < opaqueAlphaThreshold {
+			r.tpl.SetAlpha(alpha, blendModeNormal)
 		}
 		r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
 		r.tpl.Text(-w/2.0, 0, glyph)
@@ -102,7 +105,7 @@ func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLe
 }
 
 func flattenSegments(segs []pathSegment) []pathSample {
-	samples := make([]pathSample, 0)
+	samples := make([]pathSample, 0, len(segs)*4)
 	var curX, curY, subX, subY, dist float64
 	hasCur := false
 

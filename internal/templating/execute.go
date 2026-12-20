@@ -6,9 +6,35 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"sync"
 
 	limitmarker "github.com/otuschhoff/csspdf/internal/limit"
 )
+
+const maxPooledBufferCap = 2 * 1024 * 1024
+
+//nolint:gochecknoglobals // concurrency-safe sync.Pool for template execution buffers
+var execBufferPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 4096))
+	},
+}
+
+func borrowExecBuffer() *bytes.Buffer {
+	if buf, ok := execBufferPool.Get().(*bytes.Buffer); ok && buf != nil {
+		buf.Reset()
+		return buf
+	}
+	return bytes.NewBuffer(make([]byte, 0, 4096))
+}
+
+func releaseExecBuffer(buf *bytes.Buffer) {
+	if buf == nil || buf.Cap() > maxPooledBufferCap {
+		return
+	}
+	buf.Reset()
+	execBufferPool.Put(buf)
+}
 
 type PreparedTemplates struct {
 	template *template.Template
@@ -83,12 +109,13 @@ func (prepared *PreparedTemplates) Execute(templateName string, data any, funcs 
 		parsed = parsed.Funcs(funcs)
 	}
 
-	var buf bytes.Buffer
+	buf := borrowExecBuffer()
+	defer releaseExecBuffer(buf)
 	ctx := options.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	writer := &executionWriter{ctx: ctx, buffer: &buf, remaining: options.MaxOutputBytes, limit: options.MaxOutputBytes}
+	writer := &executionWriter{ctx: ctx, buffer: buf, remaining: options.MaxOutputBytes, limit: options.MaxOutputBytes}
 	if err := parsed.ExecuteTemplate(writer, templateName, data); err != nil {
 		return "", fmt.Errorf("failed to execute %s template flow: %w", templateName, err)
 	}

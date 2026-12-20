@@ -116,15 +116,10 @@ func (r *renderer) fillWithGradient(segs []pathSegment, gradID string, style ren
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
 
-	if alpha < 0.999 {
-		r.tpl.SetAlpha(alpha, "Normal")
+	if alpha < opaqueAlphaThreshold {
+		r.tpl.SetAlpha(alpha, blendModeNormal)
 	}
-	emitPathSegments(r.tpl, segs)
-	if style.fillRule == "evenodd" {
-		r.tpl.RawWriteStr("W* n")
-	} else {
-		r.tpl.RawWriteStr("W n")
-	}
+	emitClipPath(r.tpl, segs, style.fillRule == fillRuleEvenOdd)
 
 	if grad.Kind == GradientLinear {
 		r.emitLinearGradient(grad, bounds, stops)

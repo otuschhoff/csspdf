@@ -1,7 +1,9 @@
 package pdfrender
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/otuschhoff/gofpdf"
@@ -21,6 +23,7 @@ type CellFormatter interface {
 type TableRenderer struct {
 	pdf              *gofpdf.Fpdf
 	formatter        CellFormatter
+	ctx              context.Context
 	colorCache       map[string]tableRGB
 	encodedTextCache map[string]string
 }
@@ -30,6 +33,14 @@ type tableRGB struct{ red, green, blue int }
 // NewTableRenderer creates a new table renderer.
 func NewTableRenderer(pdf *gofpdf.Fpdf, formatter CellFormatter) *TableRenderer {
 	return &TableRenderer{pdf: pdf, formatter: formatter, colorCache: make(map[string]tableRGB), encodedTextCache: make(map[string]string)}
+}
+
+// SetContext attaches a cancellation context checked between rendered rows.
+func (tr *TableRenderer) SetContext(ctx context.Context) {
+	if tr == nil {
+		return
+	}
+	tr.ctx = ctx
 }
 
 // TableDef defines a table structure.
@@ -154,6 +165,9 @@ func (tr *TableRenderer) RenderTable(table *TableDef) error {
 
 	currentY := startY
 	for rowIdx, row := range table.Rows {
+		if err := tr.checkContext(rowIdx); err != nil {
+			return err
+		}
 		rh := rowHeights[rowIdx]
 		bgColor, drawStroke := tableRowDecoration(row)
 		if bgColor != "" || drawStroke {
@@ -166,6 +180,16 @@ func (tr *TableRenderer) RenderTable(table *TableDef) error {
 		currentY += rh
 	}
 	tr.pdf.SetY(currentY + 5)
+	return nil
+}
+
+func (tr *TableRenderer) checkContext(rowIdx int) error {
+	if tr.ctx == nil {
+		return nil
+	}
+	if ctxErr := tr.ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("table render canceled at row %d: %w", rowIdx, ctxErr)
+	}
 	return nil
 }
 

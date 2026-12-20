@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/otuschhoff/gofpdf"
+
+	"github.com/otuschhoff/csspdf/internal/svgpdf"
 )
 
 // FontRegistration declares one font family/style with ordered candidate file
@@ -39,6 +41,7 @@ type LayoutOptions struct {
 	StrictRenderErrors bool
 	Context            context.Context
 	MaxPages           int
+	SVGLimits          svgpdf.Limits
 	TemplateFactories  map[string]TemplateFactory
 	MetadataTime       time.Time
 }

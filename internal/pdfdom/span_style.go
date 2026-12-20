@@ -179,5 +179,5 @@ func applySpanBorder(style *PDFTextStyle, value string) {
 }
 
 func emptyTextStyle(style *PDFTextStyle) bool {
-	return *style == PDFTextStyle{}
+	return style == nil || *style == PDFTextStyle{}
 }

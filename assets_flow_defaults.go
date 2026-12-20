@@ -46,7 +46,7 @@ func applyFlowDefaults(flow *Flow, htmlSources []string) error {
 }
 
 func inferDefaultMainFlow(templateNames []string, pageTemplate string) []Section {
-	if hasTemplateName(templateNames, "doc") {
+	if slices.Contains(templateNames, "doc") {
 		return []Section{defaultMainFlowSection("doc")}
 	}
 
@@ -68,10 +68,6 @@ func defaultMainFlowSection(templateName string) Section {
 			IncludeSource: true,
 		},
 	}
-}
-
-func hasTemplateName(templateNames []string, want string) bool {
-	return slices.Contains(templateNames, want)
 }
 
 func extractDefinedTemplateNames(htmlSources []string) ([]string, error) {

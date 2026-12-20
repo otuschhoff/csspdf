@@ -33,25 +33,28 @@ func parseLength(raw string, ref float64) (float64, bool) {
 }
 
 func splitLengthUnit(lower string) (float64, string) {
-	units := []struct {
-		suffix string
-		factor float64
-	}{
-		{"pt", 1.0},
-		{"px", 0.75},
-		{"in", 72.0},
-		{"cm", 72.0 / 2.54},
-		{"mm", 72.0 / 25.4},
-		{"pc", 12.0},
-		{"em", 12.0},
-		{"rem", 12.0},
+	if strings.HasSuffix(lower, "rem") {
+		return 12.0, lower[:len(lower)-3]
 	}
-	for _, unit := range units {
-		if strings.HasSuffix(lower, unit.suffix) {
-			return unit.factor, lower[:len(lower)-len(unit.suffix)]
-		}
+	if len(lower) < 2 {
+		return 1.0, lower
 	}
-	return 1.0, lower
+	switch lower[len(lower)-2:] {
+	case "pt":
+		return 1.0, lower[:len(lower)-2]
+	case "px":
+		return 0.75, lower[:len(lower)-2]
+	case "in":
+		return 72.0, lower[:len(lower)-2]
+	case "cm":
+		return 72.0 / 2.54, lower[:len(lower)-2]
+	case "mm":
+		return 72.0 / 25.4, lower[:len(lower)-2]
+	case "pc", "em":
+		return 12.0, lower[:len(lower)-2]
+	default:
+		return 1.0, lower
+	}
 }
 
 // parseUserCoord parses an SVG coordinate in user units (unitless values stay

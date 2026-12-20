@@ -1,6 +1,7 @@
 package svgpdf
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/andybalholm/cascadia"
@@ -13,16 +14,18 @@ import (
 // parses their CSS rules, and applies matching declarations to the converted
 // svgpdf.Node map. Declarations are stored in Node.CSSMap so precedence is:
 // inline style="..." > <style> CSS rules > presentation attributes.
-func applyEmbeddedStylesheets(svgRoot *html.Node, nodeMap map[*html.Node]*Node) {
+func applyEmbeddedStylesheets(svgRoot *html.Node, nodeMap map[*html.Node]*Node, maxBytes int64) error {
 	var cssBuf strings.Builder
-	collectSVGStyleText(svgRoot, &cssBuf)
+	if err := collectSVGStyleText(svgRoot, &cssBuf, maxBytes); err != nil {
+		return err
+	}
 	cssText := strings.TrimSpace(cssBuf.String())
 	if cssText == "" {
-		return
+		return nil
 	}
 	sheet, err := parser.Parse(cssText)
 	if err != nil || sheet == nil {
-		return
+		return nil //nolint:nilerr // malformed embedded SVG <style> CSS is ignored without aborting rendering
 	}
 	for _, rule := range sheet.Rules {
 		if len(rule.Selectors) == 0 || len(rule.Declarations) == 0 {
@@ -30,24 +33,36 @@ func applyEmbeddedStylesheets(svgRoot *html.Node, nodeMap map[*html.Node]*Node) 
 		}
 		applyRuleToSVG(svgRoot, nodeMap, rule.Selectors, rule.Declarations)
 	}
+	return nil
 }
 
-func collectSVGStyleText(n *html.Node, buf *strings.Builder) {
+func collectSVGStyleText(n *html.Node, buf *strings.Builder, maxBytes int64) error {
 	if n == nil {
-		return
+		return nil
 	}
 	if n.Type == html.ElementNode && strings.EqualFold(n.Data, "style") {
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if c.Type == html.TextNode {
-				buf.WriteString(c.Data)
-				buf.WriteByte('\n')
-			}
-		}
-		return
+		return appendStyleNodeText(n, buf, maxBytes)
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		collectSVGStyleText(c, buf)
+		if err := collectSVGStyleText(c, buf, maxBytes); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+func appendStyleNodeText(n *html.Node, buf *strings.Builder, maxBytes int64) error {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != html.TextNode {
+			continue
+		}
+		if maxBytes > 0 && int64(buf.Len()+len(c.Data)+1) > maxBytes {
+			return fmt.Errorf("svg <style> bytes limit exceeded: limit=%d", maxBytes)
+		}
+		buf.WriteString(c.Data)
+		buf.WriteByte('\n')
+	}
+	return nil
 }
 
 func applyRuleToSVG(svgRoot *html.Node, nodeMap map[*html.Node]*Node, selectors []string, decls []*css.Declaration) {

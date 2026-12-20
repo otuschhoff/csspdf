@@ -35,9 +35,9 @@ func (r *renderer) renderImage(node *Node, style renderStyle, refW, refH float64
 	r.tpl.ClipRect(x, y, w, h, false)
 	defer r.tpl.ClipEnd()
 
-	if style.opacity < 0.999 {
+	if style.opacity < opaqueAlphaThreshold {
 		r.tpl.TransformBegin()
-		r.tpl.SetAlpha(style.opacity, "Normal")
+		r.tpl.SetAlpha(style.opacity, blendModeNormal)
 		defer r.tpl.TransformEnd()
 	}
 
@@ -62,7 +62,24 @@ func (r *renderer) resolveImageResource(href string) (ImageResource, image.Confi
 		r.warnf("svg <image> could not decode dimensions for %q", res.Name)
 		return ImageResource{}, image.Config{}, false, nil //nolint:nilerr // undecodable SVG <image> warns and is skipped without aborting the document
 	}
+	if err := checkImagePixelBudget(cfg, res.Name, r.limits.MaxImagePixels); err != nil {
+		return ImageResource{}, image.Config{}, false, err
+	}
 	return res, cfg, true, nil
+}
+
+func checkImagePixelBudget(cfg image.Config, name string, maxPixels int64) error {
+	if maxPixels <= 0 {
+		return nil
+	}
+	w, h := int64(cfg.Width), int64(cfg.Height)
+	if w > math.MaxInt64/h {
+		return fmt.Errorf("svg image %q dimensions overflow pixel budget", name)
+	}
+	if pixels := w * h; pixels > maxPixels {
+		return fmt.Errorf("svg image %q exceeds max pixels (%d > %d)", name, pixels, maxPixels)
+	}
+	return nil
 }
 
 func imageDimOrDefault(raw string, ref, fallback float64) float64 {

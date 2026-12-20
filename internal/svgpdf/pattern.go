@@ -101,10 +101,10 @@ func (r *renderer) fillWithPattern(segs []pathSegment, patID string, style rende
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
 
-	if alpha := clampUnit(style.opacity * style.fillOpacity); alpha < 0.999 {
-		r.tpl.SetAlpha(alpha, "Normal")
+	if alpha := clampUnit(style.opacity * style.fillOpacity); alpha < opaqueAlphaThreshold {
+		r.tpl.SetAlpha(alpha, blendModeNormal)
 	}
-	emitClipPathOp(r.tpl, segs, style.fillRule == "evenodd")
+	emitClipPath(r.tpl, segs, style.fillRule == fillRuleEvenOdd)
 
 	if pat.HasTransform && !pat.Transform.IsIdentity() {
 		r.tpl.Transform(pat.Transform.ToPDFTransform(r.pageH, r.unitScale))
@@ -112,35 +112,8 @@ func (r *renderer) fillWithPattern(segs []pathSegment, patID string, style rende
 	return r.renderPatternTiles(pat, bounds, tileX, tileY, tileW, tileH, style, depth)
 }
 
-func emitClipPathOp(t interface {
-	MoveTo(x, y float64)
-	LineTo(x, y float64)
-	CurveBezierCubicTo(cx0, cy0, cx1, cy1, x, y float64)
-	ClosePath()
-	RawWriteStr(str string)
-}, segs []pathSegment, evenOdd bool,
-) {
-	for _, s := range segs {
-		switch s.kind {
-		case segMove:
-			t.MoveTo(s.x, s.y)
-		case segLine:
-			t.LineTo(s.x, s.y)
-		case segCubic:
-			t.CurveBezierCubicTo(s.x0, s.y0, s.x1, s.y1, s.x, s.y)
-		case segClose:
-			t.ClosePath()
-		}
-	}
-	if evenOdd {
-		t.RawWriteStr("W* n")
-		return
-	}
-	t.RawWriteStr("W n")
-}
-
 func resolvePatternTile(pat *Pattern, bounds Rect) (float64, float64, float64, float64) {
-	if strings.EqualFold(pat.Units, "userSpaceOnUse") {
+	if strings.EqualFold(pat.Units, unitsUserSpaceOnUse) {
 		return pat.X, pat.Y, pat.Width, pat.Height
 	}
 	return bounds.MinX + pat.X*bounds.width(),
@@ -163,7 +136,7 @@ func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, t
 	case pat.ViewBox.Valid:
 		contentTransform = computeViewBoxTransform(pat.ViewBox, pat.AspectRatio, tileW, tileH)
 		refW, refH = pat.ViewBox.Width, pat.ViewBox.Height
-	case strings.EqualFold(pat.ContentUnits, "objectBoundingBox"):
+	case strings.EqualFold(pat.ContentUnits, unitsObjectBoundingBox):
 		contentTransform = scaleMatrix(bounds.width(), bounds.height())
 		refW, refH = 1, 1
 	default:
@@ -172,6 +145,9 @@ func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, t
 
 	tiles := 0
 	for row := startRow; row < endRow; row++ {
+		if err := r.ctxErr(); err != nil {
+			return err
+		}
 		for col := startCol; col < endCol; col++ {
 			tiles++
 			if tiles > r.limits.MaxPatternTiles {

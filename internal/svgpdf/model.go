@@ -2,6 +2,19 @@
 // PDF vector graphics via gofpdf Form XObjects.
 package svgpdf
 
+import "context"
+
+const (
+	defaultSVGWidth        = 300.0
+	defaultSVGHeight       = 150.0
+	opaqueAlphaThreshold   = 0.999
+	blendModeNormal        = "Normal"
+	fillRuleEvenOdd        = "evenodd"
+	fillRuleNonZero        = "nonzero"
+	unitsUserSpaceOnUse    = "userSpaceOnUse"
+	unitsObjectBoundingBox = "objectBoundingBox"
+)
+
 // Limits bounds SVG parsing and rendering to prevent resource exhaustion.
 type Limits struct {
 	MaxNodes         int
@@ -11,6 +24,8 @@ type Limits struct {
 	MaxUseDepth      int
 	MaxPatternTiles  int
 	MaxImageBytes    int64
+	MaxImagePixels   int64
+	MaxStyleBytes    int64
 }
 
 // DefaultLimits returns conservative safety limits for untrusted SVG input.
@@ -23,6 +38,8 @@ func DefaultLimits() Limits {
 		MaxUseDepth:      16,
 		MaxPatternTiles:  256,
 		MaxImageBytes:    4 * 1024 * 1024,
+		MaxImagePixels:   25_000_000,
+		MaxStyleBytes:    256 * 1024,
 	}
 }
 
@@ -49,6 +66,12 @@ func (l Limits) withDefaults() Limits {
 	if l.MaxImageBytes <= 0 {
 		l.MaxImageBytes = def.MaxImageBytes
 	}
+	if l.MaxImagePixels <= 0 {
+		l.MaxImagePixels = def.MaxImagePixels
+	}
+	if l.MaxStyleBytes <= 0 {
+		l.MaxStyleBytes = def.MaxStyleBytes
+	}
 	return l
 }
 
@@ -74,6 +97,7 @@ type FontResolver func(family, weight, style string) (FontSelection, bool)
 
 // Options configures SVG rendering into a PDF document.
 type Options struct {
+	Context      context.Context
 	Limits       Limits
 	TemplateName string
 	ResolveFont  FontResolver
@@ -282,7 +306,7 @@ func (d *Document) IntrinsicSize() (float64, float64) {
 	if hasVB {
 		return intrinsicFromViewBox(d.ViewBox, d.Width, d.Height, hasW, hasH)
 	}
-	w, h := 300.0, 150.0
+	w, h := defaultSVGWidth, defaultSVGHeight
 	if hasW {
 		w = d.Width
 	}

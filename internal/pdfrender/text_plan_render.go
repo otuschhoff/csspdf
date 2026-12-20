@@ -6,18 +6,23 @@ import (
 	"github.com/otuschhoff/gofpdf"
 )
 
-func (e *PDFTextEngine) renderPlan(plan *textPlan) {
+func (e *PDFTextEngine) renderPlan(plan *textPlan) error {
 	if plan == nil {
-		return
+		return nil
 	}
 	e.renderPlanBackground(plan)
 	e.renderPlanBorder(plan)
-	e.renderPlanImage(plan)
-	e.renderPlanSVG(plan, 0)
+	e.drawPlanImage(plan, 0)
+	if err := e.renderPlanSVG(plan, 0); err != nil {
+		return err
+	}
 	e.renderPlanText(plan)
 	for _, child := range plan.children {
-		e.renderPlan(child)
+		if err := e.renderPlan(child); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func (e *PDFTextEngine) renderPlanBackground(plan *textPlan) {
@@ -54,7 +59,7 @@ func (e *PDFTextEngine) renderPlanBorder(plan *textPlan) {
 	}
 }
 
-func (e *PDFTextEngine) renderPlanImage(plan *textPlan) {
+func (e *PDFTextEngine) drawPlanImage(plan *textPlan, shiftY float64) {
 	if plan.imagePath == "" || plan.imageWidth <= 0 || plan.imageHeight <= 0 {
 		return
 	}
@@ -62,7 +67,7 @@ func (e *PDFTextEngine) renderPlanImage(plan *textPlan) {
 	if len(plan.imageData) > 0 {
 		e.pdf.RegisterImageOptionsReader(plan.imagePath, options, bytes.NewReader(plan.imageData))
 	}
-	e.pdf.ImageOptions(plan.imagePath, plan.box.X, plan.box.Y, plan.imageWidth, plan.imageHeight, false, options, 0, "")
+	e.pdf.ImageOptions(plan.imagePath, plan.box.X, plan.box.Y+shiftY, plan.imageWidth, plan.imageHeight, false, options, 0, "")
 }
 
 func (e *PDFTextEngine) renderPlanText(plan *textPlan) {

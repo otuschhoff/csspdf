@@ -1,11 +1,8 @@
 package pdfrender
 
 import (
-	"bytes"
 	"fmt"
 	"sort"
-
-	"github.com/otuschhoff/gofpdf"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 )
@@ -33,7 +30,9 @@ func (state *docFlowState) renderBlockContinuation(node pdfdom.PDFElementNode, b
 		if !ok {
 			return fmt.Errorf("%s content at offset %.2f exceeds available page height %.2f", node.ElementType(), start, available)
 		}
-		state.engine.renderPlanWindow(plan, box.Y, start, end, targetY)
+		if err := state.engine.renderPlanWindow(plan, box.Y, start, end, targetY); err != nil {
+			return err
+		}
 		if done {
 			state.currentY = targetY + (metrics.Height - start) - bottomMargin
 			state.pendingBottomMargin = bottomMargin
@@ -113,15 +112,17 @@ func nextPlanWindow(bands []verticalBand, start, available, totalHeight float64)
 	return totalHeight, totalHeight, true, true
 }
 
-func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, targetY float64) {
+func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, targetY float64) error {
 	if plan == nil {
-		return
+		return nil
 	}
 	shiftY := targetY - originY - start
 	windowTop := originY + start
 	windowBottom := originY + end
 	e.renderPlanWindowDecoration(plan, windowTop, windowBottom, shiftY)
-	e.renderPlanWindowReplaced(plan, windowTop, windowBottom, shiftY)
+	if err := e.renderPlanWindowReplaced(plan, windowTop, windowBottom, shiftY); err != nil {
+		return err
+	}
 
 	e.applyStyle(plan.style)
 	for line, text := range plan.lines {
@@ -134,20 +135,21 @@ func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, ta
 		e.pdf.Text(x, top+shiftY+plan.style.FontSize, text)
 	}
 	for _, child := range plan.children {
-		e.renderPlanWindow(child, originY, start, end, targetY)
+		if err := e.renderPlanWindow(child, originY, start, end, targetY); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
-func (e *PDFTextEngine) renderPlanWindowReplaced(plan *textPlan, windowTop, windowBottom, shiftY float64) {
+func (e *PDFTextEngine) renderPlanWindowReplaced(plan *textPlan, windowTop, windowBottom, shiftY float64) error {
 	if plan.imagePath != "" && plan.imageHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.imageHeight <= windowBottom {
-		if len(plan.imageData) > 0 {
-			e.pdf.RegisterImageOptionsReader(plan.imagePath, gofpdf.ImageOptions{ImageType: plan.imageType}, bytes.NewReader(plan.imageData))
-		}
-		e.pdf.ImageOptions(plan.imagePath, plan.box.X, plan.box.Y+shiftY, plan.imageWidth, plan.imageHeight, false, gofpdf.ImageOptions{ImageType: plan.imageType}, 0, "")
+		e.drawPlanImage(plan, shiftY)
 	}
 	if plan.svgDoc != nil && plan.svgHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.svgHeight <= windowBottom {
-		e.renderPlanSVG(plan, shiftY)
+		return e.renderPlanSVG(plan, shiftY)
 	}
+	return nil
 }
 
 func (e *PDFTextEngine) renderPlanWindowDecoration(plan *textPlan, windowTop, windowBottom, shiftY float64) {

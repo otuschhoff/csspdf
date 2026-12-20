@@ -122,9 +122,22 @@ func (r *renderer) renderChildren(children []*Node, style renderStyle, refW, ref
 	return nil
 }
 
+func (r *renderer) ctxErr() error {
+	if r.opts.Context == nil {
+		return nil
+	}
+	if err := r.opts.Context.Err(); err != nil {
+		return fmt.Errorf("svg render canceled: %w", err)
+	}
+	return nil
+}
+
 func (r *renderer) renderNode(node *Node, parentStyle renderStyle, refW, refH float64, depth int) error {
 	if node == nil || isNonRenderedSVGTag(node.Tag) {
 		return nil
+	}
+	if err := r.ctxErr(); err != nil {
+		return err
 	}
 	if depth > r.limits.MaxDepth {
 		return fmt.Errorf("svg render depth limit exceeded: limit=%d", r.limits.MaxDepth)
@@ -136,16 +149,9 @@ func (r *renderer) renderNode(node *Node, parentStyle renderStyle, refW, refH fl
 		return nil
 	}
 
-	hasTransform := false
-	if rawT := node.Attrs["transform"]; rawT != "" {
-		if m, ok := ParseTransform(rawT); ok && !m.IsIdentity() {
-			r.tpl.TransformBegin()
-			r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
-			hasTransform = true
-			defer r.tpl.TransformEnd()
-		}
+	if r.pushNodeTransform(node) {
+		defer r.tpl.TransformEnd()
 	}
-	_ = hasTransform
 
 	if clipID, ok := parseURLRef(node.prop("clip-path")); ok {
 		if cp, exists := r.doc.ClipPaths[clipID]; exists {
@@ -164,6 +170,20 @@ func (r *renderer) renderNode(node *Node, parentStyle renderStyle, refW, refH fl
 	}
 
 	return r.dispatchNode(node, style, refW, refH, depth)
+}
+
+func (r *renderer) pushNodeTransform(node *Node) bool {
+	rawT := node.Attrs["transform"]
+	if rawT == "" {
+		return false
+	}
+	m, ok := ParseTransform(rawT)
+	if !ok || m.IsIdentity() {
+		return false
+	}
+	r.tpl.TransformBegin()
+	r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
+	return true
 }
 
 func (r *renderer) dispatchNode(node *Node, style renderStyle, refW, refH float64, depth int) error {
@@ -403,13 +423,13 @@ func resolveEffectivePaint(p Paint, currentColor Color, opacity, paintOpacity fl
 func (r *renderer) fillAndStroke(segs []pathSegment, fillCol, strokeCol Color, alpha float64, style renderStyle) {
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
-	if alpha < 0.999 {
-		r.tpl.SetAlpha(alpha, "Normal")
+	if alpha < opaqueAlphaThreshold {
+		r.tpl.SetAlpha(alpha, blendModeNormal)
 	}
 	r.tpl.SetFillColor(int(fillCol.R), int(fillCol.G), int(fillCol.B))
 	r.applyStrokeParams(strokeCol, style)
 	emitPathSegments(r.tpl, segs)
-	if style.fillRule == "evenodd" {
+	if style.fillRule == fillRuleEvenOdd {
 		r.tpl.DrawPath("B*")
 	} else {
 		r.tpl.DrawPath("B")
@@ -419,12 +439,12 @@ func (r *renderer) fillAndStroke(segs []pathSegment, fillCol, strokeCol Color, a
 func (r *renderer) fillOnly(segs []pathSegment, fillCol Color, alpha float64, fillRule string) {
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
-	if alpha < 0.999 {
-		r.tpl.SetAlpha(alpha, "Normal")
+	if alpha < opaqueAlphaThreshold {
+		r.tpl.SetAlpha(alpha, blendModeNormal)
 	}
 	r.tpl.SetFillColor(int(fillCol.R), int(fillCol.G), int(fillCol.B))
 	emitPathSegments(r.tpl, segs)
-	if fillRule == "evenodd" {
+	if fillRule == fillRuleEvenOdd {
 		r.tpl.DrawPath("f*")
 	} else {
 		r.tpl.DrawPath("f")
@@ -434,8 +454,8 @@ func (r *renderer) fillOnly(segs []pathSegment, fillCol Color, alpha float64, fi
 func (r *renderer) strokeOnly(segs []pathSegment, strokeCol Color, alpha float64, style renderStyle) {
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
-	if alpha < 0.999 {
-		r.tpl.SetAlpha(alpha, "Normal")
+	if alpha < opaqueAlphaThreshold {
+		r.tpl.SetAlpha(alpha, blendModeNormal)
 	}
 	r.applyStrokeParams(strokeCol, style)
 	emitPathSegments(r.tpl, segs)
