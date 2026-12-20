@@ -217,6 +217,16 @@ func TestPatternTileLimitAndMarkerCycle(t *testing.T) {
 func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	t.Parallel()
 
+	// Malformed <style> prelude with stray semicolon must not hang douceur.
+	malformedStyle := `<svg viewBox="0 0 10 10"><style>rect; { fill: red; }</style><rect id="r" width="10" height="10" fill="#123456"/></svg>`
+	malformedDoc, parseErr := ParseString(malformedStyle, DefaultLimits())
+	if parseErr != nil {
+		t.Fatalf("ParseString malformedStyle failed: %v", parseErr)
+	}
+	if got := malformedDoc.DefsByID["r"].prop("fill"); got != "#123456" {
+		t.Fatalf("expected presentation fill #123456 when <style> prelude is invalid, got %q", got)
+	}
+
 	// Style byte budget
 	bigStyle := `<svg viewBox="0 0 10 10"><style>` + strings.Repeat("rect{fill:#000}", 20) + `</style><rect width="10" height="10"/></svg>`
 	if _, err := ParseString(bigStyle, Limits{MaxStyleBytes: 32}); err == nil || !strings.Contains(err.Error(), "bytes limit") {

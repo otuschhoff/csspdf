@@ -7,6 +7,7 @@ import (
 	"github.com/andybalholm/cascadia"
 	"github.com/aymerick/douceur/css"
 	"github.com/aymerick/douceur/parser"
+	"github.com/gorilla/css/scanner"
 	"golang.org/x/net/html"
 )
 
@@ -23,6 +24,11 @@ func applyEmbeddedStylesheets(svgRoot *html.Node, nodeMap map[*html.Node]*Node, 
 	if cssText == "" {
 		return nil
 	}
+	// Douceur can loop indefinitely on a stray semicolon in a qualified-rule
+	// prelude; reject malformed preludes before invoking parser.Parse.
+	if !hasValidSVGStylePreludes(cssText) {
+		return nil
+	}
 	sheet, err := parser.Parse(cssText)
 	if err != nil || sheet == nil {
 		return nil //nolint:nilerr // malformed embedded SVG <style> CSS is ignored without aborting rendering
@@ -34,6 +40,69 @@ func applyEmbeddedStylesheets(svgRoot *html.Node, nodeMap map[*html.Node]*Node, 
 		applyRuleToSVG(svgRoot, nodeMap, rule.Selectors, rule.Declarations)
 	}
 	return nil
+}
+
+func hasValidSVGStylePreludes(text string) bool {
+	scan := scanner.New(text)
+	var rule *css.Rule
+	inDecls := false
+	for {
+		tok := scan.Next()
+		if tok.Type == scanner.TokenEOF {
+			return true
+		}
+		if tok.Type == scanner.TokenError {
+			return false
+		}
+		if isIgnoredCSSToken(tok) {
+			continue
+		}
+		var ok bool
+		rule, inDecls, ok = stepSVGStylePrelude(rule, inDecls, tok)
+		if !ok {
+			return false
+		}
+	}
+}
+
+func isIgnoredCSSToken(tok *scanner.Token) bool {
+	t := tok.Type
+	return t == scanner.TokenBOM || t == scanner.TokenS || t == scanner.TokenComment || t == scanner.TokenCDO || t == scanner.TokenCDC
+}
+
+func stepSVGStylePrelude(rule *css.Rule, inDecls bool, tok *scanner.Token) (*css.Rule, bool, bool) {
+	if inDecls {
+		return rule, tok.Type != scanner.TokenChar || tok.Value != "}", true
+	}
+	if tok.Type == scanner.TokenChar {
+		if nextRule, nextInDecls, handled, ok := stepSVGStyleDelimiter(rule, tok.Value); handled {
+			return nextRule, nextInDecls, ok
+		}
+	}
+	if rule == nil {
+		rule = css.NewRule(css.QualifiedRule)
+		if tok.Type == scanner.TokenAtKeyword {
+			rule.Kind = css.AtRule
+			rule.Name = tok.Value
+		}
+	}
+	return rule, false, true
+}
+
+func stepSVGStyleDelimiter(rule *css.Rule, ch string) (*css.Rule, bool, bool, bool) {
+	switch ch {
+	case ";":
+		if rule == nil || rule.Kind != css.AtRule {
+			return nil, false, true, false
+		}
+		return nil, false, true, true
+	case "{":
+		return nil, rule != nil && !rule.EmbedsRules(), true, true
+	case "}":
+		return rule, false, true, true
+	default:
+		return rule, false, false, true
+	}
 }
 
 func collectSVGStyleText(n *html.Node, buf *strings.Builder, maxBytes int64) error {
