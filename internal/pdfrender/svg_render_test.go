@@ -10,7 +10,7 @@ import (
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 )
 
-func TestTextEngineLayoutAndRenderSvg(t *testing.T) {
+func TestTextEngineLayoutAndRenderSVG(t *testing.T) {
 	t.Parallel()
 
 	pdf := gofpdf.New("P", "pt", "A4", "")
@@ -19,7 +19,7 @@ func TestTextEngineLayoutAndRenderSvg(t *testing.T) {
 	pdf.SetFont("Helvetica", "", 10)
 
 	engine := NewPDFTextEngine(pdf, nil)
-	svgNode := pdfdom.NewElemSvg(`<svg viewBox="0 0 100 50"><rect width="100" height="50" fill="#2563eb"/><text x="50" y="30" font-weight="bold" font-style="italic" text-anchor="middle" fill="#fff">Hi</text></svg>`)
+	svgNode := pdfdom.NewElemSVG(`<svg viewBox="0 0 100 50"><rect width="100" height="50" fill="#2563eb"/><text x="50" y="30" font-weight="bold" font-style="italic" text-anchor="middle" fill="#fff">Hi</text></svg>`)
 	svgNode.SetAttribute("width", "80pt")
 	svgNode.SetAttribute("margin-top", "4pt")
 	svgNode.SetAttribute("margin-bottom", "6pt")
@@ -34,20 +34,20 @@ func TestTextEngineLayoutAndRenderSvg(t *testing.T) {
 	}
 
 	// Test height-only scaling, intrinsic fallback clamped to available width, and invalid SVG error.
-	heightOnly := pdfdom.NewElemSvg(`<svg viewBox="0 0 100 50"><circle cx="50" cy="25" r="20"/></svg>`)
+	heightOnly := pdfdom.NewElemSVG(`<svg viewBox="0 0 100 50"><circle cx="50" cy="25" r="20"/></svg>`)
 	heightOnly.SetAttribute("height", "25pt")
 	m2, err := engine.MeasureInBox(heightOnly, &PDFTextBox{X: 0, Y: 0, Width: 200, Fit: TextFitWrap})
 	if err != nil || math.Abs(m2.Width-50) > 1e-4 || math.Abs(m2.Height-25) > 1e-4 {
 		t.Fatalf("height-only MeasureInBox = %+v err=%v", m2, err)
 	}
 
-	clamped := pdfdom.NewElemSvg(`<svg viewBox="0 0 400 200"><rect width="400" height="200"/></svg>`)
+	clamped := pdfdom.NewElemSVG(`<svg viewBox="0 0 400 200"><rect width="400" height="200"/></svg>`)
 	m3, err := engine.MeasureInBox(clamped, &PDFTextBox{X: 0, Y: 0, Width: 100, Fit: TextFitWrap})
 	if err != nil || math.Abs(m3.Width-100) > 1e-4 || math.Abs(m3.Height-50) > 1e-4 {
 		t.Fatalf("clamped MeasureInBox = %+v err=%v", m3, err)
 	}
 
-	bad := pdfdom.NewElemSvg(`not svg`)
+	bad := pdfdom.NewElemSVG(`not svg`)
 	if _, err := engine.MeasureInBox(bad, &PDFTextBox{X: 0, Y: 0, Width: 100}); err == nil {
 		t.Fatal("expected error for invalid SVG markup")
 	}

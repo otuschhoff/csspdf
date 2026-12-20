@@ -249,7 +249,7 @@ func (state *docFlowState) renderElement(elem pdfdom.PDFElementNode) (bool, erro
 		return false, state.renderTable(node)
 	case *pdfdom.ElemImg:
 		return state.renderReplaced(node, "image")
-	case *pdfdom.ElemSvg:
+	case *pdfdom.ElemSVG:
 		return state.renderReplaced(node, "svg")
 	case *pdfdom.ElemUseTemplate:
 		return false, state.renderUseTemplate(node)
@@ -454,7 +454,7 @@ func flowBlockMargins(node pdfdom.PDFElementNode, table *TableDef) (float64, flo
 	case *pdfdom.ElemH2, *pdfdom.ElemH3:
 		top = htmlLengthToFloat(n, "marginTop", "margin-top")
 		bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
-	case *pdfdom.ElemImg, *pdfdom.ElemSvg:
+	case *pdfdom.ElemImg, *pdfdom.ElemSVG:
 		top = htmlLengthToFloat(n, "marginTop", "margin-top")
 		bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
 	case *pdfdom.ElemTable:

@@ -146,7 +146,7 @@ func (e *PDFTextEngine) renderPlanWindowReplaced(plan *textPlan, windowTop, wind
 		e.pdf.ImageOptions(plan.imagePath, plan.box.X, plan.box.Y+shiftY, plan.imageWidth, plan.imageHeight, false, gofpdf.ImageOptions{ImageType: plan.imageType}, 0, "")
 	}
 	if plan.svgDoc != nil && plan.svgHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.svgHeight <= windowBottom {
-		e.renderPlanSvg(plan, shiftY)
+		e.renderPlanSVG(plan, shiftY)
 	}
 }
 

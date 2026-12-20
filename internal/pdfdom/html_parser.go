@@ -100,7 +100,7 @@ func htmlBuildRootElement(node *html.Node, options ParseOptions) (PDFElementNode
 	case "img":
 		element = htmlBuildImage(node)
 	case "svg":
-		element, err = htmlBuildSvg(node)
+		element, err = htmlBuildSVG(node)
 	case "use-template":
 		element = htmlBuildUseTemplate(node)
 	case "create-template":
@@ -183,7 +183,7 @@ func htmlAppendInlineSectionChild(div *ElemDiv, child *html.Node, style *PDFText
 	case "img":
 		return true, div.Add(htmlBuildImage(child))
 	case "svg":
-		svg, err := htmlBuildSvg(child)
+		svg, err := htmlBuildSVG(child)
 		if err != nil {
 			return true, wrapHTMLNodeError(child, err)
 		}
@@ -309,7 +309,7 @@ func htmlAppendHeadingChild(heading PDFElementNode, child *html.Node, style *PDF
 		}
 		return addHeadingChild(heading, span)
 	case "svg":
-		svg, err := htmlBuildSvg(child)
+		svg, err := htmlBuildSVG(child)
 		if err != nil {
 			return false, wrapHTMLNodeError(child, err)
 		}
@@ -379,7 +379,7 @@ func htmlAppendParagraphElem(paragraph *ElemDiv, child *html.Node, style *PDFTex
 	case "img":
 		return paragraph.Add(htmlBuildImage(child))
 	case "svg":
-		svg, err := htmlBuildSvg(child)
+		svg, err := htmlBuildSVG(child)
 		if err != nil {
 			return wrapHTMLNodeError(child, err)
 		}

@@ -114,8 +114,8 @@ type (
 	ElemCreateTemplate struct{ baseElementNode }
 )
 
-// ElemSvg represents an inline <svg> vector graphic element.
-type ElemSvg struct {
+// ElemSVG represents an inline <svg> vector graphic element.
+type ElemSVG struct {
 	baseElementNode
 	RawMarkup string
 }
@@ -170,7 +170,7 @@ func (*ElemUl) isPDFNode()             {}
 func (*ElemOl) isPDFNode()             {}
 func (*ElemLi) isPDFNode()             {}
 func (*ElemImg) isPDFNode()            {}
-func (*ElemSvg) isPDFNode()            {}
+func (*ElemSVG) isPDFNode()            {}
 func (*ElemUseTemplate) isPDFNode()    {}
 func (*ElemCreateTemplate) isPDFNode() {}
 func (*ElemCurrencyValue) isPDFNode()  {}
@@ -198,7 +198,7 @@ func (e *ElemUl) ElementType() string             { return "ul" }
 func (e *ElemOl) ElementType() string             { return "ol" }
 func (e *ElemLi) ElementType() string             { return "li" }
 func (e *ElemImg) ElementType() string            { return "img" }
-func (e *ElemSvg) ElementType() string            { return "svg" }
+func (e *ElemSVG) ElementType() string            { return "svg" }
 func (e *ElemUseTemplate) ElementType() string    { return "use-template" }
 func (e *ElemCreateTemplate) ElementType() string { return "create-template" }
 func (e *ElemCurrencyValue) ElementType() string  { return "currency-value" }
@@ -327,8 +327,8 @@ func NewElemImg() *ElemImg {
 	return n
 }
 
-func NewElemSvg(rawMarkup string) *ElemSvg {
-	n := &ElemSvg{RawMarkup: rawMarkup}
+func NewElemSVG(rawMarkup string) *ElemSVG {
+	n := &ElemSVG{RawMarkup: rawMarkup}
 	n.owner = n
 	return n
 }
@@ -447,7 +447,7 @@ func (e *ElemImg) validateChild(_ PDFNode) error {
 	return errors.New("img may not have children")
 }
 
-func (e *ElemSvg) validateChild(_ PDFNode) error {
+func (e *ElemSVG) validateChild(_ PDFNode) error {
 	return errors.New("svg may not have children")
 }
 

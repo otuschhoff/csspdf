@@ -8,13 +8,13 @@ import (
 	"github.com/otuschhoff/csspdf/internal/svgpdf"
 )
 
-func (e *PDFTextEngine) layoutSvgNode(node *pdfdom.ElemSvg, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
+func (e *PDFTextEngine) layoutSVGNode(node *pdfdom.ElemSVG, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
 	style := parentStyle.Merge(node.ElementStyle())
 	doc, err := svgpdf.ParseString(node.RawMarkup, svgpdf.DefaultLimits())
 	if err != nil {
 		return nil, PDFTextMetrics{}, fmt.Errorf("parse inline svg: %w", err)
 	}
-	width, height, marginTop, marginBottom, err := resolveSvgDimensions(node, doc, box.Width)
+	width, height, marginTop, marginBottom, err := resolveSVGDimensions(node, doc, box.Width)
 	if err != nil {
 		return nil, PDFTextMetrics{}, err
 	}
@@ -39,7 +39,7 @@ func (e *PDFTextEngine) layoutSvgNode(node *pdfdom.ElemSvg, parentStyle PDFTextS
 	return plan, plan.metrics, nil
 }
 
-func resolveSvgDimensions(node *pdfdom.ElemSvg, doc *svgpdf.Document, availableWidth float64) (float64, float64, float64, float64, error) {
+func resolveSVGDimensions(node *pdfdom.ElemSVG, doc *svgpdf.Document, availableWidth float64) (float64, float64, float64, float64, error) {
 	intrinsicW, intrinsicH := doc.IntrinsicSize()
 	aspect := 1.0
 	if intrinsicW > 0 && intrinsicH > 0 {
@@ -72,7 +72,7 @@ func resolveSvgDimensions(node *pdfdom.ElemSvg, doc *svgpdf.Document, availableW
 	return width, height, marginTop, marginBottom, nil
 }
 
-func (e *PDFTextEngine) renderPlanSvg(plan *textPlan, shiftY float64) {
+func (e *PDFTextEngine) renderPlanSVG(plan *textPlan, shiftY float64) {
 	if plan.svgDoc == nil || plan.svgWidth <= 0 || plan.svgHeight <= 0 {
 		return
 	}

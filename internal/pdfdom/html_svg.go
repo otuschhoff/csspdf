@@ -9,12 +9,12 @@ import (
 	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 )
 
-func htmlBuildSvg(n *html.Node) (*ElemSvg, error) {
+func htmlBuildSVG(n *html.Node) (*ElemSVG, error) {
 	var buf bytes.Buffer
 	if err := html.Render(&buf, n); err != nil {
 		return nil, fmt.Errorf("serialize svg node: %w", err)
 	}
-	svg := NewElemSvg(buf.String())
+	svg := NewElemSVG(buf.String())
 	htmlSetAttrs(svg, n.Attr)
 	return svg, nil
 }
@@ -45,7 +45,7 @@ func htmlBuildCreateTemplate(n *html.Node, options ParseOptions) (*ElemCreateTem
 		case "img":
 			content = htmlBuildImage(child)
 		case "svg":
-			content, err = htmlBuildSvg(child)
+			content, err = htmlBuildSVG(child)
 		case "use-template":
 			content = htmlBuildUseTemplate(child)
 		default:

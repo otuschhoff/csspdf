@@ -11,7 +11,9 @@ Provide a reusable Go library that renders PDFs from declarative assets:
 ## Layers
 
 - Public engine: csspdf
-- Rendering internals: internal/pdfrender, internal/pdfdom, internal/templating, internal/flowrender
+- Rendering internals: internal/pdfrender, internal/svgpdf, internal/pdfdom, internal/templating, internal/flowrender
+- Support leaves: internal/format, internal/i18n, internal/limit, internal/fileout
+- Diagnostics: internal/pdfdump
 - Reference profile and assets: examples/layered
 - PDF backend dependency: github.com/otuschhoff/gofpdf
 

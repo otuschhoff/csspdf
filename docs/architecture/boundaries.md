@@ -24,11 +24,21 @@ that are enforced by `scripts/check-maintainability.sh`.
 - No public API or orchestration dependencies.
 
 - `internal/pdfrender`
-- Low-level PDF/layout rendering primitives.
+- Low-level PDF/layout rendering primitives, document flow, tables, text engine,
+  and built-in vector templates.
+
+- `internal/svgpdf`
+- Native SVG-to-PDF vector compiler (Form XObjects via `gofpdf`).
+- Leaf package; must not import root `csspdf`, `internal/pdfdom`,
+  `internal/pdfrender`, or `internal/templating`.
 
 - `internal/format` and `internal/i18n`
 - Generic formatting and translation support.
 - No dependency on rendering orchestration.
+
+- `internal/limit`
+- Shared sentinel error for complexity and resource budget enforcement.
+- Leaf package with no internal imports.
 
 - `internal/pdfdump`
 - Diagnostic PDF inspection used by repository commands.
@@ -45,8 +55,10 @@ that are enforced by `scripts/check-maintainability.sh`.
 
 ## Enforced Import Rules
 
-- `internal/templating` must not import:
-- `internal/pdfrender`
+- `internal/templating` must not import `internal/pdfrender`
+- `internal/fileout` must not import `github.com/otuschhoff/csspdf`
+- `internal/svgpdf` must not import `github.com/otuschhoff/csspdf`
+- `internal/limit` must not import `github.com/otuschhoff/csspdf`
 
 - `examples/` contains reference profile data and assets, not a Go package or
 	a dependency layer.

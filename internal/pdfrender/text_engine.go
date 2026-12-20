@@ -32,7 +32,7 @@ type (
 	PDFTextNode     = pdfdom.PDFTextNode
 	ElemBr          = pdfdom.ElemBr
 	ElemImg         = pdfdom.ElemImg
-	ElemSvg         = pdfdom.ElemSvg
+	ElemSVG         = pdfdom.ElemSVG
 )
 
 // PDFTextMetrics contains calculated dimensions and rendering metadata.
@@ -166,8 +166,8 @@ func (e *PDFTextEngine) layoutNode(node PDFNode, parentStyle PDFTextStyle, box P
 		}, PDFTextMetrics{}, nil
 	case *ElemImg:
 		return e.layoutImageNode(n, parentStyle, box)
-	case *ElemSvg:
-		return e.layoutSvgNode(n, parentStyle, box)
+	case *ElemSVG:
+		return e.layoutSVGNode(n, parentStyle, box)
 	case *pdfdom.ElemCurrencyValue:
 		return e.layoutValueNode(n.Format(e.formatter), n.ElementStyle(), parentStyle, box)
 	case *pdfdom.ElemDateValue:
