@@ -121,23 +121,6 @@ func (p *pathParser) nextFlag() (bool, bool) {
 	return ch == '1', true
 }
 
-func lookupPathCommandHandler(upper byte) (func(*pathParser, bool) error, bool) {
-	handlers := map[byte]func(*pathParser, bool) error{
-		'M': (*pathParser).execMove,
-		'L': (*pathParser).execLine,
-		'H': (*pathParser).execHoriz,
-		'V': (*pathParser).execVert,
-		'C': (*pathParser).execCubic,
-		'S': (*pathParser).execSmoothCubic,
-		'Q': (*pathParser).execQuad,
-		'T': (*pathParser).execSmoothQuad,
-		'A': (*pathParser).execArc,
-		'Z': func(p *pathParser, _ bool) error { return p.execClose() },
-	}
-	h, ok := handlers[upper]
-	return h, ok
-}
-
 func (p *pathParser) execCommand(cmd byte) error {
 	if err := p.bumpCommands(); err != nil {
 		return err
@@ -147,11 +130,48 @@ func (p *pathParser) execCommand(cmd byte) error {
 	if rel {
 		upper = cmd - 'a' + 'A'
 	}
-	handler, ok := lookupPathCommandHandler(upper)
-	if !ok {
-		return fmt.Errorf("svg path: unsupported command %q", cmd)
+	if handled, err := p.execLinearCmd(upper, rel); handled {
+		return err
 	}
-	return handler(p, rel)
+	if handled, err := p.execCurveCmd(upper, rel); handled {
+		return err
+	}
+	return fmt.Errorf("svg path: unsupported command %q", cmd)
+}
+
+func (p *pathParser) execLinearCmd(upper byte, rel bool) (bool, error) {
+	switch upper {
+	case 'M':
+		return true, p.execMove(rel)
+	case 'L':
+		return true, p.execLine(rel)
+	case 'H':
+		return true, p.execHoriz(rel)
+	case 'V':
+		return true, p.execVert(rel)
+	case 'Z':
+		p.execClose()
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
+func (p *pathParser) execCurveCmd(upper byte, rel bool) (bool, error) {
+	switch upper {
+	case 'C':
+		return true, p.execCubic(rel)
+	case 'S':
+		return true, p.execSmoothCubic(rel)
+	case 'Q':
+		return true, p.execQuad(rel)
+	case 'T':
+		return true, p.execSmoothQuad(rel)
+	case 'A':
+		return true, p.execArc(rel)
+	default:
+		return false, nil
+	}
 }
 
 func (p *pathParser) execMove(rel bool) error {
@@ -339,11 +359,10 @@ func (p *pathParser) execArc(rel bool) error {
 	return nil
 }
 
-func (p *pathParser) execClose() error {
+func (p *pathParser) execClose() {
 	p.segs = append(p.segs, pathSegment{kind: segClose})
 	p.curX, p.curY = p.subX, p.subY
 	p.lastCmd = 'Z'
-	return nil
 }
 
 // arcToCubicSegments converts an SVG elliptical arc from (x1, y1) to (x2, y2)

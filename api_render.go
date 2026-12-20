@@ -52,17 +52,40 @@ func RenderToWriterContext(ctx context.Context, input RenderInput, out io.Writer
 	if err = ctx.Err(); err != nil {
 		return fmt.Errorf("render canceled before preparation: %w", err)
 	}
-	artifact, err := buildArtifactContext(ctx, input, limits)
-	if err != nil {
-		return diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
+	return runWithPanicRecovery(func() error {
+		artifact, buildErr := buildArtifactContext(ctx, input, limits)
+		if buildErr != nil {
+			return diagnostic(diagnosticCode(buildErr, DiagnosticInvalidInput), "preparation", buildErr)
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("render canceled before emission: %w", ctxErr)
+		}
+		if emitErr := emitArtifactContext(ctx, artifact, out, limits.OutputBytes); emitErr != nil {
+			return diagnostic(diagnosticCode(emitErr, DiagnosticOutput), "emission", emitErr)
+		}
+		return nil
+	})
+}
+
+func runWithPanicRecovery(fn func() error) error {
+	var panicVal any
+	var fnErr error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicVal = r
+			}
+		}()
+		fnErr = fn()
+	}()
+	if panicVal != nil {
+		return &DiagnosticError{
+			Code:  DiagnosticLayout,
+			Stage: "panic",
+			Err:   fmt.Errorf("unexpected panic during render: %v", panicVal),
+		}
 	}
-	if err = ctx.Err(); err != nil {
-		return fmt.Errorf("render canceled before emission: %w", err)
-	}
-	if err = emitArtifactContext(ctx, artifact, out, limits.OutputBytes); err != nil {
-		return diagnostic(diagnosticCode(err, DiagnosticOutput), "emission", err)
-	}
-	return nil
+	return fnErr
 }
 
 // RenderToBytes renders and returns a complete PDF byte slice.

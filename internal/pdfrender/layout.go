@@ -13,6 +13,7 @@ import (
 	"github.com/otuschhoff/csspdf/internal/format"
 	"github.com/otuschhoff/csspdf/internal/i18n"
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
+	"github.com/otuschhoff/csspdf/internal/svgpdf"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
@@ -49,6 +50,7 @@ type LayoutPDF struct {
 	namedTemplates        map[string]gofpdf.Template
 	ctx                   context.Context
 	maxPages              int
+	svgLimits             svgpdf.Limits
 }
 
 type layoutPageAssets struct {
@@ -103,6 +105,7 @@ func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i
 	firstAssets := buildLayoutPageAssets(firstPage.Width, firstPage.Height)
 
 	tableRenderer := NewTableRenderer(pdf, formatter)
+	tableRenderer.SetContext(ctx)
 
 	return &LayoutPDF{
 		PDF:                pdf,
@@ -125,11 +128,14 @@ func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i
 		templateFactories: normalizedTemplateFactories(options.TemplateFactories),
 		ctx:               ctx,
 		maxPages:          options.MaxPages,
+		svgLimits:         options.SVGLimits,
 	}, nil
 }
 
 func (l *LayoutPDF) newTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
 	engine := NewPDFTextEngine(pdf, i18n)
+	engine.SetContext(l.ctx)
+	engine.SetSVGLimits(l.svgLimits)
 	engine.SetValueFormatter(l.Formatter)
 	engine.SetImageSearchDirs(l.imageSearchDirs)
 	engine.SetImageLoader(l.imageLoader)

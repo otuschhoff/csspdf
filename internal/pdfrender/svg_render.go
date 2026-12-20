@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/otuschhoff/gofpdf"
+
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	"github.com/otuschhoff/csspdf/internal/svgpdf"
 )
 
 func (e *PDFTextEngine) layoutSVGNode(node *pdfdom.ElemSVG, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
 	style := parentStyle.Merge(node.ElementStyle())
-	doc, err := svgpdf.ParseString(node.RawMarkup, svgpdf.DefaultLimits())
+	doc, err := e.parseSVGCached(node.RawMarkup)
 	if err != nil {
 		return nil, PDFTextMetrics{}, fmt.Errorf("parse inline svg: %w", err)
 	}
@@ -32,11 +34,29 @@ func (e *PDFTextEngine) layoutSVGNode(node *pdfdom.ElemSVG, parentStyle PDFTextS
 		lineHeight: style.FontSize * style.LineHeight,
 		metrics:    PDFTextMetrics{Width: width, Height: marginTop + height + marginBottom, LineCount: 1},
 		children:   []*textPlan{},
+		svgRaw:     node.RawMarkup,
 		svgDoc:     doc,
 		svgWidth:   width,
 		svgHeight:  height,
 	}
 	return plan, plan.metrics, nil
+}
+
+func (e *PDFTextEngine) parseSVGCached(raw string) (*svgpdf.Document, error) {
+	if e.svgDocCache != nil {
+		if cached, ok := e.svgDocCache[raw]; ok {
+			return cached, nil
+		}
+	}
+	doc, err := svgpdf.ParseString(raw, e.svgLimits)
+	if err != nil {
+		return nil, fmt.Errorf("parse inline svg: %w", err)
+	}
+	if e.svgDocCache == nil {
+		e.svgDocCache = make(map[string]*svgpdf.Document)
+	}
+	e.svgDocCache[raw] = doc
+	return doc, nil
 }
 
 func resolveSVGDimensions(node *pdfdom.ElemSVG, doc *svgpdf.Document, availableWidth float64) (float64, float64, float64, float64, error) {
@@ -72,23 +92,37 @@ func resolveSVGDimensions(node *pdfdom.ElemSVG, doc *svgpdf.Document, availableW
 	return width, height, marginTop, marginBottom, nil
 }
 
-func (e *PDFTextEngine) renderPlanSVG(plan *textPlan, shiftY float64) {
+func (e *PDFTextEngine) renderPlanSVG(plan *textPlan, shiftY float64) error {
 	if plan.svgDoc == nil || plan.svgWidth <= 0 || plan.svgHeight <= 0 {
-		return
+		return nil
 	}
-	e.svgSeq++
-	opts := svgpdf.Options{
-		Limits:       svgpdf.DefaultLimits(),
-		TemplateName: fmt.Sprintf("InlineSVG-%d", e.svgSeq),
-		DefaultFont:  svgpdf.FontSelection{Family: e.defaultStyle.FontFace, Style: e.defaultStyle.FontStyle},
-		ResolveFont:  svgFontResolver(e.defaultStyle),
-		ImageLoader:  svgImageLoader(e.imageLoader),
-	}
-	if err := svgpdf.RenderToBox(e.pdf, plan.svgDoc, plan.box.X, plan.box.Y+shiftY, plan.svgWidth, plan.svgHeight, opts); err != nil {
-		if e.pdf.Error() == nil {
-			e.pdf.SetError(err)
+	cacheKey := e.defaultStyle.FontFace + "\x00" + e.defaultStyle.FontStyle + "\x00" + plan.svgRaw
+	tpl, ok := e.svgTplCache[cacheKey]
+	if !ok {
+		e.svgSeq++
+		opts := svgpdf.Options{
+			Context:      e.ctx,
+			Limits:       e.svgLimits,
+			TemplateName: fmt.Sprintf("InlineSVG-%d", e.svgSeq),
+			DefaultFont:  svgpdf.FontSelection{Family: e.defaultStyle.FontFace, Style: e.defaultStyle.FontStyle},
+			ResolveFont:  svgFontResolver(e.defaultStyle),
+			ImageLoader:  svgImageLoader(e.imageLoader),
 		}
+		var err error
+		tpl, err = svgpdf.CreateTemplate(e.pdf, plan.svgDoc, opts)
+		if err != nil {
+			return fmt.Errorf("render inline svg: %w", err)
+		}
+		if e.svgTplCache == nil {
+			e.svgTplCache = make(map[string]gofpdf.Template)
+		}
+		e.svgTplCache[cacheKey] = tpl
 	}
+	e.pdf.UseTemplateScaled(tpl, gofpdf.PointType{X: plan.box.X, Y: plan.box.Y + shiftY}, gofpdf.SizeType{Wd: plan.svgWidth, Ht: plan.svgHeight})
+	if err := e.pdf.Error(); err != nil {
+		return fmt.Errorf("place inline svg template: %w", err)
+	}
+	return nil
 }
 
 func svgFontResolver(defaultStyle PDFTextStyle) svgpdf.FontResolver {

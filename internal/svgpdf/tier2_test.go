@@ -2,7 +2,9 @@ package svgpdf
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -209,5 +211,40 @@ func TestPatternTileLimitAndMarkerCycle(t *testing.T) {
 	pdf2 := newTestPDF()
 	if renderErr := RenderToBox(pdf2, cDoc, 0, 0, 20, 20, Options{}); renderErr == nil || !strings.Contains(renderErr.Error(), "cycle") {
 		t.Fatalf("expected marker cycle error, got: %v", renderErr)
+	}
+}
+
+func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
+	t.Parallel()
+
+	// Style byte budget
+	bigStyle := `<svg viewBox="0 0 10 10"><style>` + strings.Repeat("rect{fill:#000}", 20) + `</style><rect width="10" height="10"/></svg>`
+	if _, err := ParseString(bigStyle, Limits{MaxStyleBytes: 32}); err == nil || !strings.Contains(err.Error(), "bytes limit") {
+		t.Fatalf("expected style byte limit error, got: %v", err)
+	}
+
+	// Image pixel budget (2x2 = 4 pixels > limit 2)
+	pngBytes := makeTinyPNG(t)
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
+	imgSVG := `<svg viewBox="0 0 10 10"><image width="10" height="10" href="` + dataURI + `"/></svg>`
+	imgDoc, err := ParseString(imgSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString imgSVG failed: %v", err)
+	}
+	pdf := newTestPDF()
+	if renderErr := RenderToBox(pdf, imgDoc, 0, 0, 10, 10, Options{Limits: Limits{MaxImagePixels: 2}}); renderErr == nil || !strings.Contains(renderErr.Error(), "max pixels") {
+		t.Fatalf("expected max pixels error, got: %v", renderErr)
+	}
+
+	// Canceled context
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	simpleDoc, err := ParseString(`<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString simpleDoc failed: %v", err)
+	}
+	pdf2 := newTestPDF()
+	if renderErr := RenderToBox(pdf2, simpleDoc, 0, 0, 10, 10, Options{Context: ctx}); !errors.Is(renderErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled error, got: %v", renderErr)
 	}
 }

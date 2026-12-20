@@ -58,8 +58,8 @@ func (r *renderer) drawTextRun(text string, x, y float64, style renderStyle) flo
 
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
-	if alpha < 0.999 {
-		r.tpl.SetAlpha(alpha, "Normal")
+	if alpha < opaqueAlphaThreshold {
+		r.tpl.SetAlpha(alpha, blendModeNormal)
 	}
 	r.selectFont(style)
 	r.tpl.SetTextColor(int(fillCol.R), int(fillCol.G), int(fillCol.B))
@@ -108,6 +108,15 @@ func emitPathSegments(t *gofpdf.Tpl, segs []pathSegment) {
 			t.ClosePath()
 		}
 	}
+}
+
+func emitClipPath(t *gofpdf.Tpl, segs []pathSegment, evenOdd bool) {
+	emitPathSegments(t, segs)
+	if evenOdd {
+		t.RawWriteStr("W* n")
+		return
+	}
+	t.RawWriteStr("W n")
 }
 
 func transformSegments(segs []pathSegment, m Matrix) []pathSegment {

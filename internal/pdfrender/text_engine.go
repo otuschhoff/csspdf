@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -46,12 +47,16 @@ type PDFTextMetrics struct {
 // PDFTextEngine hides low-level PDF calls and renders declarative PDFNode trees.
 type PDFTextEngine struct {
 	pdf             *gofpdf.Fpdf
+	ctx             context.Context
 	i18n            Translator
 	formatter       pdfdom.ValueFormatter
 	defaultStyle    PDFTextStyle
 	glyphs          *FontGlyphRegistry
 	imageSearchDirs []string
 	svgSeq          int
+	svgLimits       svgpdf.Limits
+	svgDocCache     map[string]*svgpdf.Document
+	svgTplCache     map[string]gofpdf.Template
 	imageLoader     ImageLoader
 }
 
@@ -66,8 +71,24 @@ func NewPDFTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
 			Align:      TextAlignLeft,
 			LineHeight: 1.2,
 		},
-		glyphs: NewFontGlyphRegistry(),
+		glyphs:      NewFontGlyphRegistry(),
+		svgDocCache: make(map[string]*svgpdf.Document),
+		svgTplCache: make(map[string]gofpdf.Template),
 	}
+}
+
+func (e *PDFTextEngine) SetContext(ctx context.Context) {
+	if e == nil {
+		return
+	}
+	e.ctx = ctx
+}
+
+func (e *PDFTextEngine) SetSVGLimits(limits svgpdf.Limits) {
+	if e == nil {
+		return
+	}
+	e.svgLimits = limits
 }
 
 func (e *PDFTextEngine) SetImageSearchDirs(paths []string) {
@@ -123,7 +144,9 @@ func (e *PDFTextEngine) RenderInBox(node PDFNode, box *PDFTextBox) (PDFTextMetri
 	if err != nil {
 		return PDFTextMetrics{}, err
 	}
-	e.renderPlan(planned)
+	if err := e.renderPlan(planned); err != nil {
+		return PDFTextMetrics{}, err
+	}
 	return metrics, nil
 }
 
@@ -138,6 +161,7 @@ type textPlan struct {
 	imageData        []byte
 	imageType        string
 	imageWidth       float64
+	svgRaw           string
 	svgDoc           *svgpdf.Document
 	svgWidth         float64
 	svgHeight        float64

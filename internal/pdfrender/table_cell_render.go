@@ -7,6 +7,15 @@ import (
 	"strings"
 )
 
+const (
+	defaultBadgePaddingX     = 8.0
+	defaultBadgePaddingY     = 4.0
+	defaultSubTextLineHeight = 1.2
+	minSubTextFontSize       = 7.0
+	defaultRowBorderGray     = 153
+	defaultRowBorderWidth    = 0.5
+)
+
 func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding float64) {
 	if cell == nil {
 		return
@@ -67,13 +76,13 @@ func (tr *TableRenderer) measureSubTextHeight(cell *CellDef, contentWidth, mainS
 	}
 	size := cell.SubFontSize
 	if size <= 0 {
-		size = math.Max(7, mainSize-3)
+		size = math.Max(minSubTextFontSize, mainSize-3)
 	}
 	face := firstNonEmpty(cell.SubFontFace, cell.FontFace, defaultTableFontFace)
 	tr.pdf.SetFont(normalizeTableFontFace(face), normalizeTableFontStyle(cell.SubFontStyle), size)
 	lines := tr.wrapTextLines(cell.SubText, contentWidth, cell.NoWrap)
 	tr.applyCellStyle(cell)
-	return float64(len(lines)) * size * 1.2
+	return float64(len(lines)) * size * defaultSubTextLineHeight
 }
 
 func (tr *TableRenderer) drawCellBadge(cell *CellDef, lines []string, align string, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeightMul float64) (float64, float64) {
@@ -85,11 +94,11 @@ func (tr *TableRenderer) drawCellBadge(cell *CellDef, lines []string, align stri
 	}
 	padX := cell.BadgePaddingX
 	if padX <= 0 {
-		padX = 8
+		padX = defaultBadgePaddingX
 	}
 	padY := cell.BadgePaddingY
 	if padY <= 0 {
-		padY = 4
+		padY = defaultBadgePaddingY
 	}
 	badgeW := math.Min(maxLineW+2*padX, width)
 	badgeH := float64(len(lines))*fontSize*lineHeightMul + 2*padY
@@ -136,14 +145,14 @@ func (tr *TableRenderer) renderCellSubText(cell *CellDef, align string, x, width
 	color := firstNonEmpty(cell.SubFontColor, cell.FontColor, "#666")
 	size := cell.SubFontSize
 	if size <= 0 {
-		size = math.Max(7, mainSize-3)
+		size = math.Max(minSubTextFontSize, mainSize-3)
 	}
 	tr.pdf.SetFont(normalizeTableFontFace(face), normalizeTableFontStyle(cell.SubFontStyle), size)
 	if len(color) >= 4 && color[0] == '#' {
 		red, green, blue := tr.tableColor(color)
 		tr.pdf.SetTextColor(red, green, blue)
 	}
-	tr.renderCellTextLines(cell.SubText, align, cell.NoWrap, x, width, left, right, contentWidth, baseline, size*1.2)
+	tr.renderCellTextLines(cell.SubText, align, cell.NoWrap, x, width, left, right, contentWidth, baseline, size*defaultSubTextLineHeight)
 }
 
 func firstNonEmpty(values ...string) string {
@@ -236,26 +245,34 @@ func normalizeTableFontStyle(style string) string {
 	if up == "NORMAL" {
 		return ""
 	}
-	fields := strings.Fields(strings.NewReplacer(",", " ", ";", " ", "|", " ").Replace(up))
-	if len(fields) == 0 {
-		fields = []string{up}
-	}
 	var markers strings.Builder
-	markerByField := map[string]string{
-		"B": "B", "BOLD": "B", "700": "B", "800": "B", "900": "B",
-		"I": "I", "ITALIC": "I", "OBLIQUE": "I",
-		"U": "U", "UNDERLINE": "U",
-	}
-	var markersSb414 strings.Builder
-	for _, field := range fields {
-		if marker := markerByField[field]; marker != "" {
-			markersSb414.WriteString(marker)
+	for _, field := range splitStyleFields(up) {
+		if marker := tableFontStyleMarker(field); marker != "" {
+			markers.WriteString(marker)
 		} else if strings.Trim(field, "BIU") == "" {
 			markers.WriteString(field)
 		}
 	}
-	markers.WriteString(markersSb414.String())
 	return orderedTableFontStyle(markers.String())
+}
+
+func splitStyleFields(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == ',' || r == ';' || r == '|'
+	})
+}
+
+func tableFontStyleMarker(field string) string {
+	switch field {
+	case "B", "BOLD", "700", "800", "900":
+		return "B"
+	case "I", "ITALIC", "OBLIQUE":
+		return "I"
+	case "U", "UNDERLINE":
+		return "U"
+	default:
+		return ""
+	}
 }
 
 func orderedTableFontStyle(markers string) string {
@@ -310,8 +327,8 @@ func (tr *TableRenderer) drawRowBackground(x, y, width, height float64, bgColor 
 		style = "F"
 	}
 	if drawStroke {
-		tr.pdf.SetDrawColor(153, 153, 153)
-		tr.pdf.SetLineWidth(0.5)
+		tr.pdf.SetDrawColor(defaultRowBorderGray, defaultRowBorderGray, defaultRowBorderGray)
+		tr.pdf.SetLineWidth(defaultRowBorderWidth)
 		if style == "F" {
 			style = "FD"
 		} else {

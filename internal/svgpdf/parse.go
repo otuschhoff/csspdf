@@ -47,7 +47,9 @@ func ParseHTMLNode(svgNode *html.Node, limits Limits) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	applyEmbeddedStylesheets(svgNode, nodeMap)
+	if err := applyEmbeddedStylesheets(svgNode, nodeMap, lim.MaxStyleBytes); err != nil {
+		return nil, err
+	}
 	indexDefinitionsTree(doc, root)
 	doc.Root = root
 	populateRootMetrics(doc, root)

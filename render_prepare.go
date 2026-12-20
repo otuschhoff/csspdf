@@ -10,6 +10,7 @@ import (
 	"github.com/otuschhoff/csspdf/internal/flowrender"
 	"github.com/otuschhoff/csspdf/internal/format"
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
+	"github.com/otuschhoff/csspdf/internal/svgpdf"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
@@ -131,7 +132,14 @@ func (b *artifactBuilder) prepareLayout(assets Assets, fonts []pdfrender.FontReg
 	layout, err := pdfrender.NewLayoutPDFWithOptions(defaultPage, firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
 		FontRegistrations: fonts, ImageSearchDirs: resolveImageSearchDirs(b.input),
 		ImageLoader: confinedImageLoader(b.ctx, b.input, b.limits), StrictRenderErrors: !b.input.AllowPartialRender,
-		Context: b.ctx, MaxPages: b.limits.Pages, TemplateFactories: legacyProfileTemplateFactories(), MetadataTime: metadataTime,
+		Context: b.ctx, MaxPages: b.limits.Pages,
+		SVGLimits: svgpdf.Limits{
+			MaxNodes:       b.limits.Nodes,
+			MaxDepth:       b.limits.Depth,
+			MaxImageBytes:  b.limits.ImageBytes,
+			MaxImagePixels: b.limits.ImagePixels,
+		},
+		TemplateFactories: legacyProfileTemplateFactories(), MetadataTime: metadataTime,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initialize PDF layout: %w", err)
@@ -175,6 +183,10 @@ func (b *artifactBuilder) renderArtifact(layout *pdfrender.LayoutPDF, assets Ass
 	if err != nil {
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
 	}
+	return b.renderArtifactWithPrepared(layout, assets, prepared, sourceData)
+}
+
+func (b *artifactBuilder) renderArtifactWithPrepared(layout *pdfrender.LayoutPDF, assets Assets, prepared *flowrender.PreparedFlow, sourceData map[string]any) (*renderArtifact, error) {
 	layout.SetWarningFunc(b.warnf)
 	layout.StartFlow()
 	layout.SetDeferFlowPageNum(true)

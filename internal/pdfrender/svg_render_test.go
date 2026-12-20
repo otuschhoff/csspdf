@@ -2,6 +2,8 @@ package pdfrender
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"math"
 	"testing"
 
@@ -82,7 +84,31 @@ func TestTextEngineLayoutAndRenderSVG(t *testing.T) {
 	if len(bands) != 1 {
 		t.Fatalf("expected 1 vertical band for SVG plan, got %d", len(bands))
 	}
-	engine.renderPlanWindow(plan, 30, 0, 100, 30)
+	if winErr := engine.renderPlanWindow(plan, 30, 0, 100, 30); winErr != nil {
+		t.Fatalf("renderPlanWindow failed: %v", winErr)
+	}
+
+	// Verify repeated identical SVG reuses cached parsed document and Form XObject template.
+	if _, repErr := engine.RenderInBox(svgNode, &PDFTextBox{X: 20, Y: 90, Width: 200, Fit: TextFitWrap}); repErr != nil {
+		t.Fatalf("second RenderInBox failed: %v", repErr)
+	}
+	if len(engine.svgTplCache) != 1 {
+		t.Fatalf("expected 1 cached SVG Form XObject template, got %d", len(engine.svgTplCache))
+	}
+
+	// Verify TableRenderer respects canceled context.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	tr := NewTableRenderer(pdf, nil)
+	tr.SetContext(ctx)
+	tblErr := tr.RenderTable(&TableDef{
+		Width:   100,
+		Columns: []ColumnDef{{Width: 100}},
+		Rows:    []RowDef{{Cells: []CellDef{{Text: "row"}}}},
+	})
+	if !errors.Is(tblErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled from TableRenderer, got: %v", tblErr)
+	}
 
 	reg := NewFontGlyphRegistry()
 	reg.Record("Helvetica", "AB")
