@@ -179,9 +179,5 @@ func applySpanBorder(style *PDFTextStyle, value string) {
 }
 
 func emptyTextStyle(style *PDFTextStyle) bool {
-	return style.FontFace == "" && style.FontStyle == "" && style.FontSize == 0 && style.FontColor == "" &&
-		style.Align == "" && style.LineHeight == 0 && style.BackgroundColor == "" && style.BorderColor == "" &&
-		style.BorderStyle == "" && style.BorderWidth == 0 && style.BorderRadius == 0 &&
-		style.PaddingTop == 0 && style.PaddingRight == 0 && style.PaddingBottom == 0 && style.PaddingLeft == 0 &&
-		!style.FontStyleSet
+	return *style == PDFTextStyle{}
 }

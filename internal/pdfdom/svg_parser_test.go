@@ -36,7 +36,7 @@ func TestParseHTMLDocFlowWithInlineSVG(t *testing.T) {
 		t.Fatalf("expected 5 root elements, got %d", len(elements))
 	}
 
-	hero, ok := elements[0].(*ElemSvg)
+	hero, ok := elements[0].(*ElemSVG)
 	if !ok {
 		t.Fatalf("expected elements[0] to be *ElemSvg, got %T", elements[0])
 	}
@@ -57,7 +57,7 @@ func TestParseHTMLDocFlowWithInlineSVG(t *testing.T) {
 	if !ok || len(div.ElementChildren()) < 2 {
 		t.Fatalf("expected div with svg child, got %T (%d children)", elements[1], len(div.ElementChildren()))
 	}
-	if _, isSvg := div.ElementChildren()[1].(*ElemSvg); !isSvg {
+	if _, isSvg := div.ElementChildren()[1].(*ElemSVG); !isSvg {
 		t.Fatalf("expected second div child to be *ElemSvg, got %T", div.ElementChildren()[1])
 	}
 
@@ -65,7 +65,7 @@ func TestParseHTMLDocFlowWithInlineSVG(t *testing.T) {
 	if !ok || len(pDiv.ElementChildren()) < 2 {
 		t.Fatalf("expected paragraph div with svg child, got %T", elements[2])
 	}
-	if _, isSvg := pDiv.ElementChildren()[1].(*ElemSvg); !isSvg {
+	if _, isSvg := pDiv.ElementChildren()[1].(*ElemSVG); !isSvg {
 		t.Fatalf("expected second paragraph child to be *ElemSvg, got %T", pDiv.ElementChildren()[1])
 	}
 
@@ -76,7 +76,7 @@ func TestParseHTMLDocFlowWithInlineSVG(t *testing.T) {
 	tbody := table.ElementChildren()[0].(*ElemTbody)
 	tr := tbody.ElementChildren()[0].(*ElemTr)
 	td := tr.ElementChildren()[0].(*ElemTd)
-	if _, isSvg := td.ElementChildren()[0].(*ElemSvg); !isSvg {
+	if _, isSvg := td.ElementChildren()[0].(*ElemSVG); !isSvg {
 		t.Fatalf("expected table cell child to be *ElemSvg, got %T", td.ElementChildren()[0])
 	}
 
@@ -84,7 +84,7 @@ func TestParseHTMLDocFlowWithInlineSVG(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected create-template, got %T", elements[4])
 	}
-	if _, isSvg := tpl.ElementChildren()[0].(*ElemSvg); !isSvg {
+	if _, isSvg := tpl.ElementChildren()[0].(*ElemSVG); !isSvg {
 		t.Fatalf("expected create-template child to be *ElemSvg, got %T", tpl.ElementChildren()[0])
 	}
 }

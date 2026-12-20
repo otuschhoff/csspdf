@@ -148,7 +148,7 @@ func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, boo
 	case "br":
 		return NewElemBr(), true, nil
 	case "svg":
-		built, err = htmlBuildSvg(node)
+		built, err = htmlBuildSVG(node)
 	case "span", "div", "p":
 		built, err = htmlBuildSpan(node, options)
 	case "ul":
