@@ -53,8 +53,9 @@ current tree.
 
 Published release notes retain stable paths:
 
-- Current release: [v0.3.5](releases/v0.3.5.md)
-- Previous release: [v0.3.4](releases/v0.3.4.md)
+- Current release: [v0.3.6](releases/v0.3.6.md)
+- Previous release: [v0.3.5](releases/v0.3.5.md)
+- Earlier release: [v0.3.4](releases/v0.3.4.md)
 - Earlier release: [v0.3.3](releases/v0.3.3.md)
 - Earlier release: [v0.3.2](releases/v0.3.2.md)
 - Earlier release: [v0.3.1](releases/v0.3.1.md)
