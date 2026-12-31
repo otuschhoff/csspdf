@@ -24,9 +24,14 @@ var normalizedHTMLAttributes = map[string]string{
 	"padding-bottom": "paddingBottom", "padding-left": "paddingLeft", "background-color": "backgroundColor",
 	"border-width": "borderWidth", "border-style": "borderStyle", "border-color": "borderColor",
 	"border-top": "borderTop", "border-right": "borderRight", "border-bottom": "borderBottom", "border-left": "borderLeft",
-	"border-radius": "borderRadius", "vertical-align": "verticalAlign",
-	"margin-top": "marginTop", "margin-bottom": "marginBottom", "break-before": "breakBefore",
-	"break-after": "breakAfter", "break-inside": "breakInside", "white-space": "whiteSpace", "table-layout": "tableLayout",
+	"border-radius": "borderRadius", "border-collapse": "borderCollapse", "border-spacing": "borderSpacing",
+	"vertical-align": "verticalAlign",
+	"margin-top":     "marginTop", "margin-right": "marginRight", "margin-bottom": "marginBottom", "margin-left": "marginLeft",
+	"max-width": "maxWidth", "max-height": "maxHeight",
+	"line-height": "lineHeight", "text-decoration": "textDecoration", "text-transform": "textTransform", "letter-spacing": "letterSpacing",
+	"justify-content": "justifyContent", "align-items": "alignItems",
+	"break-before": "breakBefore", "break-after": "breakAfter", "break-inside": "breakInside",
+	"white-space": "whiteSpace", "table-layout": "tableLayout",
 }
 
 func htmlBuildSpan(n *html.Node, options ParseOptions) (*PDFTextNode, error) {
@@ -104,10 +109,65 @@ func applySpanFontAttribute(style *PDFTextStyle, attribute html.Attribute) (bool
 		style.FontColor = attribute.Val
 	case "align":
 		style.Align = htmlNormaliseTextAlign(attribute.Val)
+	case "line-height", "lineHeight":
+		if err := applySpanLineHeight(style, attribute.Val); err != nil {
+			return true, err
+		}
+	case "text-decoration", "textDecoration":
+		style.TextDecoration = strings.ToLower(strings.TrimSpace(attribute.Val))
+	case "text-transform", "textTransform":
+		style.TextTransform = strings.ToLower(strings.TrimSpace(attribute.Val))
+	case "letter-spacing", "letterSpacing":
+		if err := applySpanLetterSpacing(style, attribute.Val); err != nil {
+			return true, err
+		}
 	default:
 		return false, nil
 	}
 	return true, nil
+}
+
+func applySpanLineHeight(style *PDFTextStyle, raw string) error {
+	trimmed := strings.TrimSpace(strings.ToLower(raw))
+	if trimmed == "" || trimmed == "normal" {
+		return nil
+	}
+	// Check if explicit unit (pt/px/mm/cm/in) vs unitless multiplier or percentage.
+	if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
+		if v, ok := tmpl.ParseLengthValue(pctRaw); ok && v > 0 {
+			style.LineHeight = v / 100.0
+			return nil
+		}
+		return errors.New("line-height percentage must be positive")
+	}
+	hasUnit := strings.HasSuffix(trimmed, "pt") || strings.HasSuffix(trimmed, "px") ||
+		strings.HasSuffix(trimmed, "mm") || strings.HasSuffix(trimmed, "cm") || strings.HasSuffix(trimmed, "in")
+	value, ok := tmpl.ParseLengthValue(trimmed)
+	if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 {
+		return errors.New("line-height must be a positive finite number or length")
+	}
+	if hasUnit {
+		style.LineHeightPt = value
+	} else {
+		style.LineHeight = value
+	}
+	return nil
+}
+
+func applySpanLetterSpacing(style *PDFTextStyle, raw string) error {
+	trimmed := strings.TrimSpace(strings.ToLower(raw))
+	if trimmed == "" || trimmed == "normal" {
+		style.LetterSpacing = 0
+		style.LetterSpacingSet = true
+		return nil
+	}
+	value, ok := tmpl.ParseLengthValue(trimmed)
+	if !ok || math.IsNaN(value) || math.IsInf(value, 0) {
+		return errors.New("letter-spacing must be a finite length")
+	}
+	style.LetterSpacing = value
+	style.LetterSpacingSet = true
+	return nil
 }
 
 func applySpanBoxAttribute(style *PDFTextStyle, attribute html.Attribute) error {

@@ -83,6 +83,12 @@ func resolveSVGDimensions(node *pdfdom.ElemSVG, doc *svgpdf.Document, availableW
 		}
 	}
 
+	width, height = clampDimensionsProportional(
+		width, height,
+		htmlLengthToFloat(node, "maxWidth", "max-width"),
+		htmlLengthToFloat(node, "maxHeight", "max-height"),
+	)
+
 	if width <= 0 || height <= 0 {
 		return 0, 0, 0, 0, fmt.Errorf("svg resolved to non-positive dimensions: %.2fx%.2f", width, height)
 	}

@@ -45,6 +45,8 @@ type LayoutPDF struct {
 	firstAssets           layoutPageAssets
 	runningFooterTemplate gofpdf.Template
 	runningFooterSize     gofpdf.SizeType
+	runningTemplates      map[string]runningTemplateEntry
+	pageMarginBoxes       []templateload.PageMarginBoxRule
 	userTemplates         map[string]gofpdf.Template
 	templateFactories     map[string]TemplateFactory
 	namedTemplates        map[string]gofpdf.Template
@@ -218,6 +220,7 @@ func (l *LayoutPDF) BeginPage(page int) error {
 	l.pageHeight = assets.pageHeight
 	l.currentMargins = settings.Margins
 	l.renderRunningFooterTemplate()
+	l.renderPageElementMarginBoxes(page)
 	return nil
 }
 
@@ -246,17 +249,24 @@ func (l *LayoutPDF) pageConfigFor(page int) (templateload.PageSettings, layoutPa
 	return l.defaultPage, l.defaultAssets
 }
 
-// RenderFinalFlowPageNums re-renders page numbers on all non-first pages after
+// RenderFinalFlowPageNums re-renders page numbers on all non-first pages and
+// stamps CSS @page counter(page)/counter(pages) margin boxes on all pages after
 // the total page count is known.
 func (l *LayoutPDF) RenderFinalFlowPageNums() {
 	finalTotal := l.totalPages
-	for page := 2; page <= finalTotal; page++ {
+	if finalTotal < 1 {
+		finalTotal = l.PDF.PageNo()
+	}
+	for page := 1; page <= finalTotal; page++ {
 		settings, assets := l.pageConfigFor(page)
 		l.pageWidth = assets.pageWidth
 		l.pageHeight = assets.pageHeight
 		l.currentMargins = settings.Margins
 		l.PDF.SetPage(page)
-		l.renderPageNum(page, finalTotal)
+		l.renderPageTextMarginBoxes(page, finalTotal)
+		if page >= 2 {
+			l.renderPageNum(page, finalTotal)
+		}
 	}
 }
 

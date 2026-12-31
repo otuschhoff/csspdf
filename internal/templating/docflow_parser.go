@@ -121,6 +121,12 @@ func ApplyCSSDeclaration(node *html.Node, decl *css.Declaration, inlineAttrs map
 func CSSDeclarationToAttr(decl *css.Declaration) (string, string, bool) {
 	property := strings.ToLower(strings.TrimSpace(decl.Property))
 	value := strings.TrimSpace(decl.Value)
+	if property == "display" {
+		if isSupportedDisplayValue(value) {
+			return "display", strings.ToLower(value), true
+		}
+		return "", "", false
+	}
 	if mapping, ok := lookupCSSAttributeMapping(property); ok {
 		if mapping.lowercase {
 			value = strings.ToLower(value)
@@ -147,13 +153,17 @@ func lookupCSSAttributeMapping(property string) (cssAttributeMapping, bool) {
 	switch property {
 	case "text-align":
 		return cssAttributeMapping{attribute: "align", lowercase: true}, true
-	case "position", "break-before", "break-after", "break-inside", "white-space", "table-layout", "vertical-align":
+	case "position", "break-before", "break-after", "break-inside", "white-space",
+		"table-layout", "vertical-align", "border-collapse", "text-decoration",
+		"text-transform", "justify-content", "align-items":
 		return cssAttributeMapping{attribute: property, lowercase: true}, true
-	case "top", "right", "bottom", "left", "width", "height", "fill",
-		"border", "border-width", "border-style", "border-color",
+	case "top", "right", "bottom", "left", "width", "height", "max-width", "max-height", "fill",
+		"border", "border-width", "border-style", "border-color", "border-spacing",
 		"border-top", "border-right", "border-bottom", "border-left", "border-radius",
 		"padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
-		"font-size", "font-style", "background-color", "margin-top", "margin-bottom", "row-height-min":
+		"font-size", "font-style", "line-height", "letter-spacing", "background-color",
+		"margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+		"gap", "row-height-min":
 		return cssAttributeMapping{attribute: property}, true
 	case "font-family":
 		return cssAttributeMapping{attribute: "font-face"}, true

@@ -146,10 +146,32 @@ func resolveImageElement(node PDFElementNode, fallbackWidth float64, searchDirs 
 	if height <= 0 {
 		height = width
 	}
+	width, height = clampDimensionsProportional(
+		width, height,
+		htmlLengthToFloat(node, "maxWidth", "max-width"),
+		htmlLengthToFloat(node, "maxHeight", "max-height"),
+	)
 	if width <= 0 || height <= 0 {
 		return "", 0, 0, 0, 0, fmt.Errorf("img %q requires width/height or a positive fallback width", source)
 	}
 	return path, width, height, htmlLengthToFloat(node, "marginTop", "margin-top"), htmlLengthToFloat(node, "marginBottom", "margin-bottom"), nil
+}
+
+func clampDimensionsProportional(width, height, maxW, maxH float64) (float64, float64) {
+	if width <= 0 || height <= 0 {
+		return width, height
+	}
+	if maxW > 0 && width > maxW {
+		scale := maxW / width
+		width = maxW
+		height *= scale
+	}
+	if maxH > 0 && height > maxH {
+		scale := maxH / height
+		height = maxH
+		width *= scale
+	}
+	return width, height
 }
 
 func resolveImagePath(source string, searchDirs []string) (string, bool) {
@@ -252,34 +274,108 @@ func htmlParseBorderShorthand(value string) (float64, string, string) {
 }
 
 type elementSpacing struct {
-	marginTop, marginBottom                              float64
+	marginTop, marginRight, marginBottom, marginLeft     float64
+	marginLeftAuto, marginRightAuto                      bool
 	paddingTop, paddingRight, paddingBottom, paddingLeft float64
 }
 
 func elementSpacingFor(node PDFElementNode, style PDFTextStyle) elementSpacing {
 	switch node.ElementType() {
-	case "div":
+	case "div", "header", "footer":
 		return divElementSpacing(node)
 	case "h1":
-		return elementSpacing{
-			marginTop:    elementMargin(node, "marginTop", "margin-top", style.FontSize*headingDefaultMarginRatio),
-			marginBottom: elementMargin(node, "marginBottom", "margin-bottom", style.FontSize*headingDefaultMarginRatio),
-		}
+		s := parseBlockMargins(node)
+		s.marginTop = elementMargin(node, "marginTop", "margin-top", style.FontSize*headingDefaultMarginRatio)
+		s.marginBottom = elementMargin(node, "marginBottom", "margin-bottom", style.FontSize*headingDefaultMarginRatio)
+		return s
 	default:
-		return elementSpacing{}
+		return parseBlockMargins(node)
+	}
+}
+
+func parseBlockMargins(node PDFElementNode) elementSpacing {
+	var s elementSpacing
+	if raw, ok := node.Attribute("margin"); ok {
+		applyMarginShorthand(raw, &s)
+	}
+	applyMarginSide(node, "marginTop", "margin-top", &s.marginTop, nil)
+	applyMarginSide(node, "marginRight", "margin-right", &s.marginRight, &s.marginRightAuto)
+	applyMarginSide(node, "marginBottom", "margin-bottom", &s.marginBottom, nil)
+	applyMarginSide(node, "marginLeft", "margin-left", &s.marginLeft, &s.marginLeftAuto)
+	return s
+}
+
+func applyMarginShorthand(raw string, s *elementSpacing) {
+	parts := strings.Fields(strings.TrimSpace(raw))
+	if len(parts) == 0 || len(parts) > 4 {
+		return
+	}
+	parseOne := func(tok string) (float64, bool) {
+		if strings.EqualFold(tok, "auto") {
+			return 0, true
+		}
+		if v, ok := templateload.ParseLengthValue(tok); ok {
+			return v, false
+		}
+		return 0, false
+	}
+	switch len(parts) {
+	case 1:
+		v, a := parseOne(parts[0])
+		s.marginTop, s.marginRight, s.marginBottom, s.marginLeft = v, v, v, v
+		s.marginLeftAuto, s.marginRightAuto = a, a
+	case 2:
+		vTB, _ := parseOne(parts[0])
+		vLR, aLR := parseOne(parts[1])
+		s.marginTop, s.marginBottom = vTB, vTB
+		s.marginLeft, s.marginRight = vLR, vLR
+		s.marginLeftAuto, s.marginRightAuto = aLR, aLR
+	case 3:
+		vT, _ := parseOne(parts[0])
+		vLR, aLR := parseOne(parts[1])
+		vB, _ := parseOne(parts[2])
+		s.marginTop, s.marginBottom = vT, vB
+		s.marginLeft, s.marginRight = vLR, vLR
+		s.marginLeftAuto, s.marginRightAuto = aLR, aLR
+	case 4:
+		s.marginTop, _ = parseOne(parts[0])
+		s.marginRight, s.marginRightAuto = parseOne(parts[1])
+		s.marginBottom, _ = parseOne(parts[2])
+		s.marginLeft, s.marginLeftAuto = parseOne(parts[3])
+	}
+}
+
+func applyMarginSide(node PDFElementNode, camel, kebab string, dst *float64, autoDst *bool) {
+	for _, key := range []string{camel, kebab} {
+		raw, ok := node.Attribute(key)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(raw)
+		if strings.EqualFold(trimmed, "auto") {
+			*dst = 0
+			if autoDst != nil {
+				*autoDst = true
+			}
+			return
+		}
+		if v, ok := templateload.ParseLengthValue(trimmed); ok {
+			*dst = v
+			if autoDst != nil {
+				*autoDst = false
+			}
+			return
+		}
 	}
 }
 
 func divElementSpacing(node PDFElementNode) elementSpacing {
 	padding := htmlLengthToFloat(node, "padding")
-	spacing := elementSpacing{
-		marginTop:     htmlLengthToFloat(node, "marginTop", "margin-top"),
-		marginBottom:  htmlLengthToFloat(node, "marginBottom", "margin-bottom"),
-		paddingTop:    padding,
-		paddingRight:  padding,
-		paddingBottom: padding,
-		paddingLeft:   padding,
-	}
+	spacing := parseBlockMargins(node)
+	spacing.paddingTop = padding
+	spacing.paddingRight = padding
+	spacing.paddingBottom = padding
+	spacing.paddingLeft = padding
 	if value := htmlLengthToFloat(node, "paddingTop", "padding-top"); value > 0 {
 		spacing.paddingTop = value
 	}

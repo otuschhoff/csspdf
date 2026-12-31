@@ -74,9 +74,64 @@ func (e *PDFTextEngine) renderPlanText(plan *textPlan) {
 	e.applyStyle(plan.style)
 	y := plan.box.Y + plan.style.FontSize
 	for _, line := range plan.lines {
-		lineWidth := e.pdf.GetStringWidth(line)
+		lineWidth := e.measureLineWidth(line, plan.style)
 		x := alignedX(plan.style.Align, plan.box.X, plan.box.Width, lineWidth)
-		e.pdf.Text(x, y, line)
+		e.drawStyledTextLine(x, y, line, lineWidth, plan.style)
 		y += plan.lineHeight
 	}
+}
+
+func (e *PDFTextEngine) drawStyledTextLine(x, y float64, line string, lineWidth float64, style PDFTextStyle) {
+	if line == "" {
+		return
+	}
+	if style.LetterSpacing != 0 {
+		curX := x
+		for _, r := range line {
+			ch := string(r)
+			e.pdf.Text(curX, y, ch)
+			curX += e.pdf.GetStringWidth(ch) + style.LetterSpacing
+		}
+	} else {
+		e.pdf.Text(x, y, line)
+	}
+	drawTextDecoration(e.pdf, x, y, lineWidth, style.FontSize, style.FontColor, style.TextDecoration)
+}
+
+func drawTextDecoration(pdf *gofpdf.Fpdf, x, baselineY, width, fontSize float64, colorHex, decoration string) {
+	if width <= 0 || decoration == "" || decoration == "none" {
+		return
+	}
+	r, g, b := hexToRGB(colorHex)
+	pdf.SetDrawColor(r, g, b)
+	thickness := fontSize * 0.075
+	if thickness < 0.5 {
+		thickness = 0.5
+	}
+	pdf.SetLineWidth(thickness)
+	if hasDecorationToken(decoration, "underline") {
+		uy := baselineY + fontSize*0.14
+		pdf.Line(x, uy, x+width, uy)
+	}
+	if hasDecorationToken(decoration, "line-through") {
+		sy := baselineY - fontSize*0.32
+		pdf.Line(x, sy, x+width, sy)
+	}
+}
+
+func hasDecorationToken(decoration, want string) bool {
+	for start := 0; start < len(decoration); {
+		for start < len(decoration) && decoration[start] == ' ' {
+			start++
+		}
+		end := start
+		for end < len(decoration) && decoration[end] != ' ' {
+			end++
+		}
+		if decoration[start:end] == want {
+			return true
+		}
+		start = end
+	}
+	return false
 }

@@ -21,13 +21,16 @@ func (d CSSSupportDiagnostic) Error() string {
 
 func SupportedCSSProperties() []string {
 	return []string{
+		"align-items",
 		"background-color",
 		"border",
 		"border-bottom",
+		"border-collapse",
 		"border-color",
 		"border-left",
 		"border-radius",
 		"border-right",
+		"border-spacing",
 		"border-style",
 		"border-top",
 		"border-width",
@@ -36,15 +39,25 @@ func SupportedCSSProperties() []string {
 		"break-before",
 		"break-inside",
 		"color",
+		"display",
 		"fill",
 		"font-family",
 		"font-size",
 		"font-style",
 		"font-weight",
+		"gap",
 		"height",
+		"justify-content",
 		"left",
+		"letter-spacing",
+		"line-height",
+		"margin",
 		"margin-bottom",
+		"margin-left",
+		"margin-right",
 		"margin-top",
+		"max-height",
+		"max-width",
 		"padding",
 		"padding-bottom",
 		"padding-left",
@@ -55,6 +68,8 @@ func SupportedCSSProperties() []string {
 		"row-height-min",
 		"table-layout",
 		"text-align",
+		"text-decoration",
+		"text-transform",
 		"top",
 		"vertical-align",
 		"white-space",
@@ -62,11 +77,21 @@ func SupportedCSSProperties() []string {
 	}
 }
 
+func isSupportedDisplayValue(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "block", "inline", "inline-block", "flex", "none":
+		return true
+	default:
+		return false
+	}
+}
+
 func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
 	if strings.TrimSpace(cssText) == "" {
 		return nil, nil
 	}
-	sheet, err := parseCSSStylesheet(cssText)
+	strippedCSS := stripPageMarginBoxes(cssText)
+	sheet, err := parseCSSStylesheet(strippedCSS)
 	if err != nil {
 		return nil, fmt.Errorf("css parse: %w", err)
 	}
@@ -82,6 +107,12 @@ func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
 		selector := strings.Join(rule.Selectors, ", ")
 		for _, declaration := range rule.Declarations {
 			property := strings.ToLower(strings.TrimSpace(declaration.Property))
+			if property == "display" {
+				if !isSupportedDisplayValue(declaration.Value) {
+					diagnostics = append(diagnostics, CSSSupportDiagnostic{Code: UnsupportedCSSPropertyCode, Property: property, Selector: selector})
+				}
+				continue
+			}
 			_, mapped := lookupCSSAttributeMapping(property)
 			if !mapped && property != "font-weight" {
 				diagnostics = append(diagnostics, CSSSupportDiagnostic{Code: UnsupportedCSSPropertyCode, Property: property, Selector: selector})

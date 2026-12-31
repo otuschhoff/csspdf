@@ -125,7 +125,14 @@ func (b *artifactBuilder) prepareLayout(assets Assets, fonts []pdfrender.FontReg
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize i18n: %w", err)
 	}
-	return newRenderLayout(b.ctx, b.input, b.limits, defaultPage, firstPage, i18nInst, fonts)
+	layout, err := newRenderLayout(b.ctx, b.input, b.limits, defaultPage, firstPage, i18nInst, fonts)
+	if err != nil {
+		return nil, err
+	}
+	if boxes := templateload.ParsePageMarginBoxes(assets.CSS); len(boxes) > 0 {
+		layout.SetPageMarginBoxes(boxes)
+	}
+	return layout, nil
 }
 
 func newRenderLayout(ctx context.Context, input RenderInput, limits RenderLimits, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {

@@ -37,12 +37,29 @@ func (l *LayoutPDF) TableDefFromElement(table *pdfdom.ElemTable, availableWidth 
 
 func applyTableStyle(tableDef *TableDef, table *pdfdom.ElemTable) {
 	tableDef.TableLayout = strings.ToLower(firstTrimmedAttribute(table, "tableLayout", "table-layout"))
+	tableDef.BorderCollapse = strings.ToLower(firstTrimmedAttribute(table, "borderCollapse", "border-collapse"))
+	tableDef.BorderSpacing = htmlLengthToFloat(table, "borderSpacing", "border-spacing")
 	applyTableMargins(tableDef, table)
+	if tableDef.MarginLeft > 0 || tableDef.MarginRight > 0 {
+		if reduced := tableDef.Width - tableDef.MarginLeft - tableDef.MarginRight; reduced > 0 {
+			tableDef.Width = reduced
+		}
+	}
+	if maxW := htmlLengthToFloat(table, "maxWidth", "max-width"); maxW > 0 && tableDef.Width > maxW {
+		tableDef.Width = maxW
+	}
 	tableDef.Background = firstTrimmedAttribute(table, "backgroundColor", "background-color")
 	applyTableBorder(tableDef, table)
 }
 
 func applyTableMargins(tableDef *TableDef, table *pdfdom.ElemTable) {
+	spacing := parseBlockMargins(table)
+	tableDef.MarginLeft = spacing.marginLeft
+	tableDef.MarginRight = spacing.marginRight
+	if _, ok := table.Attribute("margin"); ok {
+		tableDef.MarginTop, tableDef.MarginTopSet = spacing.marginTop, true
+		tableDef.MarginBottom, tableDef.MarginBottomSet = spacing.marginBottom, true
+	}
 	if _, ok := table.Attribute("marginTop"); ok {
 		tableDef.MarginTop, tableDef.MarginTopSet = htmlLengthToFloat(table, "marginTop", "margin-top"), true
 	} else if _, ok := table.Attribute("margin-top"); ok {
@@ -251,6 +268,9 @@ func applyCellBorder(cell *CellDef, elem pdfdom.PDFElementNode) {
 func applyCellDimensions(cell *CellDef, elem pdfdom.PDFElementNode) {
 	cell.FontSize = parseTableFloat(firstTrimmedAttribute(elem, "fontSize", "font-size"))
 	cell.LineHeight = parseTableFloat(firstTrimmedAttribute(elem, "lineHeight", "line-height"))
+	cell.TextDecoration = strings.ToLower(firstTrimmedAttribute(elem, "textDecoration", "text-decoration"))
+	cell.TextTransform = strings.ToLower(firstTrimmedAttribute(elem, "textTransform", "text-transform"))
+	cell.LetterSpacing = htmlLengthToFloat(elem, "letterSpacing", "letter-spacing")
 	if padding := htmlLengthToFloat(elem, "padding"); padding > 0 {
 		cell.PaddingTop, cell.PaddingRight, cell.PaddingBottom, cell.PaddingLeft = padding, padding, padding, padding
 	}
@@ -338,6 +358,15 @@ func applyMainCellTextStyle(cell *CellDef, style *pdfdom.PDFTextStyle, explicitA
 	}
 	if style.LineHeight > 0 {
 		cell.LineHeight = style.LineHeight
+	}
+	if style.TextDecoration != "" {
+		cell.TextDecoration = style.TextDecoration
+	}
+	if style.TextTransform != "" {
+		cell.TextTransform = style.TextTransform
+	}
+	if style.LetterSpacingSet {
+		cell.LetterSpacing = style.LetterSpacing
 	}
 	if style.Align != "" && !explicitAlign {
 		cell.Align = textAlignToTableAlign(style.Align)

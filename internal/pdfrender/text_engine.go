@@ -190,7 +190,7 @@ func (e *PDFTextEngine) layoutNode(node PDFNode, parentStyle PDFTextStyle, box P
 			style:      parentStyle,
 			box:        box,
 			lines:      nil,
-			lineHeight: parentStyle.FontSize * parentStyle.LineHeight,
+			lineHeight: resolvedLineHeight(parentStyle),
 			metrics:    PDFTextMetrics{},
 			children:   []*textPlan{},
 		}, PDFTextMetrics{}, nil
@@ -224,7 +224,7 @@ func (e *PDFTextEngine) layoutValueNode(text string, nodeStyle *PDFTextStyle, pa
 
 func (e *PDFTextEngine) layoutContainerNode(nodeStyle *PDFTextStyle, children []PDFNode, childLineBreaks []bool, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
 	style := parentStyle.Merge(nodeStyle)
-	lineHeight := style.FontSize * style.LineHeight
+	lineHeight := resolvedLineHeight(style)
 
 	plan := &textPlan{
 		style:      style,
@@ -284,15 +284,32 @@ func (e *PDFTextEngine) layoutImageNode(node *ElemImg, parentStyle PDFTextStyle,
 }
 
 func (e *PDFTextEngine) layoutElementNode(node PDFElementNode, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
+	displayVal := strings.ToLower(firstElementAttribute(node, "display"))
+	if displayVal == "none" {
+		return &textPlan{style: parentStyle, box: box, children: []*textPlan{}}, PDFTextMetrics{}, nil
+	}
 	style := parentStyle.Merge(node.ElementStyle())
 	spacing := elementSpacingFor(node, style)
-	outerBox := box
+	outerBox := applyHorizontalSpacing(node, spacing, box)
 	outerBox.Y += spacing.marginTop
 	if outerBox.Height > 0 {
 		outerBox.Height = pdfMax(0, outerBox.Height-spacing.marginTop-spacing.marginBottom)
 	}
+	if maxH := htmlLengthToFloat(node, "maxHeight", "max-height"); maxH > 0 && (outerBox.Height <= 0 || outerBox.Height > maxH) {
+		outerBox.Height = maxH
+	}
 	innerBox := spacing.inset(outerBox)
-	plan, contentMetrics, err := e.layoutContainerNode(node.ElementStyle(), node.ElementChildren(), node.ElementChildLineBreaks(), parentStyle, innerBox)
+
+	var (
+		plan           *textPlan
+		contentMetrics PDFTextMetrics
+		err            error
+	)
+	if displayVal == "flex" {
+		plan, contentMetrics, err = e.layoutFlexContainer(node, parentStyle, innerBox)
+	} else {
+		plan, contentMetrics, err = e.layoutContainerNode(node.ElementStyle(), node.ElementChildren(), node.ElementChildLineBreaks(), parentStyle, innerBox)
+	}
 	if err != nil {
 		return nil, PDFTextMetrics{}, err
 	}
@@ -305,7 +322,7 @@ func (e *PDFTextEngine) layoutElementNode(node PDFElementNode, parentStyle PDFTe
 	}
 	plan.backgroundHeight = contentMetrics.Height + spacing.paddingTop + spacing.paddingBottom
 	totalMetrics := contentMetrics
-	totalMetrics.Width += spacing.paddingLeft + spacing.paddingRight
+	totalMetrics.Width += spacing.marginLeft + spacing.marginRight + spacing.paddingLeft + spacing.paddingRight
 	totalMetrics.Height += spacing.marginTop + spacing.marginBottom + spacing.paddingTop + spacing.paddingBottom
 	return plan, totalMetrics, nil
 }
@@ -333,7 +350,7 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 	style := parentStyle.Merge(node.Style)
 	e.applyStyle(style)
 
-	resolvedText := e.resolveText(node)
+	resolvedText := applyTextTransform(e.resolveText(node), style.TextTransform)
 	encodedText := resolvedText
 	if !e.pdf.CurrentFontIsUTF8() {
 		encodedText = encodePDFTextLatin1(resolvedText)
@@ -341,11 +358,11 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 	e.glyphs.Record(style.FontFace, encodedText)
 
 	lines, textWidth, wasClipped := e.layoutTextLines(encodedText, style, box)
-	lineHeight := style.FontSize * style.LineHeight
+	lineHeight := resolvedLineHeight(style)
 	textHeight := lineHeight * float64(len(lines))
 	lastLineWidth := 0.0
 	if len(lines) > 0 {
-		lastLineWidth = e.pdf.GetStringWidth(lines[len(lines)-1])
+		lastLineWidth = e.measureLineWidth(lines[len(lines)-1], style)
 	}
 
 	plan := &textPlan{
@@ -389,7 +406,7 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 }
 
 func (e *PDFTextEngine) layoutChildren(plan *textPlan, style PDFTextStyle, box PDFTextBox, children []PDFNode, childLineBreaks []bool, baseWidth, baseHeight, lastLineWidth float64, baseLineCount int, baseClipped bool) (PDFTextMetrics, error) {
-	lineHeight := style.FontSize * style.LineHeight
+	lineHeight := resolvedLineHeight(style)
 	state := childLayoutState{childY: box.Y + baseHeight, inlineY: box.Y, inlineX: box.X + lastLineWidth, maxWidth: baseWidth, totalHeight: baseHeight, lineCount: baseLineCount, clipped: baseClipped}
 	if baseLineCount > 0 {
 		state.inlineY = box.Y + float64(baseLineCount-1)*lineHeight
@@ -475,7 +492,7 @@ func (e *PDFTextEngine) layoutTextLines(text string, style PDFTextStyle, box PDF
 		wasClipped = wasClipped || clipped
 	}
 
-	lineHeight := style.FontSize * style.LineHeight
+	lineHeight := resolvedLineHeight(style)
 	if box.Height > 0 && lineHeight > 0 {
 		maxLines := int(box.Height / lineHeight)
 		if maxLines < len(lines) {
@@ -484,7 +501,11 @@ func (e *PDFTextEngine) layoutTextLines(text string, style PDFTextStyle, box PDF
 		}
 	}
 
-	return lines, e.maximumTextWidth(lines), wasClipped
+	maxW := 0.0
+	for _, ln := range lines {
+		maxW = pdfMax(maxW, e.measureLineWidth(ln, style))
+	}
+	return lines, maxW, wasClipped
 }
 
 func (e *PDFTextEngine) layoutTextSegment(segment string, box PDFTextBox) ([]string, bool) {

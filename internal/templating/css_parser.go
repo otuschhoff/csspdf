@@ -11,12 +11,15 @@ import (
 )
 
 func parseCSSStylesheet(text string) (*css.Stylesheet, error) {
+	// Strip nested @page margin-box at-rules (@top-*, @bottom-*) before passing
+	// to Douceur, which does not parse nested at-rules inside @page.
+	cleaned := stripPageMarginBoxes(text)
 	// Douceur does not advance past a semicolon in a qualified-rule prelude.
 	// Validate tokens first so malformed selectors cannot trap its parser.
-	if err := validateCSSRulePreludes(text); err != nil {
+	if err := validateCSSRulePreludes(cleaned); err != nil {
 		return nil, err
 	}
-	stylesheet, err := parser.Parse(text)
+	stylesheet, err := parser.Parse(cleaned)
 	if err != nil {
 		return nil, fmt.Errorf("parse CSS stylesheet: %w", err)
 	}

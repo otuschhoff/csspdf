@@ -29,6 +29,7 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	if cell.Value != nil {
 		text = tr.formatCellValue(cell)
 	}
+	text = applyTextTransform(text, cell.TextTransform)
 	topP, rightP, bottomP, leftP := tr.resolvedCellPadding(cell, padding)
 	contentWidth := math.Max(width-leftP-rightP, 1)
 	mainLines := tr.wrapTextLines(text, contentWidth, cell.NoWrap)
@@ -58,11 +59,12 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 
 	baseline := startY + fontSize
 	for _, line := range mainLines {
-		textX := tr.alignedCellTextX(line, align, x, width, leftP, rightP, contentWidth)
+		lw := tr.measureCellLineWidth(line, cell.LetterSpacing)
+		textX := tr.alignedCellLineX(lw, align, x, width, leftP, rightP, contentWidth)
 		if hasBadge {
-			textX = badgeX + (badgeW-tr.pdf.GetStringWidth(line))/2
+			textX = badgeX + (badgeW-lw)/2
 		}
-		tr.pdf.Text(textX, baseline, line)
+		tr.drawCellTextLine(textX, baseline, line, lw, fontSize, cell)
 		baseline += fontSize * lineHeightMul
 	}
 	if cell.SubText != "" {
@@ -127,6 +129,45 @@ func (tr *TableRenderer) renderCellTextLines(text, align string, noWrap bool, x,
 		baseline += lineHeight
 	}
 	return baseline
+}
+
+func (tr *TableRenderer) measureCellLineWidth(line string, letterSpacing float64) float64 {
+	w := tr.pdf.GetStringWidth(line)
+	if letterSpacing != 0 {
+		n := len([]rune(line))
+		if n > 1 {
+			w += letterSpacing * float64(n-1)
+		}
+	}
+	return w
+}
+
+func (tr *TableRenderer) alignedCellLineX(lineWidth float64, align string, x, width, left, right, contentWidth float64) float64 {
+	switch align {
+	case "R":
+		return x + width - right - lineWidth
+	case "C":
+		return x + left + (contentWidth-lineWidth)/2
+	default:
+		return x + left
+	}
+}
+
+func (tr *TableRenderer) drawCellTextLine(x, baselineY float64, line string, lineWidth, fontSize float64, cell *CellDef) {
+	if line == "" {
+		return
+	}
+	if cell.LetterSpacing != 0 {
+		curX := x
+		for _, r := range line {
+			ch := string(r)
+			tr.pdf.Text(curX, baselineY, ch)
+			curX += tr.pdf.GetStringWidth(ch) + cell.LetterSpacing
+		}
+	} else {
+		tr.pdf.Text(x, baselineY, line)
+	}
+	drawTextDecoration(tr.pdf, x, baselineY, lineWidth, fontSize, firstNonEmpty(cell.FontColor, "#000"), cell.TextDecoration)
 }
 
 func (tr *TableRenderer) alignedCellTextX(text, align string, x, width, left, right, contentWidth float64) float64 {

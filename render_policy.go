@@ -9,6 +9,21 @@ import (
 
 func configurePageNumberRenderer(ctx context.Context, env flowRenderEnv, warnf func(string, ...any)) func() error {
 	var renderErr error
+	if env.layout.HasPageCounterMarginBoxes() {
+		if names, err := extractDefinedTemplateNames(templateSourcesInRenderOrder(env.assets)); err == nil {
+			defined := false
+			for _, n := range names {
+				if n == env.assets.Flow.PageNumber.Template {
+					defined = true
+					break
+				}
+			}
+			if !defined {
+				env.layout.SetPageNumRenderer(func(*pdfrender.LayoutPDF, int, int) {})
+				return func() error { return nil }
+			}
+		}
+	}
 	env.layout.SetPageNumRenderer(func(layout *pdfrender.LayoutPDF, page, pageCount int) {
 		if page <= 1 {
 			return
