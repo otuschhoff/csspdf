@@ -9,6 +9,16 @@ import (
 
 const UnsupportedCSSPropertyCode = "CSS001"
 
+const (
+	cssPropDisplay      = "display"
+	cssPropFontWeight   = "font-weight"
+	cssPropMargin       = "margin"
+	cssPropMarginTop    = "margin-top"
+	cssPropMarginRight  = "margin-right"
+	cssPropMarginBottom = "margin-bottom"
+	cssPropMarginLeft   = "margin-left"
+)
+
 type CSSSupportDiagnostic struct {
 	Code     string
 	Property string
@@ -39,23 +49,23 @@ func SupportedCSSProperties() []string {
 		"break-before",
 		"break-inside",
 		"color",
-		"display",
+		cssPropDisplay,
 		"fill",
 		"font-family",
 		"font-size",
 		"font-style",
-		"font-weight",
+		cssPropFontWeight,
 		"gap",
 		"height",
 		"justify-content",
 		"left",
 		"letter-spacing",
 		"line-height",
-		"margin",
-		"margin-bottom",
-		"margin-left",
-		"margin-right",
-		"margin-top",
+		cssPropMargin,
+		cssPropMarginBottom,
+		cssPropMarginLeft,
+		cssPropMarginRight,
+		cssPropMarginTop,
 		"max-height",
 		"max-width",
 		"padding",
@@ -90,8 +100,7 @@ func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
 	if strings.TrimSpace(cssText) == "" {
 		return nil, nil
 	}
-	strippedCSS := stripPageMarginBoxes(cssText)
-	sheet, err := parseCSSStylesheet(strippedCSS)
+	sheet, err := parseCSSStylesheet(cssText)
 	if err != nil {
 		return nil, fmt.Errorf("css parse: %w", err)
 	}
@@ -104,22 +113,30 @@ func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
 			diagnostics = append(diagnostics, analyzePageRuleDeclarations(rule)...)
 			continue
 		}
-		selector := strings.Join(rule.Selectors, ", ")
-		for _, declaration := range rule.Declarations {
-			property := strings.ToLower(strings.TrimSpace(declaration.Property))
-			if property == "display" {
-				if !isSupportedDisplayValue(declaration.Value) {
-					diagnostics = append(diagnostics, CSSSupportDiagnostic{Code: UnsupportedCSSPropertyCode, Property: property, Selector: selector})
-				}
-				continue
-			}
-			_, mapped := lookupCSSAttributeMapping(property)
-			if !mapped && property != "font-weight" {
-				diagnostics = append(diagnostics, CSSSupportDiagnostic{Code: UnsupportedCSSPropertyCode, Property: property, Selector: selector})
-			}
-		}
+		diagnostics = append(diagnostics, analyzeQualifiedRuleDeclarations(rule)...)
 	}
 	return diagnostics, nil
+}
+
+func analyzeQualifiedRuleDeclarations(rule *css.Rule) []CSSSupportDiagnostic {
+	selector := strings.Join(rule.Selectors, ", ")
+	var diagnostics []CSSSupportDiagnostic
+	for _, declaration := range rule.Declarations {
+		if declaration == nil {
+			continue
+		}
+		property := strings.ToLower(strings.TrimSpace(declaration.Property))
+		if property == cssPropDisplay {
+			if !isSupportedDisplayValue(declaration.Value) {
+				diagnostics = append(diagnostics, CSSSupportDiagnostic{Code: UnsupportedCSSPropertyCode, Property: property, Selector: selector})
+			}
+			continue
+		}
+		if _, mapped := lookupCSSAttributeMapping(property); !mapped && property != cssPropFontWeight {
+			diagnostics = append(diagnostics, CSSSupportDiagnostic{Code: UnsupportedCSSPropertyCode, Property: property, Selector: selector})
+		}
+	}
+	return diagnostics
 }
 
 func analyzePageRuleDeclarations(rule *css.Rule) []CSSSupportDiagnostic {
@@ -146,7 +163,7 @@ func analyzePageRuleDeclarations(rule *css.Rule) []CSSSupportDiagnostic {
 
 func isSupportedPageCSSProperty(property string) bool {
 	switch property {
-	case "size", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left":
+	case "size", cssPropMargin, cssPropMarginTop, cssPropMarginRight, cssPropMarginBottom, cssPropMarginLeft:
 		return true
 	default:
 		return false

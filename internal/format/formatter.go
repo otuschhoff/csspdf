@@ -45,10 +45,16 @@ func LookupCurrencyMeta(code string) (CurrencyMeta, bool) {
 	return meta, ok
 }
 
+const (
+	threeDecimalMinorUnits = 3
+	thousandsGroupSize     = 3
+	minutesPerHour         = 60
+)
+
 func lookupCurrencyMinorUnits(code string) (int, bool) {
 	switch code {
 	case "BHD", "KWD":
-		return 3, true
+		return threeDecimalMinorUnits, true
 	case "JPY":
 		return 0, true
 	default:
@@ -127,13 +133,13 @@ func (f *Formatter) formatDigitsWithSeparator(str string) string {
 	sep := f.i18n.KiloSeparator()
 	length := len(str)
 
-	if length <= 3 {
+	if length <= thousandsGroupSize {
 		return str
 	}
 
 	var result strings.Builder
 	for i, digit := range str {
-		if i > 0 && (length-i)%3 == 0 {
+		if i > 0 && (length-i)%thousandsGroupSize == 0 {
 			result.WriteString(sep)
 		}
 		result.WriteRune(digit)
@@ -179,7 +185,7 @@ func (f *Formatter) FormatDate(dateStr string, longFormat bool) string {
 // FormatDuration formats hours as "HH:MM".
 func (f *Formatter) FormatDuration(hours float64) string {
 	h := int(hours)
-	m := int((hours - float64(h)) * 60)
+	m := int((hours - float64(h)) * minutesPerHour)
 	return fmt.Sprintf("%d:%02d", h, m)
 }
 

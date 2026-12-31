@@ -6,6 +6,15 @@ import (
 	"strings"
 )
 
+const (
+	pointsPerCSSPixel = 0.75 // 72pt / 96px per CSS Values & Units Level 3
+	pointsPerInch     = 72.0
+	cmPerInch         = 2.54
+	mmPerInch         = 25.4
+	pointsPerPica     = 12.0
+	remSuffixLen      = 3
+)
+
 // parseLength parses an SVG/CSS length into PDF points (1px = 0.75pt at 96dpi,
 // unitless = 1 user unit). Percentages resolve against ref when ref > 0.
 func parseLength(raw string, ref float64) (float64, bool) {
@@ -20,9 +29,9 @@ func parseLength(raw string, ref float64) (float64, bool) {
 			return 0, false
 		}
 		if ref > 0 {
-			return v * ref / 100.0, true
+			return v * ref / percentDivisor, true
 		}
-		return v / 100.0, true
+		return v / percentDivisor, true
 	}
 	factor, numPart := splitLengthUnit(lower)
 	v, err := strconv.ParseFloat(strings.TrimSpace(numPart), 64)
@@ -34,7 +43,7 @@ func parseLength(raw string, ref float64) (float64, bool) {
 
 func splitLengthUnit(lower string) (float64, string) {
 	if strings.HasSuffix(lower, "rem") {
-		return 12.0, lower[:len(lower)-3]
+		return defaultFontSizePt, lower[:len(lower)-remSuffixLen]
 	}
 	if len(lower) < 2 {
 		return 1.0, lower
@@ -43,15 +52,15 @@ func splitLengthUnit(lower string) (float64, string) {
 	case "pt":
 		return 1.0, lower[:len(lower)-2]
 	case "px":
-		return 0.75, lower[:len(lower)-2]
+		return pointsPerCSSPixel, lower[:len(lower)-2]
 	case "in":
-		return 72.0, lower[:len(lower)-2]
+		return pointsPerInch, lower[:len(lower)-2]
 	case "cm":
-		return 72.0 / 2.54, lower[:len(lower)-2]
+		return pointsPerInch / cmPerInch, lower[:len(lower)-2]
 	case "mm":
-		return 72.0 / 25.4, lower[:len(lower)-2]
+		return pointsPerInch / mmPerInch, lower[:len(lower)-2]
 	case "pc", "em":
-		return 12.0, lower[:len(lower)-2]
+		return pointsPerPica, lower[:len(lower)-2]
 	default:
 		return 1.0, lower
 	}
@@ -71,7 +80,7 @@ func parseUserCoord(raw string, ref float64) (float64, bool) {
 		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 			return 0, false
 		}
-		return v * ref / 100.0, true
+		return v * ref / percentDivisor, true
 	}
 	if strings.HasSuffix(lower, "px") {
 		v, err := strconv.ParseFloat(strings.TrimSpace(lower[:len(lower)-2]), 64)

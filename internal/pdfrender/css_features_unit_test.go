@@ -1,0 +1,411 @@
+package pdfrender
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/otuschhoff/gofpdf"
+
+	"github.com/otuschhoff/csspdf/internal/pdfdom"
+	templateload "github.com/otuschhoff/csspdf/internal/templating"
+)
+
+func TestTextTransformCapitalizeTitlecaseAndCaseModes(t *testing.T) {
+	if got := applyTextTransform("hello world", "uppercase"); got != "HELLO WORLD" {
+		t.Fatalf("uppercase = %q", got)
+	}
+	if got := applyTextTransform("HELLO WORLD", "lowercase"); got != "hello world" {
+		t.Fatalf("lowercase = %q", got)
+	}
+	if got := applyTextTransform("hello-world 3d test", "capitalize"); got != "Hello-World 3d Test" {
+		t.Fatalf("capitalize = %q", got)
+	}
+	if got := applyTextTransform("Keep Me", "none"); got != "Keep Me" {
+		t.Fatalf("none = %q", got)
+	}
+}
+
+func TestLetterSpacingLatin1SingleByteEncodingPreservesNonASCII(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.SetCompression(false)
+	pdf.AddPage()
+	pdf.SetFont("Helvetica", "", 10)
+
+	// Encode UTF-8 string into CP-1252 single-byte form just as layoutTextNode does.
+	encoded := encodePDFTextLatin1("März € 100")
+	baseW := pdf.GetStringWidth(encoded)
+	spacedW := measureSpacedLineWidth(pdf, encoded, 1.5)
+	wantW := baseW + 1.5*float64(len(encoded)-1)
+	if math.Abs(spacedW-wantW) > 1e-4 {
+		t.Fatalf("measureSpacedLineWidth(CP-1252) = %.4f, want %.4f", spacedW, wantW)
+	}
+
+	// Render with letter-spacing and confirm no U+FFFD replacement bytes appear.
+	drawSpacedTextLine(pdf, 40, 60, encoded, 1.5)
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		t.Fatalf("pdf output failed: %v", err)
+	}
+	if bytes.Contains(buf.Bytes(), []byte("\xef\xbf\xbd")) {
+		t.Fatalf("CP-1252 text with letter-spacing was corrupted with UTF-8 replacement characters")
+	}
+
+	// Verify hardBreakLine on CP-1252 string with non-ASCII bytes does not corrupt.
+	tr := NewTableRenderer(pdf, nil)
+	longLatin1 := encodePDFTextLatin1(strings.Repeat("äöüß€", 10))
+	broken := tr.hardBreakLine(longLatin1, 40)
+	if len(broken) < 2 {
+		t.Fatalf("expected long CP-1252 token to break into multiple lines, got %d", len(broken))
+	}
+	if strings.Join(broken, "") != longLatin1 {
+		t.Fatalf("hardBreakLine corrupted CP-1252 bytes")
+	}
+}
+
+func TestLetterSpacingWrappingAndClippingHonorsBoxWidth(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	engine := NewPDFTextEngine(pdf, nil)
+
+	div := pdfdom.NewElemDiv()
+	mustAddNode(t, div, &pdfdom.PDFTextNode{
+		Text: "ALPHA BETA GAMMA DELTA",
+		Style: &pdfdom.PDFTextStyle{
+			FontFace:         "Helvetica",
+			FontSize:         10,
+			LetterSpacing:    3.0,
+			LetterSpacingSet: true,
+			TextDecoration:   "underline line-through",
+		},
+	})
+	metrics, err := engine.RenderInBox(context.Background(), div, &PDFTextBox{X: 20, Y: 20, Width: 90, Fit: TextFitWrap})
+	if err != nil {
+		t.Fatalf("RenderInBox with letter-spacing failed: %v", err)
+	}
+	if metrics.LineCount < 2 {
+		t.Fatalf("expected letter-spaced text to wrap into >=2 lines in 90pt box, got %d", metrics.LineCount)
+	}
+
+	// Clip mode must also account for letter-spacing.
+	clipped, changed := engine.clipToWidth("ABCDEFGH", 40, 4.0)
+	if !changed || measureSpacedLineWidth(pdf, clipped, 4.0) > 40.01 {
+		t.Fatalf("clipToWidth with letter-spacing failed: clipped=%q changed=%v width=%.2f", clipped, changed, measureSpacedLineWidth(pdf, clipped, 4.0))
+	}
+}
+
+func TestFlexLayoutAllJustifyAndAlignModesAndWhitespaceSkipping(t *testing.T) {
+	justifies := []string{"flex-start", "center", "flex-end", "space-between", "space-around", "space-evenly"}
+	aligns := []string{"flex-start", "center", "flex-end"}
+
+	for _, justify := range justifies {
+		for _, align := range aligns {
+			pdf := gofpdf.New("P", "pt", "A4", "")
+			pdf.AddPage()
+			engine := NewPDFTextEngine(pdf, nil)
+
+			flex := pdfdom.NewElemDiv()
+			flex.SetAttribute("display", "flex")
+			flex.SetAttribute("gap", "8pt")
+			flex.SetAttribute("justifyContent", justify)
+			flex.SetAttribute("alignItems", align)
+
+			left := pdfdom.NewElemDiv()
+			left.SetAttribute("width", "60pt")
+			mustAddNode(t, left, &pdfdom.PDFTextNode{Text: "Line 1\nLine 2"})
+
+			hidden := pdfdom.NewElemDiv()
+			hidden.SetAttribute("display", "none")
+			mustAddNode(t, hidden, &pdfdom.PDFTextNode{Text: "HIDDEN"})
+
+			right := pdfdom.NewElemDiv()
+			right.SetAttribute("width", "50pt")
+			mustAddNode(t, right, &pdfdom.PDFTextNode{Text: "Right"})
+
+			// Include a whitespace-only text node that HTML formatting introduces.
+			mustAddNode(t, flex, &pdfdom.PDFTextNode{Text: "   \n  "})
+			mustAddNode(t, flex, left)
+			mustAddNode(t, flex, hidden)
+			mustAddNode(t, flex, right)
+
+			plan, metrics, err := engine.layoutNode(flex, engine.defaultStyle, PDFTextBox{X: 20, Y: 30, Width: 200, Fit: TextFitWrap})
+			if err != nil {
+				t.Fatalf("flex(%s, %s) layout failed: %v", justify, align, err)
+			}
+			if len(plan.children) != 2 {
+				t.Fatalf("flex(%s, %s) expected 2 visible children (whitespace & display:none excluded), got %d", justify, align, len(plan.children))
+			}
+			if metrics.Width != 200 || metrics.Height <= 0 {
+				t.Fatalf("flex(%s, %s) unexpected metrics: %+v", justify, align, metrics)
+			}
+			if plan.children[1].box.X <= plan.children[0].box.X {
+				t.Fatalf("flex(%s, %s) right child did not advance horizontally: left=%.2f right=%.2f", justify, align, plan.children[0].box.X, plan.children[1].box.X)
+			}
+		}
+	}
+}
+
+func TestMarginShorthandAutoCenteringPaddingShorthandAndMaxSize(t *testing.T) {
+	div := pdfdom.NewElemDiv()
+	div.SetAttribute("margin", "10pt auto 14pt auto")
+	div.SetAttribute("padding", "4pt 8pt 6pt 12pt")
+	div.SetAttribute("paddingTop", "0pt")
+	div.SetAttribute("width", "100pt")
+	div.SetAttribute("maxWidth", "80pt")
+
+	spacing := divElementSpacing(div)
+	if spacing.marginTop != 10 || spacing.marginBottom != 14 || !spacing.marginLeftAuto || !spacing.marginRightAuto {
+		t.Fatalf("unexpected margin shorthand parsing: %+v", spacing)
+	}
+	if spacing.paddingTop != 0 || spacing.paddingRight != 8 || spacing.paddingBottom != 6 || spacing.paddingLeft != 12 {
+		t.Fatalf("unexpected padding shorthand / zero override: %+v", spacing)
+	}
+
+	// Verify max-width clamps width to 80pt and margin:auto centers inside 200pt container.
+	box := applyHorizontalSpacing(div, spacing, PDFTextBox{X: 20, Y: 10, Width: 200})
+	if math.Abs(box.Width-80) > 1e-4 || math.Abs(box.X-80) > 1e-4 {
+		t.Fatalf("expected centered 80pt box at X=80, got X=%.2f Width=%.2f", box.X, box.Width)
+	}
+
+	// Verify 1-value, 2-value, and 3-value margin shorthands + flowBlockMargins parity.
+	for _, tc := range []struct {
+		raw       string
+		top, bots float64
+	}{
+		{"12pt", 12, 12},
+		{"6pt 10pt", 6, 6},
+		{"4pt 8pt 12pt", 4, 12},
+	} {
+		el := pdfdom.NewElemDiv()
+		el.SetAttribute("margin", tc.raw)
+		top, bot := flowBlockMargins(el, nil)
+		if top != tc.top || bot != tc.bots {
+			t.Errorf("flowBlockMargins(margin=%q) = (%.1f, %.1f), want (%.1f, %.1f)", tc.raw, top, bot, tc.top, tc.bots)
+		}
+	}
+
+	// Proportional max-width / max-height clamping.
+	w, h := clampDimensionsProportional(200, 100, 100, 30)
+	if math.Abs(w-60) > 1e-4 || math.Abs(h-30) > 1e-4 {
+		t.Fatalf("clampDimensionsProportional(200,100,100,30) = (%.2f, %.2f), want (60, 30)", w, h)
+	}
+}
+
+func TestDisplayNoneTopLevelElementsProduceZeroFlowAdvance(t *testing.T) {
+	layout := newFlowTestLayout(t)
+	layout.PDF.SetCompression(false)
+
+	hiddenDiv := textDiv(t, "SHOULD-NOT-APPEAR-DIV")
+	hiddenDiv.SetAttribute("display", "none")
+	hiddenDiv.SetAttribute("margin", "20pt 0")
+
+	hiddenTable := paginationTestTable(t, []float64{20})
+	hiddenTable.SetAttribute("display", "none")
+
+	visible := textDiv(t, "VISIBLE-ITEM")
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{hiddenDiv, hiddenTable, visible}); err != nil {
+		t.Fatalf("RenderDocTemplateFlow failed: %v", err)
+	}
+	pdfBytes := outputLayoutPDF(t, layout)
+	if bytes.Contains(pdfBytes, []byte("SHOULD-NOT-APPEAR-DIV")) || bytes.Contains(pdfBytes, []byte("ROW-000")) {
+		t.Fatalf("display:none top-level element leaked into PDF")
+	}
+	if !bytes.Contains(pdfBytes, []byte("VISIBLE-ITEM")) {
+		t.Fatalf("visible element missing from PDF")
+	}
+}
+
+func TestTableBorderSpacingMeasuredAndPaginatedAccurately(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	tr := NewTableRenderer(pdf, nil)
+
+	base := &TableDef{
+		Width:          200,
+		Padding:        0,
+		PaddingSet:     true,
+		BorderCollapse: "separate",
+		BorderSpacing:  6,
+		Columns:        []ColumnDef{{Width: 100}, {Width: 100}},
+		Rows: []RowDef{
+			{Height: 20, Cells: []CellDef{{Text: "A"}, {Text: "B"}}},
+			{Height: 20, Cells: []CellDef{{Text: "C"}, {Text: "D"}}},
+		},
+	}
+	hSeparate, err := tr.MeasureTableHeight(base)
+	if err != nil {
+		t.Fatalf("MeasureTableHeight separate failed: %v", err)
+	}
+	// 2 rows * 20pt + 3 spacing gaps * 6pt = 58pt.
+	if math.Abs(hSeparate-58) > 1e-4 {
+		t.Fatalf("MeasureTableHeight separate = %.2f, want 58.00", hSeparate)
+	}
+
+	collapsed := *base
+	collapsed.BorderCollapse = "collapse"
+	hCollapse, err := tr.MeasureTableHeight(&collapsed)
+	if err != nil {
+		t.Fatalf("MeasureTableHeight collapse failed: %v", err)
+	}
+	if math.Abs(hCollapse-40) > 1e-4 {
+		t.Fatalf("MeasureTableHeight collapse = %.2f, want 40.00", hCollapse)
+	}
+
+	// Render separated table and verify cursor advance matches MeasureTableHeight + tableCursorGap.
+	pdf.SetXY(20, 40)
+	if err := tr.RenderTable(context.Background(), base); err != nil {
+		t.Fatalf("RenderTable separate failed: %v", err)
+	}
+	wantY := 40 + hSeparate + tableCursorGap
+	if math.Abs(pdf.GetY()-wantY) > 0.01 {
+		t.Fatalf("RenderTable final Y = %.2f, want %.2f", pdf.GetY(), wantY)
+	}
+}
+
+func TestPageMarginBoxesFirstOverrideMultipleRunningElementsAndBorders(t *testing.T) {
+	cssText := `
+@page {
+  size: 300pt 400pt;
+  margin: 40pt 30pt 40pt 30pt;
+  @top-left {
+    content: "HDR";
+    font-family: "Helvetica", Arial, sans-serif;
+    font-size: 8pt;
+    font-weight: bold;
+    font-style: italic;
+    color: #112233;
+    border-bottom: 0.5pt solid #888888;
+    padding-bottom: 2pt;
+  }
+  @top-center { content: "MID"; text-align: center; }
+  @top-right { content: "P" counter(page) "/" counter(pages); }
+  @bottom-left { content: element(run-a); }
+  @bottom-right { content: element(run-b); }
+}
+@page :first {
+  @top-left { content: none; }
+}
+`
+	settings := templateload.PageSettings{
+		Width: 300, Height: 400,
+		Margins: templateload.PageMargins{Top: 40, Right: 30, Bottom: 40, Left: 30},
+	}
+	layout, err := NewLayoutPDF(settings, settings, nil, nil)
+	if err != nil {
+		t.Fatalf("NewLayoutPDF failed: %v", err)
+	}
+	layout.PDF.SetCompression(false)
+	layout.StartFlow()
+	layout.SetPageMarginBoxes(templateload.ParsePageMarginBoxes(cssText))
+	if !layout.HasPageCounterMarginBoxes() {
+		t.Fatal("expected HasPageCounterMarginBoxes() == true")
+	}
+
+	runA := textDiv(t, "RUN-A-TEXT")
+	runA.SetAttribute("position", "running(run-a)")
+	runA.SetAttribute("width", "100pt")
+	runA.SetAttribute("height", "16pt")
+
+	runB := textDiv(t, "RUN-B-TEXT")
+	runB.SetAttribute("position", "running(run-b)")
+	runB.SetAttribute("width", "100pt")
+	runB.SetAttribute("height", "16pt")
+
+	p1 := textDiv(t, "PAGE-ONE")
+	p1.SetAttribute("breakAfter", "page")
+	p2 := textDiv(t, "PAGE-TWO")
+
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{runA, runB, p1, p2}); err != nil {
+		t.Fatalf("RenderDocTemplateFlow failed: %v", err)
+	}
+	if err := layout.RenderFinalFlowPageNums(context.Background()); err != nil {
+		t.Fatalf("RenderFinalFlowPageNums failed: %v", err)
+	}
+
+	pages := validateAndExtractPDF(t, outputLayoutPDF(t, layout), 2)
+	// Page 1 must NOT contain "HDR" (suppressed by @page :first content: none).
+	if strings.Contains(pages[0], "(HDR)") {
+		t.Errorf("page 1 rendered suppressed @top-left content HDR")
+	}
+	// Page 2 MUST contain "HDR".
+	if !strings.Contains(pages[1], "(HDR)") {
+		t.Errorf("page 2 missing @top-left content HDR")
+	}
+	// Page 1 must stamp each running element template ONCE (2 Do ops, not 3!).
+	if doCount := strings.Count(pages[0], " Do"); doCount != 2 {
+		t.Errorf("page 1 template stamp count = %d, want 2 (no duplicate running element stamping)", doCount)
+	}
+	if !strings.Contains(pages[0], "(P1/2)") || !strings.Contains(pages[1], "(P2/2)") {
+		t.Errorf("expected page counters P1/2 and P2/2 across pages")
+	}
+}
+
+func TestDrawPerSideBorderRestoresButtLineCap(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.SetCompression(false)
+	pdf.AddPage()
+	drawPerSideBorder(pdf, hexToRGB, 10, 10, 100, 10, borderSide{Width: 1, WidthSet: true, Style: "solid", Color: "#000"})
+
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		t.Fatalf("pdf output failed: %v", err)
+	}
+	// PDF line cap codes: "2 J" = projecting square cap, "0 J" = butt cap.
+	content := buf.String()
+	idxProj := strings.Index(content, "2 J")
+	idxButt := strings.LastIndex(content, "0 J")
+	if idxProj < 0 || idxButt <= idxProj {
+		t.Fatalf("expected projecting cap (2 J) followed by restored butt cap (0 J)")
+	}
+}
+
+func TestNormalizeCSSFontFamilyFallbackLists(t *testing.T) {
+	cases := map[string]string{
+		`"Helvetica", Arial, sans-serif`: "Helvetica",
+		`serif`:                          "Times",
+		`monospace`:                      "Courier",
+		`Futura-Medium, sans-serif`:      "Helvetica",
+		`  "Inter", sans-serif`:          "Inter",
+		``:                               "Helvetica",
+	}
+	for input, want := range cases {
+		if got := normalizeCSSFontFamily(input); got != want {
+			t.Errorf("normalizeCSSFontFamily(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestNilSafetyGuardsDoNotPanic(t *testing.T) {
+	var nilLayout *LayoutPDF
+	if err := nilLayout.RegisterRunningElementTemplate(context.Background(), "x", nil); err == nil {
+		t.Error("expected error from nil LayoutPDF.RegisterRunningElementTemplate")
+	}
+	if err := nilLayout.SetRunningFooterTemplateFromElement(context.Background(), "x", nil); err == nil {
+		t.Error("expected error from nil LayoutPDF.SetRunningFooterTemplateFromElement")
+	}
+	if err := RenderDocTemplateFlow(context.Background(), nil, nil); err == nil {
+		t.Error("expected error from RenderDocTemplateFlow(nil)")
+	}
+	if got := nilLayout.ResolvePDFTextNode(&pdfdom.PDFTextNode{I18nKey: "k", Text: "fallback"}); got != "fallback" {
+		t.Errorf("ResolvePDFTextNode with nil layout = %q, want fallback", got)
+	}
+
+	var nilTR *TableRenderer
+	if err := nilTR.RenderTable(context.Background(), &TableDef{}); err == nil {
+		t.Error("expected error from nil TableRenderer.RenderTable")
+	}
+	if _, err := nilTR.MeasureTableHeight(&TableDef{}); err == nil {
+		t.Error("expected error from nil TableRenderer.MeasureTableHeight")
+	}
+
+	// RenderFinalFlowPageNums honors canceled context.
+	layout := newFlowTestLayout(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := layout.RenderFinalFlowPageNums(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled from RenderFinalFlowPageNums, got %v", err)
+	}
+}

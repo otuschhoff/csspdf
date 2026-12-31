@@ -261,7 +261,7 @@ func parseGradientCoord(raw string) (float64, bool) {
 		if err != nil {
 			return 0, false
 		}
-		return v / 100.0, true
+		return v / percentDivisor, true
 	}
 	v, err := strconv.ParseFloat(trimmed, 64)
 	if err != nil {

@@ -5,11 +5,53 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
+
+const (
+	defaultTextColorHex    = "#000"
+	cssKeywordNone         = "none"
+	cssAlignLeft           = "left"
+	cssAlignCenter         = "center"
+	cssAlignRight          = "right"
+	defaultLineHeightRatio = 1.2
+	percentScale           = 100.0
+	defaultSmallFontSize   = 7.0
+	shorthandThreeValues   = 3
+	shorthandFourValues    = 4
+)
+
+func isDisplayNone(node PDFElementNode) bool {
+	if node == nil {
+		return false
+	}
+	return strings.EqualFold(firstElementAttribute(node, "display"), cssKeywordNone)
+}
+
+// normalizeCSSFontFamily resolves a CSS font-family declaration (including
+// comma-separated fallback lists and quoted family names) to the primary font
+// family name understood by gofpdf.
+func normalizeCSSFontFamily(raw string) string {
+	for part := range strings.SplitSeq(raw, ",") {
+		cleaned := strings.Trim(strings.TrimSpace(part), `"'`)
+		if cleaned == "" {
+			continue
+		}
+		switch strings.ToLower(cleaned) {
+		case "futura-medium", "futura", "sans-serif":
+			return defaultTableFontFace
+		case "serif":
+			return "Times"
+		case "monospace":
+			return "Courier"
+		default:
+			return cleaned
+		}
+	}
+	return defaultTableFontFace
+}
 
 func (e *PDFTextEngine) maximumTextWidth(lines []string) float64 {
 	width := 0.0
@@ -19,19 +61,52 @@ func (e *PDFTextEngine) maximumTextWidth(lines []string) float64 {
 	return width
 }
 
-func (e *PDFTextEngine) clipToWidth(text string, width float64) (string, bool) {
-	if width <= 0 || text == "" || e.pdf.GetStringWidth(text) <= width {
+func (e *PDFTextEngine) clipToWidth(text string, width, letterSpacing float64) (string, bool) {
+	if width <= 0 || text == "" || measureSpacedLineWidth(e.pdf, text, letterSpacing) <= width {
 		return text, false
+	}
+	if !e.pdf.CurrentFontIsUTF8() {
+		for n := len(text) - 1; n > 0; n-- {
+			if measureSpacedLineWidth(e.pdf, text[:n], letterSpacing) <= width {
+				return text[:n], true
+			}
+		}
+		return "", true
 	}
 	runes := []rune(text)
 	for len(runes) > 0 {
 		runes = runes[:len(runes)-1]
 		candidate := string(runes)
-		if e.pdf.GetStringWidth(candidate) <= width {
+		if measureSpacedLineWidth(e.pdf, candidate, letterSpacing) <= width {
 			return candidate, true
 		}
 	}
 	return "", true
+}
+
+// wrapSpacedSegment wraps a single newline-free text segment honoring CSS
+// letter-spacing, which gofpdf's built-in SplitText/SplitLines cannot measure.
+func (e *PDFTextEngine) wrapSpacedSegment(segment string, maxWidth, letterSpacing float64) []string {
+	if measureSpacedLineWidth(e.pdf, segment, letterSpacing) <= maxWidth {
+		return []string{segment}
+	}
+	words := strings.Fields(segment)
+	if len(words) == 0 {
+		return []string{""}
+	}
+	lines := make([]string, 0, 2)
+	current := words[0]
+	for _, word := range words[1:] {
+		candidate := current + " " + word
+		if measureSpacedLineWidth(e.pdf, candidate, letterSpacing) <= maxWidth {
+			current = candidate
+			continue
+		}
+		lines = append(lines, current)
+		current = word
+	}
+	lines = append(lines, current)
+	return lines
 }
 
 func (e *PDFTextEngine) resolveText(node *PDFTextNode) string {
@@ -54,7 +129,7 @@ func (e *PDFTextEngine) resolveText(node *PDFTextNode) string {
 }
 
 func (e *PDFTextEngine) applyStyle(style PDFTextStyle) {
-	e.pdf.SetFont(style.FontFace, style.FontStyle, style.FontSize)
+	e.pdf.SetFont(normalizeCSSFontFamily(style.FontFace), style.FontStyle, style.FontSize)
 	if style.FontColor != "" {
 		red, green, blue := hexToRGB(style.FontColor)
 		e.pdf.SetTextColor(red, green, blue)
@@ -86,19 +161,19 @@ func resolveBox(box *PDFTextBox) PDFTextBox {
 
 func ensureTextStyleDefaults(style PDFTextStyle) PDFTextStyle {
 	if style.FontFace == "" {
-		style.FontFace = "Helvetica"
+		style.FontFace = defaultTableFontFace
 	}
 	if style.FontSize <= 0 {
-		style.FontSize = 10
+		style.FontSize = defaultTableFontSize
 	}
 	if style.FontColor == "" {
-		style.FontColor = "#000"
+		style.FontColor = defaultTextColorHex
 	}
 	if style.Align == "" {
 		style.Align = TextAlignLeft
 	}
 	if style.LineHeight <= 0 {
-		style.LineHeight = 1.2
+		style.LineHeight = defaultLineHeightRatio
 	}
 	return style
 }
@@ -116,8 +191,7 @@ func htmlLengthToFloat(node PDFElementNode, keys ...string) float64 {
 		if !ok {
 			continue
 		}
-		value := strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), "px"), "pt")
-		if number, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
+		if number, ok := templateload.ParseLengthValue(raw); ok {
 			return number
 		}
 	}
@@ -222,7 +296,7 @@ func imageTypeFromPath(path string) string {
 	}
 }
 
-//nolint:gochecknoglobals // read-only CP-1252 lookup table on hot text encoding path
+//nolint:gochecknoglobals,mnd // read-only CP-1252 lookup table on hot text encoding path
 var cp1252ByRune = map[rune]byte{
 	'€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87,
 	'ˆ': 0x88, '‰': 0x89, 'Š': 0x8A, '‹': 0x8B, 'Œ': 0x8C, 'Ž': 0x8E,
@@ -258,11 +332,11 @@ func hexToRGB(value string) (int, int, int) {
 
 func htmlNormaliseTextAlign(value string) TextAlign {
 	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "left", "l":
+	case cssAlignLeft, "l":
 		return TextAlignLeft
-	case "center", "c":
+	case cssAlignCenter, "c":
 		return TextAlignCenter
-	case "right", "r":
+	case cssAlignRight, "r":
 		return TextAlignRight
 	default:
 		return TextAlign(value)
@@ -307,7 +381,7 @@ func parseBlockMargins(node PDFElementNode) elementSpacing {
 
 func applyMarginShorthand(raw string, s *elementSpacing) {
 	parts := strings.Fields(strings.TrimSpace(raw))
-	if len(parts) == 0 || len(parts) > 4 {
+	if len(parts) == 0 || len(parts) > shorthandFourValues {
 		return
 	}
 	parseOne := func(tok string) (float64, bool) {
@@ -330,14 +404,14 @@ func applyMarginShorthand(raw string, s *elementSpacing) {
 		s.marginTop, s.marginBottom = vTB, vTB
 		s.marginLeft, s.marginRight = vLR, vLR
 		s.marginLeftAuto, s.marginRightAuto = aLR, aLR
-	case 3:
+	case shorthandThreeValues:
 		vT, _ := parseOne(parts[0])
 		vLR, aLR := parseOne(parts[1])
 		vB, _ := parseOne(parts[2])
 		s.marginTop, s.marginBottom = vT, vB
 		s.marginLeft, s.marginRight = vLR, vLR
 		s.marginLeftAuto, s.marginRightAuto = aLR, aLR
-	case 4:
+	case shorthandFourValues:
 		s.marginTop, _ = parseOne(parts[0])
 		s.marginRight, s.marginRightAuto = parseOne(parts[1])
 		s.marginBottom, _ = parseOne(parts[2])
@@ -369,25 +443,59 @@ func applyMarginSide(node PDFElementNode, camel, kebab string, dst *float64, aut
 	}
 }
 
+// parsePaddingBox parses CSS 1/2/3/4-value padding shorthand and individual
+// padding-{top,right,bottom,left} overrides (including explicit 0 overrides).
+func parsePaddingBox(node PDFElementNode) (float64, float64, float64, float64) {
+	var top, right, bottom, left float64
+	if raw, ok := node.Attribute("padding"); ok {
+		top, right, bottom, left = parseFourSideLengthShorthand(raw)
+	}
+	applyNonNegativeSideLength(node, "paddingTop", "padding-top", &top)
+	applyNonNegativeSideLength(node, "paddingRight", "padding-right", &right)
+	applyNonNegativeSideLength(node, "paddingBottom", "padding-bottom", &bottom)
+	applyNonNegativeSideLength(node, "paddingLeft", "padding-left", &left)
+	return top, right, bottom, left
+}
+
+func parseFourSideLengthShorthand(raw string) (float64, float64, float64, float64) {
+	parts := strings.Fields(strings.TrimSpace(raw))
+	if len(parts) == 0 || len(parts) > shorthandFourValues {
+		return 0, 0, 0, 0
+	}
+	vals := make([]float64, len(parts))
+	for i, part := range parts {
+		if v, ok := templateload.ParseLengthValue(part); ok && v >= 0 {
+			vals[i] = v
+		}
+	}
+	switch len(vals) {
+	case 1:
+		return vals[0], vals[0], vals[0], vals[0]
+	case 2:
+		return vals[0], vals[1], vals[0], vals[1]
+	case shorthandThreeValues:
+		return vals[0], vals[1], vals[2], vals[1]
+	default:
+		return vals[0], vals[1], vals[2], vals[3]
+	}
+}
+
+func applyNonNegativeSideLength(node PDFElementNode, camel, kebab string, dst *float64) {
+	for _, key := range []string{camel, kebab} {
+		raw, ok := node.Attribute(key)
+		if !ok {
+			continue
+		}
+		if v, ok := templateload.ParseLengthValue(raw); ok && v >= 0 {
+			*dst = v
+			return
+		}
+	}
+}
+
 func divElementSpacing(node PDFElementNode) elementSpacing {
-	padding := htmlLengthToFloat(node, "padding")
 	spacing := parseBlockMargins(node)
-	spacing.paddingTop = padding
-	spacing.paddingRight = padding
-	spacing.paddingBottom = padding
-	spacing.paddingLeft = padding
-	if value := htmlLengthToFloat(node, "paddingTop", "padding-top"); value > 0 {
-		spacing.paddingTop = value
-	}
-	if value := htmlLengthToFloat(node, "paddingRight", "padding-right"); value > 0 {
-		spacing.paddingRight = value
-	}
-	if value := htmlLengthToFloat(node, "paddingBottom", "padding-bottom"); value > 0 {
-		spacing.paddingBottom = value
-	}
-	if value := htmlLengthToFloat(node, "paddingLeft", "padding-left"); value > 0 {
-		spacing.paddingLeft = value
-	}
+	spacing.paddingTop, spacing.paddingRight, spacing.paddingBottom, spacing.paddingLeft = parsePaddingBox(node)
 	return spacing
 }
 

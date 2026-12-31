@@ -32,7 +32,7 @@ func (s borderSide) resolvedColor() string {
 	if strings.TrimSpace(s.Color) != "" {
 		return s.Color
 	}
-	return "#000"
+	return defaultTextColorHex
 }
 
 type boxBorders struct {
@@ -173,9 +173,13 @@ func drawPerSideBorder(pdf *gofpdf.Fpdf, colorFn func(string) (int, int, int), x
 	if !side.active() {
 		return
 	}
-	pdf.SetLineCapStyle("projecting")
+	// Use square (projecting) caps so adjacent perpendicular hairlines meet
+	// cleanly at corners, then restore the PDF default "butt" cap so underlines
+	// and subsequent vector strokes do not inherit projecting endpoints.
+	pdf.SetLineCapStyle("square")
 	r, g, b := colorFn(side.resolvedColor())
 	pdf.SetDrawColor(r, g, b)
 	pdf.SetLineWidth(side.resolvedWidth())
 	pdf.Line(x1, y1, x2, y2)
+	pdf.SetLineCapStyle("butt")
 }

@@ -27,7 +27,7 @@ func TestTextEngineLayoutAndRenderSVG(t *testing.T) {
 	svgNode.SetAttribute("margin-bottom", "6pt")
 	svgNode.SetAttribute("align", "center")
 
-	metrics, err := engine.RenderInBox(svgNode, &PDFTextBox{X: 20, Y: 30, Width: 200, Fit: TextFitWrap})
+	metrics, err := engine.RenderInBox(context.Background(), svgNode, &PDFTextBox{X: 20, Y: 30, Width: 200, Fit: TextFitWrap})
 	if err != nil {
 		t.Fatalf("RenderInBox failed: %v", err)
 	}
@@ -84,12 +84,12 @@ func TestTextEngineLayoutAndRenderSVG(t *testing.T) {
 	if len(bands) != 1 {
 		t.Fatalf("expected 1 vertical band for SVG plan, got %d", len(bands))
 	}
-	if winErr := engine.renderPlanWindow(plan, 30, 0, 100, 30); winErr != nil {
+	if winErr := engine.renderPlanWindow(context.Background(), plan, 30, 0, 100, 30); winErr != nil {
 		t.Fatalf("renderPlanWindow failed: %v", winErr)
 	}
 
 	// Verify repeated identical SVG reuses cached parsed document and Form XObject template.
-	if _, repErr := engine.RenderInBox(svgNode, &PDFTextBox{X: 20, Y: 90, Width: 200, Fit: TextFitWrap}); repErr != nil {
+	if _, repErr := engine.RenderInBox(context.Background(), svgNode, &PDFTextBox{X: 20, Y: 90, Width: 200, Fit: TextFitWrap}); repErr != nil {
 		t.Fatalf("second RenderInBox failed: %v", repErr)
 	}
 	if len(engine.svgTplCache) != 1 {
@@ -100,8 +100,7 @@ func TestTextEngineLayoutAndRenderSVG(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	tr := NewTableRenderer(pdf, nil)
-	tr.SetContext(ctx)
-	tblErr := tr.RenderTable(&TableDef{
+	tblErr := tr.RenderTable(ctx, &TableDef{
 		Width:   100,
 		Columns: []ColumnDef{{Width: 100}},
 		Rows:    []RowDef{{Cells: []CellDef{{Text: "row"}}}},

@@ -2,6 +2,7 @@ package csspdf
 
 import (
 	"bytes"
+	"context"
 	htmltmpl "html/template"
 	"os"
 	"path/filepath"
@@ -273,7 +274,7 @@ func TestTransformGenericSection_InjectsImplicitPageObject(t *testing.T) {
 		t.Fatalf("failed to create layout: %v", err)
 	}
 	layout.StartFlow()
-	if err = layout.BeginPage(1); err != nil {
+	if err = layout.BeginPage(context.Background(), 1); err != nil {
 		t.Fatalf("failed to begin page: %v", err)
 	}
 	layout.EnsureTotalPagesAtLeast(3)
@@ -285,7 +286,7 @@ func TestTransformGenericSection_InjectsImplicitPageObject(t *testing.T) {
 			IncludeSource: true,
 		},
 	}
-	payload, err := transformGenericSection(section, transformContext{
+	payload, err := transformGenericSection(context.Background(), section, transformContext{
 		Layout: layout,
 		Source: map[string]any{"locale": "en"},
 		Page:   2,

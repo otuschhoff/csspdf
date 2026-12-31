@@ -68,7 +68,7 @@ func (r *renderer) drawTextRun(text string, x, y float64, style renderStyle) flo
 	drawX := x
 	switch style.textAnchor {
 	case "middle":
-		drawX = x - width/2.0
+		drawX = x - width/2
 	case "end":
 		drawX = x - width
 	}

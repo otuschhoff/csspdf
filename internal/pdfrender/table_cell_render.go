@@ -23,6 +23,7 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	tr.drawCellBackgroundAndBorder(cell, x, y, width, height)
 
 	fontSize, lineHeightMul := tr.applyCellStyle(cell)
+	lineHeight := resolvedCellLineHeight(cell, fontSize, lineHeightMul)
 
 	align := resolvedCellTextAlign(cell)
 	text := cell.Text
@@ -33,7 +34,7 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	topP, rightP, bottomP, leftP := tr.resolvedCellPadding(cell, padding)
 	contentWidth := math.Max(width-leftP-rightP, 1)
 	mainLines := tr.wrapTextLines(text, contentWidth, cell.NoWrap)
-	mainHeight := float64(len(mainLines)) * fontSize * lineHeightMul
+	mainHeight := float64(len(mainLines)) * lineHeight
 	subHeight := tr.measureSubTextHeight(cell, contentWidth, fontSize)
 	totalContentHeight := mainHeight + subHeight
 
@@ -53,23 +54,30 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	hasBadge := strings.TrimSpace(cell.BadgeBackground) != "" && len(mainLines) > 0
 	var badgeX, badgeW float64
 	if hasBadge {
-		badgeX, badgeW = tr.drawCellBadge(cell, mainLines, align, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeightMul)
+		badgeX, badgeW = tr.drawCellBadge(cell, mainLines, align, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeight)
 		tr.applyCellStyle(cell)
 	}
 
 	baseline := startY + fontSize
 	for _, line := range mainLines {
-		lw := tr.measureCellLineWidth(line, cell.LetterSpacing)
+		lw := measureSpacedLineWidth(tr.pdf, line, cell.LetterSpacing)
 		textX := tr.alignedCellLineX(lw, align, x, width, leftP, rightP, contentWidth)
 		if hasBadge {
 			textX = badgeX + (badgeW-lw)/2
 		}
 		tr.drawCellTextLine(textX, baseline, line, lw, fontSize, cell)
-		baseline += fontSize * lineHeightMul
+		baseline += lineHeight
 	}
 	if cell.SubText != "" {
 		tr.renderCellSubText(cell, align, x, width, leftP, rightP, contentWidth, baseline, fontSize)
 	}
+}
+
+func resolvedCellLineHeight(cell *CellDef, fontSize, lineHeightMul float64) float64 {
+	if cell != nil && cell.LineHeightPt > 0 {
+		return cell.LineHeightPt
+	}
+	return fontSize * lineHeightMul
 }
 
 func (tr *TableRenderer) measureSubTextHeight(cell *CellDef, contentWidth, mainSize float64) float64 {
@@ -87,10 +95,10 @@ func (tr *TableRenderer) measureSubTextHeight(cell *CellDef, contentWidth, mainS
 	return float64(len(lines)) * size * defaultSubTextLineHeight
 }
 
-func (tr *TableRenderer) drawCellBadge(cell *CellDef, lines []string, align string, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeightMul float64) (float64, float64) {
+func (tr *TableRenderer) drawCellBadge(cell *CellDef, lines []string, align string, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeight float64) (float64, float64) {
 	maxLineW := 0.0
 	for _, line := range lines {
-		if lw := tr.pdf.GetStringWidth(line); lw > maxLineW {
+		if lw := measureSpacedLineWidth(tr.pdf, line, cell.LetterSpacing); lw > maxLineW {
 			maxLineW = lw
 		}
 	}
@@ -103,7 +111,7 @@ func (tr *TableRenderer) drawCellBadge(cell *CellDef, lines []string, align stri
 		padY = defaultBadgePaddingY
 	}
 	badgeW := math.Min(maxLineW+2*padX, width)
-	badgeH := float64(len(lines))*fontSize*lineHeightMul + 2*padY
+	badgeH := float64(len(lines))*lineHeight + 2*padY
 	badgeX := x + leftP - padX
 	switch align {
 	case "R":
@@ -111,7 +119,7 @@ func (tr *TableRenderer) drawCellBadge(cell *CellDef, lines []string, align stri
 	case "C":
 		badgeX = x + leftP + (contentWidth-badgeW)/2
 	}
-	badgeY := startY - padY + (fontSize*(lineHeightMul-1))/2
+	badgeY := startY - padY + (lineHeight-fontSize)/2
 	drawBoxFill(tr.pdf, tr.tableColor, badgeX, badgeY, badgeW, badgeH, cell.BadgeBackground, cell.BadgeRadius)
 	return badgeX, badgeW
 }
@@ -131,17 +139,6 @@ func (tr *TableRenderer) renderCellTextLines(text, align string, noWrap bool, x,
 	return baseline
 }
 
-func (tr *TableRenderer) measureCellLineWidth(line string, letterSpacing float64) float64 {
-	w := tr.pdf.GetStringWidth(line)
-	if letterSpacing != 0 {
-		n := len([]rune(line))
-		if n > 1 {
-			w += letterSpacing * float64(n-1)
-		}
-	}
-	return w
-}
-
 func (tr *TableRenderer) alignedCellLineX(lineWidth float64, align string, x, width, left, right, contentWidth float64) float64 {
 	switch align {
 	case "R":
@@ -157,17 +154,8 @@ func (tr *TableRenderer) drawCellTextLine(x, baselineY float64, line string, lin
 	if line == "" {
 		return
 	}
-	if cell.LetterSpacing != 0 {
-		curX := x
-		for _, r := range line {
-			ch := string(r)
-			tr.pdf.Text(curX, baselineY, ch)
-			curX += tr.pdf.GetStringWidth(ch) + cell.LetterSpacing
-		}
-	} else {
-		tr.pdf.Text(x, baselineY, line)
-	}
-	drawTextDecoration(tr.pdf, x, baselineY, lineWidth, fontSize, firstNonEmpty(cell.FontColor, "#000"), cell.TextDecoration)
+	drawSpacedTextLine(tr.pdf, x, baselineY, line, cell.LetterSpacing)
+	drawTextDecoration(tr.pdf, x, baselineY, lineWidth, fontSize, firstNonEmpty(cell.FontColor, defaultTextColorHex), cell.TextDecoration)
 }
 
 func (tr *TableRenderer) alignedCellTextX(text, align string, x, width, left, right, contentWidth float64) float64 {
@@ -229,7 +217,7 @@ func resolveCellFontStyle(cell *CellDef) resolvedCellStyle {
 	resolved := resolvedCellStyle{
 		face:          defaultTableFontFace,
 		size:          defaultTableFontSize,
-		color:         "#000",
+		color:         defaultTextColorHex,
 		lineHeightMul: defaultTableLineHeightMul,
 	}
 	if cell == nil {
@@ -244,7 +232,7 @@ func resolveCellFontStyle(cell *CellDef) resolvedCellStyle {
 	if cell.FontSize > 0 {
 		resolved.size = cell.FontSize
 	} else if cell.Small {
-		resolved.size = 7
+		resolved.size = defaultSmallFontSize
 	}
 	if strings.TrimSpace(cell.FontColor) != "" {
 		resolved.color = cell.FontColor
@@ -267,14 +255,7 @@ func mergeTableBoldFontStyle(style string) string {
 }
 
 func normalizeTableFontFace(face string) string {
-	f := strings.TrimSpace(face)
-	if f == "" {
-		return defaultTableFontFace
-	}
-	if f == "Futura-Medium" || f == "Futura" {
-		return "Helvetica"
-	}
-	return f
+	return normalizeCSSFontFamily(face)
 }
 
 func normalizeTableFontStyle(style string) string {
@@ -410,7 +391,7 @@ func resolvedBorders(borders boxBorders, style, color string, width float64, wid
 
 func hasExplicitBorder(borderStyle string, borderWidth float64, borderWidthSet bool) bool {
 	style := strings.ToLower(strings.TrimSpace(borderStyle))
-	if style == "" || style == "none" {
+	if style == "" || style == cssKeywordNone {
 		return false
 	}
 	if borderWidthSet && borderWidth <= 0 {

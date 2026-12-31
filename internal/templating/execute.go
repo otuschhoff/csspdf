@@ -11,12 +11,15 @@ import (
 	limitmarker "github.com/otuschhoff/csspdf/internal/limit"
 )
 
-const maxPooledBufferCap = 2 * 1024 * 1024
+const (
+	defaultExecBufferCap = 4096
+	maxPooledBufferCap   = 2 * 1024 * 1024
+)
 
 //nolint:gochecknoglobals // concurrency-safe sync.Pool for template execution buffers
 var execBufferPool = sync.Pool{
 	New: func() any {
-		return bytes.NewBuffer(make([]byte, 0, 4096))
+		return bytes.NewBuffer(make([]byte, 0, defaultExecBufferCap))
 	},
 }
 
@@ -25,7 +28,7 @@ func borrowExecBuffer() *bytes.Buffer {
 		buf.Reset()
 		return buf
 	}
-	return bytes.NewBuffer(make([]byte, 0, 4096))
+	return bytes.NewBuffer(make([]byte, 0, defaultExecBufferCap))
 }
 
 func releaseExecBuffer(buf *bytes.Buffer) {
@@ -40,8 +43,15 @@ type PreparedTemplates struct {
 	template *template.Template
 }
 
+// HasTemplate reports whether a named template is defined in the prepared set.
+func (prepared *PreparedTemplates) HasTemplate(name string) bool {
+	if prepared == nil || prepared.template == nil {
+		return false
+	}
+	return prepared.template.Lookup(name) != nil
+}
+
 type ExecuteOptions struct {
-	Context        context.Context
 	MaxOutputBytes int64
 }
 
@@ -62,15 +72,15 @@ func ExecuteNamedWithFuncs(templateSource, templateName string, data any, funcs 
 }
 
 func ExecuteNamedFromSourcesWithFuncs(templateSources []string, templateName string, data any, funcs template.FuncMap) (string, error) {
-	return ExecuteNamedFromSourcesWithOptions(templateSources, templateName, data, funcs, ExecuteOptions{})
+	return ExecuteNamedFromSourcesWithOptions(context.Background(), templateSources, templateName, data, funcs, ExecuteOptions{})
 }
 
-func ExecuteNamedFromSourcesWithOptions(templateSources []string, templateName string, data any, funcs template.FuncMap, options ExecuteOptions) (string, error) {
+func ExecuteNamedFromSourcesWithOptions(ctx context.Context, templateSources []string, templateName string, data any, funcs template.FuncMap, options ExecuteOptions) (string, error) {
 	prepared, err := PrepareTemplates(templateSources, funcs)
 	if err != nil {
 		return "", err
 	}
-	return prepared.Execute(templateName, data, funcs, options)
+	return prepared.Execute(ctx, templateName, data, funcs, options)
 }
 
 func PrepareTemplates(templateSources []string, funcs template.FuncMap) (*PreparedTemplates, error) {
@@ -97,7 +107,7 @@ func PrepareTemplates(templateSources []string, funcs template.FuncMap) (*Prepar
 	return &PreparedTemplates{template: parsed}, nil
 }
 
-func (prepared *PreparedTemplates) Execute(templateName string, data any, funcs template.FuncMap, options ExecuteOptions) (string, error) {
+func (prepared *PreparedTemplates) Execute(ctx context.Context, templateName string, data any, funcs template.FuncMap, options ExecuteOptions) (string, error) {
 	if prepared == nil || prepared.template == nil {
 		return "", errors.New("prepared template is nil")
 	}
@@ -111,7 +121,6 @@ func (prepared *PreparedTemplates) Execute(templateName string, data any, funcs 
 
 	buf := borrowExecBuffer()
 	defer releaseExecBuffer(buf)
-	ctx := options.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -124,7 +133,7 @@ func (prepared *PreparedTemplates) Execute(templateName string, data any, funcs 
 }
 
 type executionWriter struct {
-	ctx       context.Context
+	ctx       context.Context //nolint:containedctx // io.Writer interface cannot accept context.Context per Write call
 	buffer    *bytes.Buffer
 	remaining int64
 	limit     int64

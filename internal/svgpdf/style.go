@@ -40,7 +40,7 @@ func defaultRenderStyle() renderStyle {
 		lineJoin:      "miter",
 		opacity:       1.0,
 		color:         Color{R: 0, G: 0, B: 0, A: 1},
-		fontSize:      12.0,
+		fontSize:      defaultFontSizePt,
 		textAnchor:    "start",
 	}
 }

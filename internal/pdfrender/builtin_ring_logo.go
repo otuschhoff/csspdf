@@ -9,7 +9,8 @@ import (
 
 const (
 	LogoBaseRadius = 16.5
-	LogoTplExtent  = 3.4 * LogoBaseRadius
+	logoExtentMult = 3.4
+	LogoTplExtent  = logoExtentMult * LogoBaseRadius
 	LogoTplCenter  = LogoTplExtent / 2
 
 	linGradAngle       = 53.0
@@ -18,23 +19,26 @@ const (
 	shadowOffsetXRatio = 0.1 / 16.5
 	shadowOffsetYRatio = 2.5 / 16.5
 	shadowWidthRatio   = 1.0
+	gradientCenterUnit = 0.5
+	degreesHalfTurn    = 180.0
+	logoWhiteChannel   = 0xFF
 )
 
 func shadowGradientStops() []gofpdf.ColorStop {
 	return []gofpdf.ColorStop{
-		{Position: 0.0, R: 0xFF, G: 0xFF, B: 0xFF},
-		{Position: 0.333, R: 0xFF, G: 0xFF, B: 0xFF},
-		{Position: 0.666, R: 0x6D, G: 0x6D, B: 0x6D},
-		{Position: 0.933, R: 0xFF, G: 0xFF, B: 0xFF},
-		{Position: 1.0, R: 0xFF, G: 0xFF, B: 0xFF},
+		{Position: 0.0, R: logoWhiteChannel, G: logoWhiteChannel, B: logoWhiteChannel},
+		{Position: 0.333, R: logoWhiteChannel, G: logoWhiteChannel, B: logoWhiteChannel}, //nolint:mnd // radial shadow stop geometry
+		{Position: 0.666, R: 0x6D, G: 0x6D, B: 0x6D},                                     //nolint:mnd // radial shadow stop geometry and neutral gray
+		{Position: 0.933, R: logoWhiteChannel, G: logoWhiteChannel, B: logoWhiteChannel}, //nolint:mnd // radial shadow stop geometry
+		{Position: 1.0, R: logoWhiteChannel, G: logoWhiteChannel, B: logoWhiteChannel},
 	}
 }
 
 func mainGradientStops() []gofpdf.ColorStop {
 	return []gofpdf.ColorStop{
-		{Position: 0.0, R: 0xF4, G: 0xDC, B: 0xDB},
-		{Position: 0.4, R: 0xE2, G: 0x76, B: 0x72},
-		{Position: 1.0, R: 0xAA, G: 0x39, B: 0x2D},
+		{Position: 0.0, R: 0xF4, G: 0xDC, B: 0xDB}, //nolint:mnd // brand gradient highlight RGB
+		{Position: 0.4, R: 0xE2, G: 0x76, B: 0x72}, //nolint:mnd // brand gradient midpoint stop and RGB
+		{Position: 1.0, R: 0xAA, G: 0x39, B: 0x2D}, //nolint:mnd // brand gradient shadow RGB
 	}
 }
 
@@ -90,7 +94,7 @@ func CreateRingLogoTemplateWithLayers(pdf *gofpdf.Fpdf, r, cx, cy float64, rende
 
 	return pdf.CreateTemplateCustomNamed(
 		gofpdf.PointType{X: 0, Y: 0},
-		gofpdf.SizeType{Wd: 3.4 * r, Ht: 3.4 * r},
+		gofpdf.SizeType{Wd: logoExtentMult * r, Ht: logoExtentMult * r},
 		name,
 		func(t *gofpdf.Tpl) {
 			drawRingLogoCore(t, r, cx, cy, renderBg, renderFg)
@@ -107,7 +111,7 @@ func calculateLogoGeometry(r, cx, cy float64) logoGeometry {
 		shadowWidth:   shadowWidthRatio * r,
 	}
 
-	g.linGradOffsetX = r * math.Sin(linGradAngle*math.Pi/180.0)
+	g.linGradOffsetX = r * math.Sin(linGradAngle*math.Pi/degreesHalfTurn)
 	g.linGradOffsetY = math.Sqrt(r*r + g.linGradOffsetX*g.linGradOffsetX)
 
 	g.outerShadowRadius = r + g.shadowWidth/2
@@ -129,13 +133,13 @@ func drawShadowRing(d logoDrawer, g logoGeometry) {
 		2*g.outerShadowRadius,
 		2*g.outerShadowRadius,
 		shadowGradientStops(),
-		0.5, 0.5,
-		0.5, 0.5,
-		0.5,
+		gradientCenterUnit, gradientCenterUnit,
+		gradientCenterUnit, gradientCenterUnit,
+		gradientCenterUnit,
 	)
 	d.ClipEnd()
 	if g.innerShadowRadius > 0 {
-		d.SetFillColor(0xFF, 0xFF, 0xFF)
+		d.SetFillColor(logoWhiteChannel, logoWhiteChannel, logoWhiteChannel)
 		d.Circle(g.shadowX, g.shadowY, g.innerShadowRadius, "F")
 	}
 }
@@ -149,10 +153,10 @@ func drawMainRing(d logoDrawer, cx, cy float64, g logoGeometry) {
 		2*g.outerMainRadius,
 		2*g.outerMainRadius,
 		mainGradientStops(),
-		0.5-g.linGradOffsetX/(2*g.outerMainRadius),
-		0.5+g.linGradOffsetY/(2*g.outerMainRadius),
-		0.5+g.linGradOffsetX/(2*g.outerMainRadius),
-		0.5-g.linGradOffsetY/(2*g.outerMainRadius),
+		gradientCenterUnit-g.linGradOffsetX/(2*g.outerMainRadius),
+		gradientCenterUnit+g.linGradOffsetY/(2*g.outerMainRadius),
+		gradientCenterUnit+g.linGradOffsetX/(2*g.outerMainRadius),
+		gradientCenterUnit-g.linGradOffsetY/(2*g.outerMainRadius),
 	)
 	d.TransformEnd()
 

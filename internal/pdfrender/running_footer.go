@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +11,13 @@ import (
 	"github.com/otuschhoff/csspdf/internal/i18n"
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
+)
+
+const (
+	defaultRunningElementHeight = 52.0
+	defaultMarginBoxFontSize    = 8.0
+	marginBoxEdgeInset          = 4.0
+	defaultMarginBoxColor       = "#333333"
 )
 
 type runningTemplateEntry struct {
@@ -32,7 +40,7 @@ func (l *LayoutPDF) HasPageCounterMarginBoxes() bool {
 		return false
 	}
 	for _, r := range l.pageMarginBoxes {
-		if len(r.ContentTokens) > 0 {
+		if !r.ContentNone && len(r.ContentTokens) > 0 {
 			return true
 		}
 	}
@@ -50,8 +58,12 @@ func (l *LayoutPDF) hasMarginBoxForElement(name string) bool {
 }
 
 // RegisterRunningElementTemplate compiles an element with position:running(name)
-// into a reusable gofpdf.Template and stamps it on the current page if matched by a margin box.
-func (l *LayoutPDF) RegisterRunningElementTemplate(name string, elem pdfdom.PDFElementNode) error {
+// into a reusable gofpdf.Template and stamps only that newly registered element
+// on the current page when matched by a margin box.
+func (l *LayoutPDF) RegisterRunningElementTemplate(ctx context.Context, name string, elem pdfdom.PDFElementNode) error {
+	if l == nil || l.PDF == nil {
+		return errors.New("layout PDF is not initialized")
+	}
 	if elem == nil {
 		return errors.New("running element is nil")
 	}
@@ -62,13 +74,13 @@ func (l *LayoutPDF) RegisterRunningElementTemplate(name string, elem pdfdom.PDFE
 		defaultW = l.pageWidth
 	}
 	width := floatAttributeOrDefault(elem, "width", defaultW, true)
-	height := floatAttributeOrDefault(elem, "height", 52, true)
+	height := floatAttributeOrDefault(elem, "height", defaultRunningElementHeight, true)
 	safeName := "RUNNING-" + strings.ToUpper(key)
 	var templateErr error
 	tpl := l.PDF.CreateTemplateCustomNamed(
 		gofpdf.PointType{}, gofpdf.SizeType{Wd: width, Ht: height}, safeName,
 		func(t *gofpdf.Tpl) {
-			templateErr = l.renderRunningFooterChildren(t, elem.ElementChildren(), width, name, l.I18n)
+			templateErr = l.renderRunningFooterChildren(ctx, t, elem.ElementChildren(), width, name, l.I18n)
 		},
 	)
 	if templateErr != nil {
@@ -81,23 +93,30 @@ func (l *LayoutPDF) RegisterRunningElementTemplate(name string, elem pdfdom.PDFE
 		tpl:  tpl,
 		size: gofpdf.SizeType{Wd: width, Ht: height},
 	}
-	l.renderPageElementMarginBoxes(l.PDF.PageNo())
+	l.renderPageElementMarginBox(l.PDF.PageNo(), key)
 	return nil
 }
 
 func (l *LayoutPDF) renderPageElementMarginBoxes(page int) {
+	l.renderPageElementMarginBox(page, "")
+}
+
+func (l *LayoutPDF) renderPageElementMarginBox(page int, onlyElement string) {
 	if len(l.pageMarginBoxes) == 0 || len(l.runningTemplates) == 0 {
 		return
 	}
 	for _, rule := range l.resolvedMarginBoxesForPage(page) {
-		if rule.ElementName == "" {
+		if rule.ContentNone || rule.ElementName == "" {
+			continue
+		}
+		if onlyElement != "" && rule.ElementName != onlyElement {
 			continue
 		}
 		entry, ok := l.runningTemplates[rule.ElementName]
 		if !ok || entry.tpl == nil || entry.size.Wd <= 0 || entry.size.Ht <= 0 {
 			continue
 		}
-		x, y := l.marginBoxOrigin(rule.Slot, entry.size.Wd, entry.size.Ht)
+		x, y := l.marginBoxOrigin(rule.Slot, entry.size.Wd, entry.size.Ht, rule.TextAlign)
 		l.PDF.UseTemplateScaled(entry.tpl, gofpdf.PointType{X: x, Y: y}, entry.size)
 	}
 }
@@ -107,38 +126,55 @@ func (l *LayoutPDF) renderPageTextMarginBoxes(page, total int) {
 		return
 	}
 	for _, rule := range l.resolvedMarginBoxesForPage(page) {
-		if len(rule.ContentTokens) == 0 {
+		if rule.ContentNone || len(rule.ContentTokens) == 0 {
 			continue
 		}
 		text := rule.EvaluateContent(page, total)
 		if text == "" {
 			continue
 		}
-		fontSize := rule.FontSize
-		if fontSize <= 0 {
-			fontSize = 8
-		}
-		face := rule.FontFace
-		if face == "" {
-			face = "Helvetica"
-		}
-		style := ""
-		if strings.Contains(rule.FontWeight, "bold") || rule.FontWeight == "700" {
-			style += "B"
-		}
-		if strings.Contains(rule.FontStyle, "italic") || strings.Contains(rule.FontStyle, "oblique") {
-			style += "I"
-		}
-		l.PDF.SetFont(normalizeTableFontFace(face), style, fontSize)
-		r, g, b := hexToRGB(firstNonEmpty(rule.Color, "#333333"))
-		l.PDF.SetTextColor(r, g, b)
-		if !l.PDF.CurrentFontIsUTF8() {
-			text = encodePDFTextLatin1(text)
-		}
-		tw := l.PDF.GetStringWidth(text)
-		boxH := fontSize * 1.2
-		x, y := l.marginBoxOrigin(rule.Slot, tw, boxH)
-		l.PDF.Text(x, y+fontSize, text)
+		l.drawTextMarginBoxRule(rule, text)
+	}
+}
+
+func (l *LayoutPDF) drawTextMarginBoxRule(rule templateload.PageMarginBoxRule, text string) {
+	fontSize := rule.FontSize
+	if fontSize <= 0 {
+		fontSize = defaultMarginBoxFontSize
+	}
+	style := marginBoxFontStyle(rule.FontWeight, rule.FontStyle)
+	l.PDF.SetFont(normalizeCSSFontFamily(rule.FontFace), style, fontSize)
+	r, g, b := hexToRGB(firstNonEmpty(rule.Color, defaultMarginBoxColor))
+	l.PDF.SetTextColor(r, g, b)
+	if !l.PDF.CurrentFontIsUTF8() {
+		text = encodePDFTextLatin1(text)
+	}
+	tw := l.PDF.GetStringWidth(text)
+	boxH := fontSize*defaultLineHeightRatio + rule.PaddingTop + rule.PaddingBottom
+	x, y := l.marginBoxOrigin(rule.Slot, tw, boxH, rule.TextAlign)
+	l.PDF.Text(x, y+rule.PaddingTop+fontSize, text)
+	l.drawMarginBoxBorders(rule, x, y, tw, boxH)
+}
+
+func marginBoxFontStyle(weight, fontStyle string) string {
+	style := ""
+	if strings.Contains(weight, "bold") || weight == "700" {
+		style += "B"
+	}
+	if strings.Contains(fontStyle, "italic") || strings.Contains(fontStyle, "oblique") {
+		style += "I"
+	}
+	return style
+}
+
+func (l *LayoutPDF) drawMarginBoxBorders(rule templateload.PageMarginBoxRule, x, y, width, height float64) {
+	if rule.BorderTop != "" {
+		side := parseBorderSideShorthand(rule.BorderTop)
+		drawPerSideBorder(l.PDF, hexToRGB, x, y, x+width, y, side)
+	}
+	if rule.BorderBottom != "" {
+		side := parseBorderSideShorthand(rule.BorderBottom)
+		drawPerSideBorder(l.PDF, hexToRGB, x, y+height, x+width, y+height, side)
 	}
 }
 
@@ -173,34 +209,27 @@ func (l *LayoutPDF) resolvedMarginBoxesForPage(page int) []templateload.PageMarg
 	return out
 }
 
-func (l *LayoutPDF) marginBoxOrigin(slot templateload.PageMarginBox, width, height float64) (float64, float64) {
+func (l *LayoutPDF) marginBoxOrigin(slot templateload.PageMarginBox, width, height float64, textAlign string) (float64, float64) {
 	leftX := l.currentMargins.Left
 	rightX := l.pageWidth - l.currentMargins.Right
 	contentW := rightX - leftX
 
-	var x, y float64
-	switch slot {
-	case templateload.MarginBoxTopLeft, templateload.MarginBoxBottomLeft:
-		x = leftX
-	case templateload.MarginBoxTopRight, templateload.MarginBoxBottomRight:
-		x = rightX - width
-	default:
-		x = leftX + (contentW-width)/2
-	}
+	x := marginBoxHorizontalX(slot, leftX, rightX, contentW, width, textAlign)
 	if x < 0 {
 		x = 0
 	}
 
+	var y float64
 	switch slot {
 	case templateload.MarginBoxTopLeft, templateload.MarginBoxTopCenter, templateload.MarginBoxTopRight:
 		y = (l.currentMargins.Top - height) / 2
-		if y < 4 {
-			y = 4
+		if y < marginBoxEdgeInset {
+			y = marginBoxEdgeInset
 		}
-	default:
+	case templateload.MarginBoxBottomLeft, templateload.MarginBoxBottomCenter, templateload.MarginBoxBottomRight:
 		y = l.pageHeight - l.currentMargins.Bottom + (l.currentMargins.Bottom-height)/2
-		if y+height > l.pageHeight-4 {
-			y = l.pageHeight - height - 4
+		if y+height > l.pageHeight-marginBoxEdgeInset {
+			y = l.pageHeight - height - marginBoxEdgeInset
 		}
 		if y < 0 {
 			y = 0
@@ -209,12 +238,36 @@ func (l *LayoutPDF) marginBoxOrigin(slot templateload.PageMarginBox, width, heig
 	return x, y
 }
 
-func (l *LayoutPDF) SetRunningFooterTemplateFromElement(name string, footerElem pdfdom.PDFElementNode) error {
+func marginBoxHorizontalX(slot templateload.PageMarginBox, leftX, rightX, contentW, width float64, textAlign string) float64 {
+	switch textAlign {
+	case cssAlignLeft:
+		return leftX
+	case cssAlignRight:
+		return rightX - width
+	case cssAlignCenter:
+		return leftX + (contentW-width)/2
+	}
+	switch slot {
+	case templateload.MarginBoxTopLeft, templateload.MarginBoxBottomLeft:
+		return leftX
+	case templateload.MarginBoxTopRight, templateload.MarginBoxBottomRight:
+		return rightX - width
+	case templateload.MarginBoxTopCenter, templateload.MarginBoxBottomCenter:
+		return leftX + (contentW-width)/2
+	default:
+		return leftX + (contentW-width)/2
+	}
+}
+
+func (l *LayoutPDF) SetRunningFooterTemplateFromElement(ctx context.Context, name string, footerElem pdfdom.PDFElementNode) error {
+	if l == nil || l.PDF == nil {
+		return errors.New("layout PDF is not initialized")
+	}
 	if footerElem == nil {
 		return errors.New("running footer element is nil")
 	}
 	width := floatAttributeOrDefault(footerElem, "width", l.pageWidth, true)
-	height := floatAttributeOrDefault(footerElem, "height", 52, true)
+	height := floatAttributeOrDefault(footerElem, "height", defaultRunningElementHeight, true)
 	safeName := strings.ToUpper(strings.TrimSpace(name))
 	if safeName == "" {
 		safeName = "RUNNING-FOOTER"
@@ -225,7 +278,7 @@ func (l *LayoutPDF) SetRunningFooterTemplateFromElement(name string, footerElem 
 	template := l.PDF.CreateTemplateCustomNamed(
 		gofpdf.PointType{}, gofpdf.SizeType{Wd: width, Ht: height}, safeName,
 		func(t *gofpdf.Tpl) {
-			templateErr = l.renderRunningFooterChildren(t, footerElem.ElementChildren(), width, name, l.I18n)
+			templateErr = l.renderRunningFooterChildren(ctx, t, footerElem.ElementChildren(), width, name, l.I18n)
 		},
 	)
 	if templateErr != nil {
@@ -237,7 +290,7 @@ func (l *LayoutPDF) SetRunningFooterTemplateFromElement(name string, footerElem 
 	return nil
 }
 
-func (l *LayoutPDF) renderRunningFooterChildren(t *gofpdf.Tpl, children []pdfdom.PDFNode, width float64, name string, translations *i18n.I18n) error {
+func (l *LayoutPDF) renderRunningFooterChildren(ctx context.Context, t *gofpdf.Tpl, children []pdfdom.PDFNode, width float64, name string, translations *i18n.I18n) error {
 	engine := l.newTextEngine(&t.Fpdf, translations)
 	currentY := 0.0
 	for _, child := range children {
@@ -256,7 +309,7 @@ func (l *LayoutPDF) renderRunningFooterChildren(t *gofpdf.Tpl, children []pdfdom
 			}
 			continue
 		}
-		metrics, err := engine.RenderInBox(element, &pdfdom.PDFTextBox{X: x, Y: y, Width: childWidth, Fit: pdfdom.TextFitWrap})
+		metrics, err := engine.RenderInBox(ctx, element, &pdfdom.PDFTextBox{X: x, Y: y, Width: childWidth, Fit: pdfdom.TextFitWrap})
 		if err != nil {
 			return fmt.Errorf("running footer %q: failed to render child: %w", name, err)
 		}

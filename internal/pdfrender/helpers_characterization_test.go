@@ -143,10 +143,10 @@ func TestTextEngineMeasurementAndClipping(t *testing.T) {
 	if got := engine.maximumTextWidth([]string{"a", "longer"}); got <= 0 {
 		t.Fatalf("maximum width = %v", got)
 	}
-	if got, clipped := engine.clipToWidth("hello", 1000); got != "hello" || clipped {
+	if got, clipped := engine.clipToWidth("hello", 1000, 0); got != "hello" || clipped {
 		t.Fatalf("unexpected wide clip = %q, %v", got, clipped)
 	}
-	if got, clipped := engine.clipToWidth("hello", 1); got != "" || !clipped {
+	if got, clipped := engine.clipToWidth("hello", 1, 0); got != "" || !clipped {
 		t.Fatalf("unexpected narrow clip = %q, %v", got, clipped)
 	}
 }
@@ -254,7 +254,7 @@ func TestPageLimitErrorAndCanceledLayout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	settings := templateload.PageSettings{Width: 200, Height: 300, Margins: templateload.PageMargins{Top: 10, Right: 10, Bottom: 10, Left: 10}}
-	if _, createErr := NewLayoutPDFWithOptions(settings, settings, nil, nil, LayoutOptions{Context: ctx}); !errors.Is(createErr, context.Canceled) {
+	if _, createErr := NewLayoutPDFWithOptions(ctx, settings, settings, nil, nil, LayoutOptions{}); !errors.Is(createErr, context.Canceled) {
 		t.Fatalf("canceled layout error = %v", createErr)
 	}
 }

@@ -38,10 +38,11 @@ func normalizedColspan(span int) int {
 }
 
 func validateTableSpans(table *TableDef, columnCount int) error {
-	for rowIndex, row := range table.Rows {
+	for rowIndex := range table.Rows {
+		row := &table.Rows[rowIndex]
 		occupied := 0
-		for cellIndex, cell := range row.Cells {
-			span := normalizedColspan(cell.Colspan)
+		for cellIndex := range row.Cells {
+			span := normalizedColspan(row.Cells[cellIndex].Colspan)
 			if occupied+span > columnCount {
 				return fmt.Errorf("table row %d cell %d colspan %d exceeds %d remaining columns", rowIndex, cellIndex, span, columnCount-occupied)
 			}

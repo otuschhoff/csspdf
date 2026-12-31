@@ -37,9 +37,17 @@ linters:
     - forcetypeassert
     - copyloopvar
     - durationcheck
+    - asasalint
+    - containedctx
+    - fatcontext
+    - makezero
+    - noctx
+    - nosprintfhostport
+    - reassign
+    - wastedassign
     - nilaway
 
-    # Readability, Simplicity & Local Reasoning
+    # Readability, Simplicity, Performance & Local Reasoning
     - gocognit
     - nestif
     - gochecknoglobals
@@ -50,6 +58,15 @@ linters:
     - ireturn
     - revive
     - gocritic
+    - goconst
+    - mnd
+    - intrange
+    - mirror
+    - perfsprint
+    - usestdlibvars
+    - exptostd
+    - sloglint
+    - loggercheck
 
     # Architecture, Security & Hygiene
     - depguard
@@ -57,6 +74,9 @@ linters:
     - gomoddirectives
     - forbidigo
     - gosec
+    - asciicheck
+    - bidichk
+    - gocheckcompilerdirectives
     - unused
     - ineffassign
     - unparam
@@ -82,10 +102,36 @@ linters:
         - (io/fs.File).Close
 
     gocognit:
-      min-complexity: 15 # Keeps functions easy to read in a single screen
+      min-complexity: 20 # Allows flat defensive guard clauses without forcing zero-value helpers
 
     nestif:
       min-complexity: 4  # Encourages early-return guard clauses
+
+    goconst:
+      min-len: 3
+      min-occurrences: 4
+      ignore-tests: true
+
+    mnd:
+      ignored-numbers: ["0", "1", "2", "10", "16", "32", "64", "100"]
+      ignored-functions:
+        - '^math\.'
+        - '^strconv\.'
+        - '^time\.'
+        - '^make$'
+
+    gocritic:
+      enabled-checks:
+        - appendCombine
+        - equalFold
+        - indexAlloc
+        - preferStringWriter
+        - preferWriteByte
+        - rangeValCopy
+        - sliceClear
+      settings:
+        rangeValCopy:
+          sizeThreshold: 256 # Flag copying >=256B structs per loop iteration without nagging small value types
 
     interfacebloat:
       max: 5 # Enforces small, focused interfaces
@@ -191,13 +237,23 @@ linters:
         linters:
           - revive
         text: '^exported:'
-      # Relax complexity, global-table, error-wrapping, and test-assertion rules in test files
+      # Relax complexity, global-table, magic-literal, and error-wrapping rules in test files
       - path: _test\.go
         linters:
           - gocognit
           - gochecknoglobals
           - wrapcheck
           - exhaustruct_v5
+          - mnd
+          - goconst
+          - perfsprint
+          - makezero
+          - gocritic
+          - intrange
+          - fatcontext
+          - noctx
+          - containedctx
+          - mirror
           - forbidigo
           - forcetypeassert
           - unparam

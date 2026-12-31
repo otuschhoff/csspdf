@@ -2,17 +2,28 @@
 // PDF vector graphics via gofpdf Form XObjects.
 package svgpdf
 
-import "context"
-
 const (
 	defaultSVGWidth        = 300.0
 	defaultSVGHeight       = 150.0
+	defaultFontSizePt      = 12.0
 	opaqueAlphaThreshold   = 0.999
+	degreesPerHalfTurn     = 180.0
+	percentDivisor         = 100.0
 	blendModeNormal        = "Normal"
 	fillRuleEvenOdd        = "evenodd"
 	fillRuleNonZero        = "nonzero"
 	unitsUserSpaceOnUse    = "userSpaceOnUse"
 	unitsObjectBoundingBox = "objectBoundingBox"
+
+	defaultMaxNodes         = 4096
+	defaultMaxDepth         = 64
+	defaultMaxPathCommands  = 16384
+	defaultMaxUseExpansions = 256
+	defaultMaxUseDepth      = 16
+	defaultMaxPatternTiles  = 256
+	defaultMaxImageBytes    = 4 << 20
+	defaultMaxImagePixels   = 25_000_000
+	defaultMaxStyleBytes    = 256 << 10
 )
 
 // Limits bounds SVG parsing and rendering to prevent resource exhaustion.
@@ -31,15 +42,15 @@ type Limits struct {
 // DefaultLimits returns conservative safety limits for untrusted SVG input.
 func DefaultLimits() Limits {
 	return Limits{
-		MaxNodes:         4096,
-		MaxDepth:         64,
-		MaxPathCommands:  16384,
-		MaxUseExpansions: 256,
-		MaxUseDepth:      16,
-		MaxPatternTiles:  256,
-		MaxImageBytes:    4 * 1024 * 1024,
-		MaxImagePixels:   25_000_000,
-		MaxStyleBytes:    256 * 1024,
+		MaxNodes:         defaultMaxNodes,
+		MaxDepth:         defaultMaxDepth,
+		MaxPathCommands:  defaultMaxPathCommands,
+		MaxUseExpansions: defaultMaxUseExpansions,
+		MaxUseDepth:      defaultMaxUseDepth,
+		MaxPatternTiles:  defaultMaxPatternTiles,
+		MaxImageBytes:    defaultMaxImageBytes,
+		MaxImagePixels:   defaultMaxImagePixels,
+		MaxStyleBytes:    defaultMaxStyleBytes,
 	}
 }
 
@@ -97,7 +108,6 @@ type FontResolver func(family, weight, style string) (FontSelection, bool)
 
 // Options configures SVG rendering into a PDF document.
 type Options struct {
-	Context      context.Context
 	Limits       Limits
 	TemplateName string
 	ResolveFont  FontResolver

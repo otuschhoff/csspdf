@@ -11,7 +11,7 @@ type budgetWriter struct {
 	remaining int64
 	limit     int64
 	stage     string
-	ctx       context.Context
+	ctx       context.Context //nolint:containedctx // io.Writer interface cannot accept context.Context per Write call
 }
 
 func (w *budgetWriter) Write(data []byte) (int, error) {

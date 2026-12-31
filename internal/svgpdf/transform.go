@@ -65,18 +65,23 @@ func scaleMatrix(sx, sy float64) Matrix {
 	return Matrix{A: sx, D: sy}
 }
 
+const (
+	matrixArgCount       = 6
+	rotateCenterArgCount = 3
+)
+
 func rotateMatrix(deg float64) Matrix {
-	rad := deg * math.Pi / 180.0
+	rad := deg * math.Pi / degreesPerHalfTurn
 	cos, sin := math.Cos(rad), math.Sin(rad)
 	return Matrix{A: cos, B: sin, C: -sin, D: cos}
 }
 
 func skewXMatrix(deg float64) Matrix {
-	return Matrix{A: 1, C: math.Tan(deg * math.Pi / 180.0), D: 1}
+	return Matrix{A: 1, C: math.Tan(deg * math.Pi / degreesPerHalfTurn), D: 1}
 }
 
 func skewYMatrix(deg float64) Matrix {
-	return Matrix{A: 1, B: math.Tan(deg * math.Pi / 180.0), D: 1}
+	return Matrix{A: 1, B: math.Tan(deg * math.Pi / degreesPerHalfTurn), D: 1}
 }
 
 // ParseTransform parses an SVG transform attribute (e.g. "translate(10 20) rotate(45)").
@@ -127,7 +132,7 @@ func buildTransformOp(name string, args []float64) (Matrix, bool) {
 }
 
 func buildMatrixOp(args []float64) (Matrix, bool) {
-	if len(args) != 6 {
+	if len(args) != matrixArgCount {
 		return Matrix{}, false
 	}
 	return Matrix{A: args[0], B: args[1], C: args[2], D: args[3], E: args[4], F: args[5]}, true
@@ -171,7 +176,7 @@ func buildRotateOp(args []float64) (Matrix, bool) {
 	if len(args) == 1 {
 		return rotateMatrix(args[0]), true
 	}
-	if len(args) >= 3 {
+	if len(args) >= rotateCenterArgCount {
 		cx, cy := args[1], args[2]
 		return translateMatrix(cx, cy).Mul(rotateMatrix(args[0])).Mul(translateMatrix(-cx, -cy)), true
 	}

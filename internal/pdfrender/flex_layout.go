@@ -6,6 +6,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/otuschhoff/gofpdf"
+
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
@@ -36,7 +38,7 @@ func capitalizeWords(s string) string {
 	for _, r := range s {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			if !inWord {
-				b.WriteRune(unicode.ToUpper(r))
+				b.WriteRune(unicode.ToTitle(r))
 				inWord = true
 			} else {
 				b.WriteRune(r)
@@ -49,15 +51,55 @@ func capitalizeWords(s string) string {
 	return b.String()
 }
 
-func (e *PDFTextEngine) measureLineWidth(line string, style PDFTextStyle) float64 {
-	w := e.pdf.GetStringWidth(line)
-	if style.LetterSpacing != 0 {
-		n := utf8.RuneCountInString(line)
-		if n > 1 {
-			w += style.LetterSpacing * float64(n-1)
-		}
+// measureSpacedLineWidth measures a single already-encoded text line including
+// CSS letter-spacing. Non-UTF8 PDF fonts use single-byte CP-1252 encoding, so
+// glyph counting must use len(line) rather than UTF-8 rune decoding.
+func measureSpacedLineWidth(pdf *gofpdf.Fpdf, line string, letterSpacing float64) float64 {
+	w := pdf.GetStringWidth(line)
+	if letterSpacing == 0 {
+		return w
+	}
+	glyphCount := len(line)
+	if pdf.CurrentFontIsUTF8() {
+		glyphCount = utf8.RuneCountInString(line)
+	}
+	if glyphCount > 1 {
+		w += letterSpacing * float64(glyphCount-1)
 	}
 	return w
+}
+
+// drawSpacedTextLine renders an already-encoded text line with optional CSS
+// letter-spacing without heap-allocating per glyph. For non-UTF8 fonts, each
+// byte is one CP-1252 glyph; for UTF-8 fonts, each UTF-8 rune slice is one glyph.
+func drawSpacedTextLine(pdf *gofpdf.Fpdf, x, y float64, line string, letterSpacing float64) {
+	if line == "" {
+		return
+	}
+	if letterSpacing == 0 {
+		pdf.Text(x, y, line)
+		return
+	}
+	curX := x
+	if pdf.CurrentFontIsUTF8() {
+		for i := 0; i < len(line); {
+			_, size := utf8.DecodeRuneInString(line[i:])
+			ch := line[i : i+size]
+			pdf.Text(curX, y, ch)
+			curX += pdf.GetStringWidth(ch) + letterSpacing
+			i += size
+		}
+		return
+	}
+	for i := range len(line) {
+		ch := line[i : i+1]
+		pdf.Text(curX, y, ch)
+		curX += pdf.GetStringWidth(ch) + letterSpacing
+	}
+}
+
+func (e *PDFTextEngine) measureLineWidth(line string, style PDFTextStyle) float64 {
+	return measureSpacedLineWidth(e.pdf, line, style.LetterSpacing)
 }
 
 func resolveElementWidth(node PDFElementNode, availableWidth float64) (float64, bool) {
@@ -71,7 +113,7 @@ func resolveElementWidth(node PDFElementNode, availableWidth float64) (float64, 
 	}
 	if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
 		if pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64); err == nil && pct > 0 && availableWidth > 0 {
-			return availableWidth * pct / 100.0, true
+			return availableWidth * pct / percentScale, true
 		}
 		return 0, false
 	}
@@ -112,8 +154,9 @@ func applyHorizontalSpacing(node PDFElementNode, spacing elementSpacing, box PDF
 }
 
 // layoutFlexContainer arranges direct element children horizontally in a single
-// flex row, supporting gap, justify-content (flex-start, space-between, center,
-// flex-end), align-items (flex-start, center, flex-end), and explicit child widths.
+// flex row, supporting gap, justify-content (flex-start, space-between,
+// space-around, space-evenly, center, flex-end), align-items (flex-start,
+// center, flex-end), and explicit child widths.
 func (e *PDFTextEngine) layoutFlexContainer(
 	node PDFElementNode,
 	parentStyle PDFTextStyle,
@@ -132,7 +175,7 @@ func (e *PDFTextEngine) layoutFlexContainer(
 		return plan, PDFTextMetrics{}, nil
 	}
 
-	gap := htmlLengthToFloat(node, "gap")
+	gap := pdfMax(0, htmlLengthToFloat(node, "gap"))
 	totalGap := gap * float64(len(items)-1)
 	colWidths := resolveFlexWidths(items, pdfMax(0, box.Width-totalGap))
 
@@ -160,7 +203,10 @@ func visibleFlexItems(children []PDFNode) []PDFNode {
 		if ch == nil {
 			continue
 		}
-		if el, ok := ch.(PDFElementNode); ok && strings.EqualFold(firstElementAttribute(el, "display"), "none") {
+		if tn, ok := ch.(*PDFTextNode); ok && strings.TrimSpace(tn.Text) == "" && len(tn.Children) == 0 {
+			continue
+		}
+		if el, ok := ch.(PDFElementNode); ok && isDisplayNone(el) {
 			continue
 		}
 		items = append(items, ch)
@@ -222,6 +268,30 @@ func (e *PDFTextEngine) measureFlexItems(
 	return childPlans, childMetrics, maxH, totalItemW, nil
 }
 
+func flexStartAndGap(justify string, count int, boxX, gap, extraSpace float64) (float64, float64) {
+	switch justify {
+	case "flex-end", "end", cssAlignRight:
+		return boxX + extraSpace, gap
+	case cssAlignCenter:
+		return boxX + extraSpace/2, gap
+	case "space-between":
+		if count > 1 {
+			return boxX, gap + extraSpace/float64(count-1)
+		}
+	case "space-around":
+		if count > 0 {
+			slot := extraSpace / float64(count)
+			return boxX + slot/2, gap + slot
+		}
+	case "space-evenly":
+		if count > 0 {
+			slot := extraSpace / float64(count+1)
+			return boxX + slot, gap + slot
+		}
+	}
+	return boxX, gap
+}
+
 func positionFlexItems(
 	plan *textPlan,
 	childPlans []*textPlan,
@@ -232,18 +302,7 @@ func positionFlexItems(
 	justify, alignItems string,
 ) {
 	extraSpace := pdfMax(0, box.Width-totalItemW-totalGap)
-	curX := box.X
-	stepGap := gap
-	switch justify {
-	case "flex-end", "end", "right":
-		curX = box.X + extraSpace
-	case "center":
-		curX = box.X + extraSpace/2
-	case "space-between":
-		if len(childPlans) > 1 {
-			stepGap = gap + extraSpace/float64(len(childPlans)-1)
-		}
-	}
+	curX, stepGap := flexStartAndGap(justify, len(childPlans), box.X, gap, extraSpace)
 
 	for i := range childPlans {
 		w := colWidths[i]
@@ -252,7 +311,7 @@ func positionFlexItems(
 		}
 		dy := 0.0
 		switch alignItems {
-		case "center":
+		case cssAlignCenter:
 			dy = (maxH - childMetrics[i].Height) / 2
 		case "flex-end", "end", "bottom":
 			dy = maxH - childMetrics[i].Height

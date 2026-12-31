@@ -329,11 +329,17 @@ func (p *pathParser) execSmoothQuad(rel bool) error {
 	return nil
 }
 
+const (
+	quadraticToCubicFactor = 2.0 / 3.0
+	arcCubicKappaFactor    = 4.0 / 3.0
+	arcQuarterDivisor      = 4.0
+)
+
 func (p *pathParser) appendQuadAsCubic(qx, qy, x, y float64) {
-	c1x := p.curX + (2.0/3.0)*(qx-p.curX)
-	c1y := p.curY + (2.0/3.0)*(qy-p.curY)
-	c2x := x + (2.0/3.0)*(qx-x)
-	c2y := y + (2.0/3.0)*(qy-y)
+	c1x := p.curX + quadraticToCubicFactor*(qx-p.curX)
+	c1y := p.curY + quadraticToCubicFactor*(qy-p.curY)
+	c2x := x + quadraticToCubicFactor*(qx-x)
+	c2y := y + quadraticToCubicFactor*(qy-y)
 	p.segs = append(p.segs, pathSegment{kind: segCubic, x0: c1x, y0: c1y, x1: c2x, y1: c2y, x: x, y: y})
 }
 
@@ -376,17 +382,17 @@ func arcToCubicSegments(x1, y1, rx, ry, xAxisRotDeg float64, largeArc, sweep boo
 		return []pathSegment{{kind: segLine, x: x2, y: y2}}
 	}
 
-	phi := xAxisRotDeg * math.Pi / 180.0
+	phi := xAxisRotDeg * math.Pi / degreesPerHalfTurn
 	cosPhi, sinPhi := math.Cos(phi), math.Sin(phi)
-	dx2 := (x1 - x2) / 2.0
-	dy2 := (y1 - y2) / 2.0
+	dx2 := (x1 - x2) / 2
+	dy2 := (y1 - y2) / 2
 	x1p := cosPhi*dx2 + sinPhi*dy2
 	y1p := -sinPhi*dx2 + cosPhi*dy2
 
 	rx, ry = scaleArcRadii(rx, ry, x1p, y1p)
 	cxp, cyp := arcCenterPrime(rx, ry, x1p, y1p, largeArc, sweep)
-	cx := cosPhi*cxp - sinPhi*cyp + (x1+x2)/2.0
-	cy := sinPhi*cxp + cosPhi*cyp + (y1+y2)/2.0
+	cx := cosPhi*cxp - sinPhi*cyp + (x1+x2)/2
+	cy := sinPhi*cxp + cosPhi*cyp + (y1+y2)/2
 
 	theta1 := vectorAngle(1, 0, (x1p-cxp)/rx, (y1p-cyp)/ry)
 	dTheta := vectorAngle((x1p-cxp)/rx, (y1p-cyp)/ry, (-x1p-cxp)/rx, (-y1p-cyp)/ry)
@@ -443,15 +449,15 @@ func vectorAngle(ux, uy, vx, vy float64) float64 {
 }
 
 func splitArcToCubics(cx, cy, rx, ry, cosPhi, sinPhi, theta1, dTheta float64) []pathSegment {
-	nSegs := int(math.Ceil(math.Abs(dTheta) / (math.Pi / 2.0)))
+	nSegs := int(math.Ceil(math.Abs(dTheta) / (math.Pi / 2)))
 	if nSegs < 1 {
 		nSegs = 1
 	}
 	delta := dTheta / float64(nSegs)
-	alpha := (4.0 / 3.0) * math.Tan(delta/4.0)
+	alpha := arcCubicKappaFactor * math.Tan(delta/arcQuarterDivisor)
 	out := make([]pathSegment, 0, nSegs)
 
-	for i := 0; i < nSegs; i++ {
+	for i := range nSegs {
 		t1 := theta1 + float64(i)*delta
 		t2 := t1 + delta
 		cos1, sin1 := math.Cos(t1), math.Sin(t1)

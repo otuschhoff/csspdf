@@ -24,8 +24,7 @@ func TestRenderDocTemplateFlowCancelsDuringLayout(t *testing.T) {
 	if err := png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
 		t.Fatal(err)
 	}
-	layout, err := NewLayoutPDFWithOptions(settings, settings, nil, nil, LayoutOptions{
-		Context: ctx,
+	layout, err := NewLayoutPDFWithOptions(ctx, settings, settings, nil, nil, LayoutOptions{
 		ImageLoader: func(string) (ImageResource, error) {
 			cancel()
 			return ImageResource{Name: "cancel.png", Type: "PNG", Data: imageData.Bytes()}, nil
@@ -39,7 +38,7 @@ func TestRenderDocTemplateFlowCancelsDuringLayout(t *testing.T) {
 	imageNode.SetAttribute("src", "cancel.png")
 	imageNode.SetAttribute("width", "10")
 	imageNode.SetAttribute("height", "10")
-	err = RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{imageNode, textDiv(t, "must not render")})
+	err = RenderDocTemplateFlow(ctx, layout, []pdfdom.PDFElementNode{imageNode, textDiv(t, "must not render")})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected layout cancellation, got %v", err)
 	}
@@ -48,7 +47,7 @@ func TestRenderDocTemplateFlowCancelsDuringLayout(t *testing.T) {
 func TestLayoutLazilyInitializesConfiguredTemplate(t *testing.T) {
 	settings := templateload.PageSettings{Width: 300, Height: 400, Margins: templateload.PageMargins{Top: 20, Right: 20, Bottom: 20, Left: 20}}
 	created := false
-	layout, err := NewLayoutPDFWithOptions(settings, settings, nil, nil, LayoutOptions{TemplateFactories: map[string]TemplateFactory{
+	layout, err := NewLayoutPDFWithOptions(context.Background(), settings, settings, nil, nil, LayoutOptions{TemplateFactories: map[string]TemplateFactory{
 		"RingLogo": func(pdf *gofpdf.Fpdf) gofpdf.Template {
 			created = true
 			return CreateRingLogoTemplate(pdf, LogoBaseRadius, LogoTplCenter, LogoTplCenter)
@@ -105,11 +104,11 @@ func TestRenderDocTemplateFlowPersistsCursorAcrossCalls(t *testing.T) {
 	first := textDiv(t, "FIRST")
 	second := textDiv(t, "SECOND")
 
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{first}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{first}); err != nil {
 		t.Fatalf("render first section: %v", err)
 	}
 	firstEnd := layout.flowCursorY
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{second}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{second}); err != nil {
 		t.Fatalf("render second section: %v", err)
 	}
 	if layout.flowCursorY <= firstEnd {
@@ -119,13 +118,13 @@ func TestRenderDocTemplateFlowPersistsCursorAcrossCalls(t *testing.T) {
 
 func TestRenderDocTemplateFlowEmptySectionDoesNotAdvanceCursor(t *testing.T) {
 	layout := newFlowTestLayout(t)
-	if err := RenderDocTemplateFlow(layout, nil); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, nil); err != nil {
 		t.Fatalf("render empty section: %v", err)
 	}
 	if layout.flowCursorY != 20 || layout.flowBottomMargin != 0 {
 		t.Fatalf("empty section changed flow state: cursor=%f margin=%f", layout.flowCursorY, layout.flowBottomMargin)
 	}
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{textDiv(t, "AFTER-EMPTY")}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{textDiv(t, "AFTER-EMPTY")}); err != nil {
 		t.Fatalf("render section after empty section: %v", err)
 	}
 	if layout.flowCursorY <= 20 {
@@ -135,7 +134,7 @@ func TestRenderDocTemplateFlowEmptySectionDoesNotAdvanceCursor(t *testing.T) {
 
 func TestRenderDocTemplateOverlayDoesNotAdvancePersistentCursor(t *testing.T) {
 	layout := newFlowTestLayout(t)
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{textDiv(t, "FLOW")}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{textDiv(t, "FLOW")}); err != nil {
 		t.Fatalf("render flow: %v", err)
 	}
 	wantCursor := layout.flowCursorY
@@ -143,7 +142,7 @@ func TestRenderDocTemplateOverlayDoesNotAdvancePersistentCursor(t *testing.T) {
 	overlay := textDiv(t, "OVERLAY")
 	overlay.SetAttribute("position", "absolute")
 	overlay.SetAttribute("top", "200")
-	if err := RenderDocTemplateOverlay(layout, []pdfdom.PDFElementNode{overlay}); err != nil {
+	if err := RenderDocTemplateOverlay(context.Background(), layout, []pdfdom.PDFElementNode{overlay}); err != nil {
 		t.Fatalf("render overlay: %v", err)
 	}
 	if layout.flowCursorY != wantCursor || layout.flowBottomMargin != wantMargin {
@@ -155,7 +154,7 @@ func TestRenderDocTemplateOverlayRejectsPageBreaksWithoutChangingPageState(t *te
 	layout := newFlowTestLayout(t)
 	block := textDiv(t, "OVERLAY")
 	block.SetAttribute("breakBefore", "page")
-	err := RenderDocTemplateOverlay(layout, []pdfdom.PDFElementNode{block})
+	err := RenderDocTemplateOverlay(context.Background(), layout, []pdfdom.PDFElementNode{block})
 	if err == nil || !strings.Contains(err.Error(), "overlay cannot contain break-before") {
 		t.Fatalf("expected page-local break error, got %v", err)
 	}
@@ -181,7 +180,7 @@ func TestRenderDocTemplateFlowRejectsOutOfBoundsAbsoluteBlock(t *testing.T) {
 	block := textDiv(t, "OUTSIDE")
 	block.SetAttribute("position", "absolute")
 	block.SetAttribute("top", "395")
-	err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{block})
+	err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{block})
 	if err == nil || !strings.Contains(err.Error(), "absolute div bounds") {
 		t.Fatalf("expected absolute bounds error, got %v", err)
 	}
@@ -193,7 +192,7 @@ func TestRenderDocTemplateFlowRejectsOutOfBoundsAbsoluteTable(t *testing.T) {
 	table.SetAttribute("position", "absolute")
 	table.SetAttribute("left", "50")
 	table.SetAttribute("width", "260")
-	err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{table})
+	err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{table})
 	if err == nil || !strings.Contains(err.Error(), "absolute table bounds") || !strings.Contains(err.Error(), "exceed page 300.00x400.00") {
 		t.Fatalf("expected absolute table width bounds error, got %v", err)
 	}
@@ -229,7 +228,7 @@ func TestRenderDocTemplateFlowPaginatesHundredTableRows(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	layout.PDF.SetCompression(false)
 	table := paginationTestTable(t, make([]float64, 100))
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{table}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{table}); err != nil {
 		t.Fatalf("render table: %v", err)
 	}
 	if layout.totalPages < 5 {
@@ -260,7 +259,7 @@ func TestRenderDocTemplateFlowPaginatesMixedHeightRows(t *testing.T) {
 		}
 	}
 	table := paginationTestTable(t, heights)
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{table}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{table}); err != nil {
 		t.Fatalf("render mixed rows: %v", err)
 	}
 	if layout.totalPages < 2 {
@@ -271,7 +270,7 @@ func TestRenderDocTemplateFlowPaginatesMixedHeightRows(t *testing.T) {
 func TestRenderDocTemplateFlowRejectsOversizedTableRow(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	table := paginationTestTable(t, []float64{500})
-	err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{table})
+	err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{table})
 	if err == nil || !strings.Contains(err.Error(), "table row 1") || !strings.Contains(err.Error(), "exceeds available content height") {
 		t.Fatalf("expected contextual oversized-row error, got %v", err)
 	}
@@ -281,7 +280,7 @@ func TestRenderDocTemplateFlowRendersHeaderOnlyTableOnce(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	layout.PDF.SetCompression(false)
 	table := paginationTestTable(t, nil)
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{table}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{table}); err != nil {
 		t.Fatalf("render header-only table: %v", err)
 	}
 	var output bytes.Buffer
@@ -297,7 +296,7 @@ func TestRenderDocTemplateFlowPaginatesTableWithoutHeader(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	layout.PDF.SetCompression(false)
 	table := paginationTestTableWithHeader(t, make([]float64, 40), false)
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{table}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{table}); err != nil {
 		t.Fatalf("render table without header: %v", err)
 	}
 	if layout.totalPages < 2 {
@@ -331,7 +330,7 @@ func TestRenderDocTemplateFlowContinuesLongTextWithoutLoss(t *testing.T) {
 	block := textDiv(t, text.String())
 	block.SetAttribute("marginTop", "12")
 	block.SetAttribute("marginBottom", "14")
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{block}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{block}); err != nil {
 		t.Fatalf("render long text: %v", err)
 	}
 	if layout.totalPages < 3 {
@@ -361,7 +360,7 @@ func TestRenderDocTemplateFlowPaintsBorderOnTextContinuationFragments(t *testing
 	block := textDiv(t, strings.Repeat("bordered continuation content\n", 80))
 	block.SetAttribute("border", "1 solid #123456")
 	block.SetAttribute("width", "260")
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{block}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{block}); err != nil {
 		t.Fatalf("render bordered continuation: %v", err)
 	}
 	if layout.totalPages < 2 {
@@ -382,7 +381,7 @@ func TestRenderDocTemplateFlowContinuationPersistsExactFinalCursor(t *testing.T)
 	for index := range lines {
 		lines[index] = fmt.Sprintf("CURSOR-%02d", index)
 	}
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{textDiv(t, strings.Join(lines, "\n"))}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{textDiv(t, strings.Join(lines, "\n"))}); err != nil {
 		t.Fatalf("render cursor continuation: %v", err)
 	}
 	if layout.totalPages != 2 {

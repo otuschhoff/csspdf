@@ -150,8 +150,8 @@ func loadOfficeSuiteCatalog(baseDir string) (officeSuiteCatalog, error) {
 	if err := json.Unmarshal(data, &catalog); err != nil {
 		return officeSuiteCatalog{}, fmt.Errorf("parse catalog: %w", err)
 	}
-	if len(catalog.Cases) != 20 {
-		return officeSuiteCatalog{}, fmt.Errorf("catalog contains %d cases, want 20", len(catalog.Cases))
+	if len(catalog.Cases) != officeSuiteExpectedCases {
+		return officeSuiteCatalog{}, fmt.Errorf("catalog contains %d cases, want %d", len(catalog.Cases), officeSuiteExpectedCases)
 	}
 	seen := make(map[string]struct{}, len(catalog.Cases))
 	for _, example := range catalog.Cases {
@@ -230,17 +230,42 @@ func renderOfficeSuiteCase(baseDir, outputDir, logoPath string, example officeSu
 	return nil
 }
 
+const (
+	officeSuiteExpectedCases = 20
+	stressRowCount           = 180
+	stressSectionCount       = 12
+	stressUnitsModulo        = 7
+	stressRateBase           = 37.5
+	stressRateModulo         = 11
+	stressRateStep           = 8.25
+	stressRefLetterModulo    = 6
+
+	logoWidthPx       = 360
+	logoHeightPx      = 120
+	logoBarStartX     = 28
+	logoBarSpacingX   = 54
+	logoBarWidth      = 38
+	logoBarTopBase    = 24
+	logoBarBottomBase = 96
+	logoBarStepY      = 8
+	logoChartCount    = 7
+	logoChartStartX   = 208
+	logoChartSpacingX = 18
+	logoChartWidth    = 9
+	logoChartBaseH    = 18
+)
+
 func populateOfficeSuiteStressData(caseID string, source map[string]any) {
 	if caseID != "17-engine-stress" {
 		return
 	}
-	rows := make([]map[string]any, 0, 180)
-	for index := 1; index <= 180; index++ {
-		units := 1 + index%7
-		rate := 37.5 + float64(index%11)*8.25
+	rows := make([]map[string]any, 0, stressRowCount)
+	for index := 1; index <= stressRowCount; index++ {
+		units := 1 + index%stressUnitsModulo
+		rate := stressRateBase + float64(index%stressRateModulo)*stressRateStep
 		rows = append(rows, map[string]any{
 			"ID":          index,
-			"Reference":   fmt.Sprintf("CAP-%04d-%c", index, 'A'+rune(index%6)),
+			"Reference":   fmt.Sprintf("CAP-%04d-%c", index, 'A'+rune(index%stressRefLetterModulo)),
 			"Title":       fmt.Sprintf("Operational work package %03d", index),
 			"Description": "Multi-line validation text exercises wrapping, row measurement, repeated headers, borders, alignment, and pagination under sustained load.",
 			"Units":       units,
@@ -248,8 +273,8 @@ func populateOfficeSuiteStressData(caseID string, source map[string]any) {
 			"Amount":      float64(units) * rate,
 		})
 	}
-	sections := make([]map[string]any, 0, 12)
-	for index := 1; index <= 12; index++ {
+	sections := make([]map[string]any, 0, stressSectionCount)
+	for index := 1; index <= stressSectionCount; index++ {
 		sections = append(sections, map[string]any{
 			"Heading": fmt.Sprintf("Capacity observation %02d", index),
 			"Body":    "This deliberately long narrative repeats across forced pages to exercise page lifecycle behavior, running footers, page counters, text measurement, decoration, and deterministic output. The content is synthetic and designed only as a renderer workload.",
@@ -264,21 +289,23 @@ func writeOfficeSuiteLogo(filename string) error {
 	if err := os.MkdirAll(filepath.Dir(filename), outputDirPerm); err != nil {
 		return fmt.Errorf("create logo directory: %w", err)
 	}
-	canvas := image.NewRGBA(image.Rect(0, 0, 360, 120))
-	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: color.RGBA{R: 18, G: 40, B: 55, A: 255}}, image.Point{}, draw.Src)
+	canvas := image.NewRGBA(image.Rect(0, 0, logoWidthPx, logoHeightPx))
+	// Brand palette RGBA values for the synthetic office-suite sample logo.
+	bg := color.RGBA{R: 18, G: 40, B: 55, A: 255} //nolint:mnd // brand palette RGBA channels
+	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: bg}, image.Point{}, draw.Src)
 	colors := []color.RGBA{
-		{R: 19, G: 180, B: 167, A: 255},
-		{R: 244, G: 183, B: 64, A: 255},
-		{R: 239, G: 108, B: 86, A: 255},
+		{R: 19, G: 180, B: 167, A: 255}, //nolint:mnd // brand teal RGBA
+		{R: 244, G: 183, B: 64, A: 255}, //nolint:mnd // brand amber RGBA
+		{R: 239, G: 108, B: 86, A: 255}, //nolint:mnd // brand coral RGBA
 	}
 	for index, fill := range colors {
-		x := 28 + index*54
-		draw.Draw(canvas, image.Rect(x, 24+index*8, x+38, 96-index*8), &image.Uniform{C: fill}, image.Point{}, draw.Src)
+		x := logoBarStartX + index*logoBarSpacingX
+		draw.Draw(canvas, image.Rect(x, logoBarTopBase+index*logoBarStepY, x+logoBarWidth, logoBarBottomBase-index*logoBarStepY), &image.Uniform{C: fill}, image.Point{}, draw.Src)
 	}
-	for index := range 7 {
-		x := 208 + index*18
-		height := 18 + index*8
-		draw.Draw(canvas, image.Rect(x, 96-height, x+9, 96), &image.Uniform{C: colors[index%len(colors)]}, image.Point{}, draw.Src)
+	for index := range logoChartCount {
+		x := logoChartStartX + index*logoChartSpacingX
+		height := logoChartBaseH + index*logoBarStepY
+		draw.Draw(canvas, image.Rect(x, logoBarBottomBase-height, x+logoChartWidth, logoBarBottomBase), &image.Uniform{C: colors[index%len(colors)]}, image.Point{}, draw.Src)
 	}
 	//nolint:gosec // CLI example generator writes generated logo to user-selected output directory
 	file, err := os.Create(filename)

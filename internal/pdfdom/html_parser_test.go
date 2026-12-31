@@ -505,3 +505,108 @@ func TestParseHTMLDocFlow_InlineCurrencyValueErrorIncludesSnippet(t *testing.T) 
 		t.Fatalf("expected error to include offending HTML snippet, got %q", msg)
 	}
 }
+
+func TestParseHTMLDocFlow_TypographyLineHeightAndLetterSpacing(t *testing.T) {
+	cssText := `
+.unitless { line-height: 1.5; letter-spacing: 0.5pt; text-decoration: underline; text-transform: uppercase; }
+.percent { line-height: 140%; letter-spacing: normal; }
+.absolute { line-height: 18pt; letter-spacing: -0.25pt; text-decoration: line-through; text-transform: capitalize; }
+.metric { line-height: 10mm; }
+.normal { line-height: normal; }
+.inline-item { display: inline-block; }
+`
+	htmlStr := `
+<header class="unitless"><span>A</span><span class="percent">B</span><span class="absolute">C</span><span class="metric">D</span><span class="normal">E</span></header>
+<div><div class="inline-item">One</div><div class="inline-item">Two</div></div>
+`
+	elements, err := ParseHTMLDocFlow(htmlStr, cssText)
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlow returned error: %v", err)
+	}
+	if len(elements) != 2 {
+		t.Fatalf("expected 2 root elements, got %d", len(elements))
+	}
+	header := elements[0].(*ElemDiv)
+	children := header.ElementChildren()
+	if len(children) != 5 {
+		t.Fatalf("expected 5 span children, got %d", len(children))
+	}
+
+	sA := children[0].(*PDFTextNode).Style
+	if sA.LineHeight != 1.5 || sA.LineHeightPt != 0 || sA.LetterSpacing != 0.5 || !sA.LetterSpacingSet || sA.TextDecoration != "underline" || sA.TextTransform != "uppercase" {
+		t.Fatalf("unexpected style for .unitless: %+v", sA)
+	}
+	sB := children[1].(*PDFTextNode).Style
+	if sB.LineHeight != 1.4 || sB.LineHeightPt != 0 || sB.LetterSpacing != 0 || !sB.LetterSpacingSet {
+		t.Fatalf("unexpected style for .percent: %+v", sB)
+	}
+	sC := children[2].(*PDFTextNode).Style
+	if sC.LineHeightPt != 18 || sC.LetterSpacing != -0.25 || sC.TextDecoration != "line-through" || sC.TextTransform != "capitalize" {
+		t.Fatalf("unexpected style for .absolute: %+v", sC)
+	}
+	sD := children[3].(*PDFTextNode).Style
+	if sD.LineHeightPt <= 28 || sD.LineHeightPt >= 29 {
+		t.Fatalf("expected 10mm ≈ 28.346pt, got %v", sD.LineHeightPt)
+	}
+	sE := children[4].(*PDFTextNode).Style
+	if sE.LineHeight != 1.5 {
+		t.Fatalf("expected .normal to inherit parent line-height 1.5, got %v", sE.LineHeight)
+	}
+
+	// Verify display: inline-block sets childLineBreaks=false.
+	container := elements[1].(*ElemDiv)
+	breaks := container.ElementChildLineBreaks()
+	if len(breaks) != 2 || breaks[0] || breaks[1] {
+		t.Fatalf("expected inline-block children to have no line breaks, got %v", breaks)
+	}
+}
+
+func TestParseHTMLDocFlow_RejectsInvalidLineHeightAndLetterSpacing(t *testing.T) {
+	invalidCases := []string{
+		`<div><span line-height="0">x</span></div>`,
+		`<div><span line-height="-1">x</span></div>`,
+		`<div><span line-height="0%">x</span></div>`,
+		`<div><span line-height="NaN%">x</span></div>`,
+		`<div><span line-height="Inf">x</span></div>`,
+		`<div><span line-height="abc">x</span></div>`,
+		`<div><span letter-spacing="NaN">x</span></div>`,
+		`<div><span letter-spacing="abc">x</span></div>`,
+	}
+	for _, htmlStr := range invalidCases {
+		if _, err := ParseHTMLDocFlow(htmlStr, ""); err == nil {
+			t.Errorf("expected error for invalid span attribute in %q", htmlStr)
+		}
+	}
+}
+
+func TestPDFTextStyle_MergeTypographyAndBoxProperties(t *testing.T) {
+	base := PDFTextStyle{
+		FontFace:         "Helvetica",
+		FontSize:         10,
+		LineHeight:       1.2,
+		LineHeightPt:     16,
+		TextDecoration:   "underline",
+		TextTransform:    "uppercase",
+		LetterSpacing:    1.0,
+		LetterSpacingSet: true,
+	}
+	merged := base.Merge(&PDFTextStyle{
+		LineHeight:       1.5,
+		LetterSpacing:    0,
+		LetterSpacingSet: true,
+		TextDecoration:   "none",
+		TextTransform:    "lowercase",
+		BackgroundColor:  "#eee",
+		BorderColor:      "#111",
+		BorderStyle:      "solid",
+		BorderWidth:      1,
+		BorderRadius:     4,
+		PaddingTop:       2,
+		PaddingRight:     3,
+		PaddingBottom:    4,
+		PaddingLeft:      5,
+	})
+	if merged.LineHeight != 1.5 || merged.LineHeightPt != 0 || merged.LetterSpacing != 0 || merged.TextDecoration != "none" || merged.TextTransform != "lowercase" || merged.BorderRadius != 4 || merged.PaddingLeft != 5 {
+		t.Fatalf("unexpected merged style: %+v", merged)
+	}
+}

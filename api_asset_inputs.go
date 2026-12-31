@@ -153,7 +153,7 @@ func (in AssetInput) ResolveAssets() (Assets, error) {
 }
 
 func (in AssetInput) resolveAssetsContext(ctx context.Context, resolver ResourceResolver, maxBytes int64) (Assets, error) {
-	return (&assetInputResolver{ctx: ctx, resolver: resolver, maxBytes: maxBytes}).resolve(in)
+	return (&assetInputResolver{resolver: resolver, maxBytes: maxBytes}).resolve(ctx, in)
 }
 
 func resolveLegacyCSSContext(ctx context.Context, resolver ResourceResolver, maxBytes int64, source TextSource, hasLayers bool) (string, error) {

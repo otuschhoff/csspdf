@@ -1,0 +1,180 @@
+package templating
+
+import (
+	"math"
+	"strings"
+	"testing"
+)
+
+func TestParsePageMarginBoxes_AllSlotsAndDeclarations(t *testing.T) {
+	cssText := `
+@page {
+  size: A4;
+  margin: 40pt;
+  @top-left {
+    content: "Invoice \"ACME\" \\ 2026";
+    font-family: Helvetica;
+    font-size: 9pt;
+    font-weight: bold;
+    font-style: italic;
+    color: #112233;
+    text-align: left;
+    border-bottom: 0.5pt solid #cccccc;
+    padding-bottom: 3pt;
+  }
+  @top-center { content: 'Center\'s Title'; }
+  @top-right { content: "Page " counter(page) " of " counter(pages, decimal); }
+  @bottom-left { content: element(legal-footer); }
+  @bottom-center { content: ""; }
+  @bottom-right {
+    content: counter(page) "/" counter(pages);
+    border-top: 1pt solid #000;
+    padding-top: 4pt;
+  }
+}
+@page :first {
+  @top-left { content: none; }
+  @top-right { content: "Cover"; }
+}
+@page landscape {
+  @top-left { content: "Should be ignored"; }
+}
+`
+	rules := ParsePageMarginBoxes(cssText)
+	if len(rules) != 8 {
+		t.Fatalf("expected 8 rules (6 default + 2 :first), got %d: %+v", len(rules), rules)
+	}
+
+	r0 := rules[0]
+	if r0.Slot != MarginBoxTopLeft || r0.FirstPageOnly {
+		t.Fatalf("unexpected first rule slot/firstOnly: %+v", r0)
+	}
+	if got := r0.EvaluateContent(1, 3); got != `Invoice "ACME" \ 2026` {
+		t.Fatalf("unescaped top-left content = %q", got)
+	}
+	if r0.FontFace != "Helvetica" || r0.FontSize != 9 || r0.FontWeight != "bold" || r0.FontStyle != "italic" || r0.Color != "#112233" || r0.TextAlign != "left" || r0.BorderBottom != "0.5pt solid #cccccc" || r0.PaddingBottom != 3 {
+		t.Fatalf("unexpected top-left properties: %+v", r0)
+	}
+
+	if got := rules[1].EvaluateContent(1, 3); got != "Center's Title" {
+		t.Fatalf("top-center content = %q", got)
+	}
+	if got := rules[2].EvaluateContent(2, 5); got != "Page 2 of 5" {
+		t.Fatalf("top-right content = %q", got)
+	}
+	if rules[3].ElementName != "legal-footer" {
+		t.Fatalf("bottom-left element = %q, want legal-footer", rules[3].ElementName)
+	}
+	if got := rules[4].EvaluateContent(1, 1); got != "" {
+		t.Fatalf("bottom-center empty string content = %q", got)
+	}
+	if rules[5].BorderTop != "1pt solid #000" || rules[5].PaddingTop != 4 {
+		t.Fatalf("unexpected bottom-right border/padding: %+v", rules[5])
+	}
+
+	// :first overrides
+	if !rules[6].FirstPageOnly || rules[6].Slot != MarginBoxTopLeft || !rules[6].ContentNone || rules[6].EvaluateContent(1, 2) != "" {
+		t.Fatalf("expected :first @top-left content:none, got %+v", rules[6])
+	}
+	if !rules[7].FirstPageOnly || rules[7].Slot != MarginBoxTopRight || rules[7].EvaluateContent(1, 2) != "Cover" {
+		t.Fatalf("expected :first @top-right Cover, got %+v", rules[7])
+	}
+}
+
+func TestParsePageMarginBoxes_IgnoresCommentsAndHandlesBracesInStrings(t *testing.T) {
+	cssText := `
+/* @page { @top-left { content: "commented out"; } } */
+@page {
+  margin: 30pt;
+  /* @top-center { content: "also commented"; } */
+  @top-right {
+    /* } inside comment must not close block */
+    content: "A } ; { B";
+    color: #222;
+  }
+}
+div {
+  content: "@top-left { content: 'literal'; }";
+}
+`
+	rules := ParsePageMarginBoxes(cssText)
+	if len(rules) != 1 {
+		t.Fatalf("expected 1 rule, got %d: %+v", len(rules), rules)
+	}
+	if got := rules[0].EvaluateContent(1, 1); got != "A } ; { B" {
+		t.Fatalf("evaluated content = %q, want %q", got, "A } ; { B")
+	}
+
+	// Stripping margin boxes must not corrupt string literal containing @top-left.
+	stripped := stripPageMarginBoxes(cssText)
+	if !strings.Contains(stripped, `"@top-left { content: 'literal'; }"`) {
+		t.Fatalf("stripPageMarginBoxes corrupted string literal: %s", stripped)
+	}
+	if strings.Contains(stripped, "@top-right") {
+		t.Fatalf("stripPageMarginBoxes did not strip @top-right: %s", stripped)
+	}
+}
+
+func TestPageMarginBoxesEdgeCases(t *testing.T) {
+	if rules := ParsePageMarginBoxes("   "); rules != nil {
+		t.Fatalf("expected nil for empty CSS, got %+v", rules)
+	}
+	// Unclosed braces must terminate safely without panic.
+	if rules := ParsePageMarginBoxes(`@page { @top-left { content: "x"`); len(rules) != 0 {
+		t.Fatalf("expected 0 rules for unclosed braces, got %+v", rules)
+	}
+	if stripped := stripPageMarginBoxes(`@page { @top-left { content: "x"`); !strings.Contains(stripped, "@top-left") {
+		t.Fatalf("expected unclosed block to pass through unchanged, got %q", stripped)
+	}
+	if got := findMatchingBrace("abc", -1); got != -1 {
+		t.Fatalf("expected -1 for negative index, got %d", got)
+	}
+	if got := findMatchingBrace("abc", 0); got != -1 {
+		t.Fatalf("expected -1 for non-brace index, got %d", got)
+	}
+	if got := unescapeCSSString(`a\\\"b\n\t`); got != "a\\\"b\n\t" {
+		t.Fatalf("unescapeCSSString = %q", got)
+	}
+	if got := stripCSSComments(`div { color: red; } /* unterminated`); got != "div { color: red; } " {
+		t.Fatalf("stripCSSComments unterminated = %q", got)
+	}
+	if got := stripCSSComments(`div { content: "/* keep */"; } /* drop */`); got != `div { content: "/* keep */"; } ` {
+		t.Fatalf("stripCSSComments with string = %q", got)
+	}
+	if got := splitDeclarations(`content: "a;b"; color: #000; baddecl;`); len(got) != 3 {
+		t.Fatalf("splitDeclarations = %#v", got)
+	}
+	if tok := parseMarginContentTokens("not-a-valid-token"); tok != nil {
+		t.Fatalf("expected nil tokens for invalid content, got %#v", tok)
+	}
+}
+
+func TestParseLengthValueUnitsAndFiniteValidation(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want float64
+		ok   bool
+	}{
+		{"12pt", 12, true},
+		{"12px", 12, true},
+		{"1in", 72, true},
+		{"2.54cm", 72, true},
+		{"25.4mm", 72, true},
+		{"0", 0, true},
+		{"-4pt", -4, true},
+		{"NaN", 0, false},
+		{"Inf", 0, false},
+		{"-Inf", 0, false},
+		{"10pxpt", 0, false},
+	}
+	for _, tc := range tests {
+		got, ok := ParseLengthValue(tc.raw)
+		if ok != tc.ok {
+			t.Errorf("ParseLengthValue(%q) ok = %v, want %v", tc.raw, ok, tc.ok)
+			continue
+		}
+		if ok && math.Abs(got-tc.want) > 1e-6 {
+			t.Errorf("ParseLengthValue(%q) = %v, want %v", tc.raw, got, tc.want)
+		}
+	}
+}

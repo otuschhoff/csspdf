@@ -20,15 +20,14 @@ type renderArtifact struct {
 }
 
 type artifactBuilder struct {
-	ctx    context.Context
 	input  RenderInput
 	limits RenderLimits
 	warnf  func(string, ...any)
 }
 
 func buildArtifactContext(ctx context.Context, input RenderInput, limits RenderLimits) (*renderArtifact, error) {
-	builder := &artifactBuilder{ctx: ctx, input: input, limits: limits, warnf: warningFunc(input)}
-	assets, err := builder.prepareAssets()
+	builder := &artifactBuilder{input: input, limits: limits, warnf: warningFunc(input)}
+	assets, err := builder.prepareAssets(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +35,7 @@ func buildArtifactContext(ctx context.Context, input RenderInput, limits RenderL
 	if err != nil {
 		return nil, err
 	}
-	layout, err := builder.prepareLayout(assets, fonts)
+	layout, err := builder.prepareLayout(ctx, assets, fonts)
 	if err != nil {
 		return nil, err
 	}
@@ -44,11 +43,11 @@ func buildArtifactContext(ctx context.Context, input RenderInput, limits RenderL
 	if err != nil {
 		return nil, err
 	}
-	return builder.renderArtifact(layout, assets, sourceData)
+	return builder.renderArtifact(ctx, layout, assets, sourceData)
 }
 
-func (b *artifactBuilder) prepareAssets() (Assets, error) {
-	assets, err := resolveRenderAssetsContext(b.ctx, b.input, b.limits)
+func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, error) {
+	assets, err := resolveRenderAssetsContext(ctx, b.input, b.limits)
 	if err != nil {
 		return Assets{}, err
 	}
@@ -108,7 +107,7 @@ func (b *artifactBuilder) warnResolvedCSS(assets Assets) {
 	}
 }
 
-func (b *artifactBuilder) prepareLayout(assets Assets, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {
+func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {
 	width, height, err := resolvePageDimensions(b.input)
 	if err != nil {
 		return nil, err
@@ -121,11 +120,11 @@ func (b *artifactBuilder) prepareLayout(assets Assets, fonts []pdfrender.FontReg
 	}
 	setPageDimensions(&defaultPage, width, height)
 	setPageDimensions(&firstPage, width, height)
-	i18nInst, err := resolveI18nInputContext(b.ctx, locale, b.input, b.limits)
+	i18nInst, err := resolveI18nInputContext(ctx, locale, b.input, b.limits)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize i18n: %w", err)
 	}
-	layout, err := newRenderLayout(b.ctx, b.input, b.limits, defaultPage, firstPage, i18nInst, fonts)
+	layout, err := newRenderLayout(ctx, b.input, b.limits, defaultPage, firstPage, i18nInst, fonts)
 	if err != nil {
 		return nil, err
 	}
@@ -141,10 +140,10 @@ func newRenderLayout(ctx context.Context, input RenderInput, limits RenderLimits
 	if input.Now != nil {
 		metadataTime = input.Now()
 	}
-	layout, err := pdfrender.NewLayoutPDFWithOptions(defaultPage, firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
+	layout, err := pdfrender.NewLayoutPDFWithOptions(ctx, defaultPage, firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
 		FontRegistrations: fonts, ImageSearchDirs: resolveImageSearchDirs(input),
 		ImageLoader: confinedImageLoader(ctx, input, limits), StrictRenderErrors: !input.AllowPartialRender,
-		Context: ctx, MaxPages: limits.Pages,
+		MaxPages: limits.Pages,
 		SVGLimits: svgpdf.Limits{
 			MaxNodes:       limits.Nodes,
 			MaxDepth:       limits.Depth,
@@ -190,33 +189,35 @@ func (b *artifactBuilder) prepareSourceData(assets Assets) (map[string]any, erro
 	return data, nil
 }
 
-func (b *artifactBuilder) renderArtifact(layout *pdfrender.LayoutPDF, assets Assets, sourceData map[string]any) (*renderArtifact, error) {
+func (b *artifactBuilder) renderArtifact(ctx context.Context, layout *pdfrender.LayoutPDF, assets Assets, sourceData map[string]any) (*renderArtifact, error) {
 	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
 	if err != nil {
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
 	}
-	return b.renderArtifactWithPrepared(layout, assets, prepared, sourceData)
+	pageNumDefined := isPageNumberTemplateDefined(assets)
+	return b.renderArtifactWithPrepared(ctx, layout, assets, prepared, sourceData, pageNumDefined)
 }
 
-func (b *artifactBuilder) renderArtifactWithPrepared(layout *pdfrender.LayoutPDF, assets Assets, prepared *flowrender.PreparedFlow, sourceData map[string]any) (*renderArtifact, error) {
+func (b *artifactBuilder) renderArtifactWithPrepared(ctx context.Context, layout *pdfrender.LayoutPDF, assets Assets, prepared *flowrender.PreparedFlow, sourceData map[string]any, pageNumDefined bool) (*renderArtifact, error) {
 	layout.SetWarningFunc(b.warnf)
 	layout.StartFlow()
 	layout.SetDeferFlowPageNum(true)
 	complexity := &flowrender.ComplexityBudget{}
 	env := flowRenderEnv{
-		limits:     b.limits,
-		complexity: complexity,
-		prepared:   prepared,
-		layout:     layout,
-		assets:     assets,
-		source:     sourceData,
-		input:      b.input,
+		limits:            b.limits,
+		complexity:        complexity,
+		prepared:          prepared,
+		layout:            layout,
+		assets:            assets,
+		source:            sourceData,
+		input:             b.input,
+		pageNumberDefined: pageNumDefined,
 	}
-	pageNumberRenderError := configurePageNumberRenderer(b.ctx, env, b.warnf)
-	if err := layout.BeginPage(1); err != nil {
+	pageNumberRenderError := configurePageNumberRenderer(ctx, env, b.warnf)
+	if err := layout.BeginPage(ctx, 1); err != nil {
 		return nil, fmt.Errorf("begin first PDF page: %w", err)
 	}
-	if err := renderMainFlowPrepared(b.ctx, env); err != nil {
+	if err := renderMainFlowPrepared(ctx, env); err != nil {
 		if policyErr := handleMainFlowError(err, b.input, b.warnf); policyErr != nil {
 			return nil, policyErr
 		}
@@ -224,7 +225,9 @@ func (b *artifactBuilder) renderArtifactWithPrepared(layout *pdfrender.LayoutPDF
 	if layout.TotalPages() < layout.PDF.PageNo() {
 		layout.EnsureTotalPagesAtLeast(layout.PDF.PageNo())
 	}
-	layout.RenderFinalFlowPageNums()
+	if err := layout.RenderFinalFlowPageNums(ctx); err != nil {
+		return nil, fmt.Errorf("render final page numbers: %w", err)
+	}
 	if err := pageNumberRenderError(); err != nil {
 		return nil, err
 	}

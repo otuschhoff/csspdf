@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"context"
 	"math"
 	"strings"
 	"testing"
@@ -380,7 +381,7 @@ func TestTableRowZebraPerSideBordersRadiusAndVAlign(t *testing.T) {
 	if !cell.Borders.Bottom.active() || !cell.Borders.Left.active() || cell.Borders.Top.active() {
 		t.Fatalf("unexpected per-side cell borders: %+v", cell.Borders)
 	}
-	if err := layout.tableRenderer.RenderTable(def); err != nil {
+	if err := layout.tableRenderer.RenderTable(context.Background(), def); err != nil {
 		t.Fatalf("RenderTable failed: %v", err)
 	}
 }

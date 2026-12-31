@@ -2,6 +2,7 @@ package svgpdf
 
 import (
 	"bytes"
+	"context"
 	"math"
 	"strings"
 	"testing"
@@ -162,7 +163,7 @@ func TestParseAndUseLimits(t *testing.T) {
 		t.Fatalf("ParseString cyclic failed: %v", err)
 	}
 	pdf := newTestPDF()
-	if renderErr := RenderToBox(pdf, doc, 10, 10, 40, 40, Options{}); renderErr == nil || !strings.Contains(renderErr.Error(), "cycle") {
+	if renderErr := RenderToBox(context.Background(), pdf, doc, 10, 10, 40, 40, Options{}); renderErr == nil || !strings.Contains(renderErr.Error(), "cycle") {
 		t.Fatalf("expected cycle error, got: %v", renderErr)
 	}
 
@@ -172,7 +173,7 @@ func TestParseAndUseLimits(t *testing.T) {
 		t.Fatalf("ParseString bomb failed: %v", err)
 	}
 	pdf2 := newTestPDF()
-	if renderErr := RenderToBox(pdf2, bombDoc, 10, 10, 40, 40, Options{Limits: Limits{MaxUseExpansions: 2}}); renderErr == nil || !strings.Contains(renderErr.Error(), "expansion limit") {
+	if renderErr := RenderToBox(context.Background(), pdf2, bombDoc, 10, 10, 40, 40, Options{Limits: Limits{MaxUseExpansions: 2}}); renderErr == nil || !strings.Contains(renderErr.Error(), "expansion limit") {
 		t.Fatalf("expected expansion limit error, got: %v", renderErr)
 	}
 }
@@ -225,7 +226,7 @@ func TestRenderComprehensiveTier1SVGToValidPDF(t *testing.T) {
 
 	var warnings []string
 	pdf := newTestPDF()
-	err = RenderToBox(pdf, doc, 36, 36, 200, 140, Options{
+	err = RenderToBox(context.Background(), pdf, doc, 36, 36, 200, 140, Options{
 		TemplateName: "Tier1Showcase",
 		DefaultFont:  FontSelection{Family: "Helvetica"},
 		Warnf: func(format string, _ ...any) {

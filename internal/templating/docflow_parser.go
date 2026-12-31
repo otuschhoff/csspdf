@@ -2,6 +2,7 @@ package templating
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -121,9 +122,9 @@ func ApplyCSSDeclaration(node *html.Node, decl *css.Declaration, inlineAttrs map
 func CSSDeclarationToAttr(decl *css.Declaration) (string, string, bool) {
 	property := strings.ToLower(strings.TrimSpace(decl.Property))
 	value := strings.TrimSpace(decl.Value)
-	if property == "display" {
+	if property == cssPropDisplay {
 		if isSupportedDisplayValue(value) {
-			return "display", strings.ToLower(value), true
+			return cssPropDisplay, strings.ToLower(value), true
 		}
 		return "", "", false
 	}
@@ -133,12 +134,12 @@ func CSSDeclarationToAttr(decl *css.Declaration) (string, string, bool) {
 		}
 		return mapping.attribute, value, true
 	}
-	if property == "font-weight" {
+	if property == cssPropFontWeight {
 		switch strings.ToLower(value) {
 		case "bold", "700":
-			return "font-weight", "bold", true
+			return cssPropFontWeight, "bold", true
 		case "normal", "400":
-			return "font-weight", "normal", true
+			return cssPropFontWeight, "normal", true
 		}
 	}
 	return "", "", false
@@ -162,7 +163,7 @@ func lookupCSSAttributeMapping(property string) (cssAttributeMapping, bool) {
 		"border-top", "border-right", "border-bottom", "border-left", "border-radius",
 		"padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
 		"font-size", "font-style", "line-height", "letter-spacing", "background-color",
-		"margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+		cssPropMargin, cssPropMarginTop, cssPropMarginRight, cssPropMarginBottom, cssPropMarginLeft,
 		"gap", "row-height-min":
 		return cssAttributeMapping{attribute: property}, true
 	case "font-family":
@@ -270,15 +271,39 @@ func NormaliseInlineTextNode(raw string) string {
 	return text
 }
 
+const (
+	pointsPerInch = 72.0
+	cmPerInch     = 2.54
+	mmPerInch     = 25.4
+)
+
+// ParseLengthValue parses a CSS length into PDF points. Unitless numbers and
+// px map 1:1 to points for historical compatibility; pt, in, cm, and mm are
+// converted using CSS Values & Units Level 3 physical ratios (1in = 72pt).
+// Non-finite values (NaN, ±Inf) are rejected.
 func ParseLengthValue(raw string) (float64, bool) {
 	v := strings.ToLower(strings.TrimSpace(raw))
-	v = strings.TrimSuffix(v, "px")
-	v = strings.TrimSuffix(v, "pt")
+	scale := 1.0
+	switch {
+	case strings.HasSuffix(v, "pt"):
+		v = strings.TrimSuffix(v, "pt")
+	case strings.HasSuffix(v, "px"):
+		v = strings.TrimSuffix(v, "px")
+	case strings.HasSuffix(v, "in"):
+		v = strings.TrimSuffix(v, "in")
+		scale = pointsPerInch
+	case strings.HasSuffix(v, "cm"):
+		v = strings.TrimSuffix(v, "cm")
+		scale = pointsPerInch / cmPerInch
+	case strings.HasSuffix(v, "mm"):
+		v = strings.TrimSuffix(v, "mm")
+		scale = pointsPerInch / mmPerInch
+	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil {
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, false
 	}
-	return f, true
+	return f * scale, true
 }
 
 func ParseBorderShorthand(value string) (float64, string, string) {

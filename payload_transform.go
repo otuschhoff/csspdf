@@ -13,46 +13,45 @@ import (
 )
 
 type transformContext struct {
-	Layout  *pdfrender.LayoutPDF
-	Source  map[string]any
-	Page    int
-	Total   int
-	Input   RenderInput
-	Context context.Context
-	Limits  RenderLimits
+	Layout *pdfrender.LayoutPDF
+	Source map[string]any
+	Page   int
+	Total  int
+	Input  RenderInput
+	Limits RenderLimits
 }
 
-func transformSectionPayload(section Section, ctx transformContext) (map[string]any, error) {
+func transformSectionPayload(ctx context.Context, section Section, tctx transformContext) (map[string]any, error) {
 	switch section.Transformer {
-	case "generic":
-		return transformGenericSection(section, ctx)
+	case defaultSectionTransformer:
+		return transformGenericSection(ctx, section, tctx)
 	default:
 		return nil, fmt.Errorf("unknown section transformer %q", section.Transformer)
 	}
 }
 
-func transformGenericSection(section Section, ctx transformContext) (map[string]any, error) {
+func transformGenericSection(ctx context.Context, section Section, tctx transformContext) (map[string]any, error) {
 	payload := make(map[string]any)
 	if section.Payload.IncludeSource {
-		payload["Source"] = ctx.Source
+		payload["Source"] = tctx.Source
 	}
-	payload["page"] = buildImplicitPagePayload(ctx)
+	payload["page"] = buildImplicitPagePayload(tctx)
 	for path, value := range section.Payload.Static {
 		setNestedValue(payload, path, value)
 	}
 	for path, runtimeExpr := range section.Payload.Runtime {
-		value, err := resolveRuntimeValue(runtimeExpr, ctx)
+		value, err := resolveRuntimeValue(runtimeExpr, tctx)
 		if err != nil {
 			return nil, err
 		}
 		setNestedValue(payload, path, value)
 	}
 
-	locale := resolvePayloadLocale(section.Payload.LocalePath, ctx)
+	locale := resolvePayloadLocale(section.Payload.LocalePath, tctx)
 	payload["locale"] = locale
 
-	if ctx.Layout != nil && ctx.Layout.I18n != nil {
-		i18nData, err := buildSectionI18nPayload(section, ctx, payload, locale)
+	if tctx.Layout != nil && tctx.Layout.I18n != nil {
+		i18nData, err := buildSectionI18nPayload(ctx, section, tctx, payload, locale)
 		if err != nil {
 			return nil, err
 		}
@@ -61,20 +60,20 @@ func transformGenericSection(section Section, ctx transformContext) (map[string]
 	return payload, nil
 }
 
-func buildSectionI18nPayload(section Section, ctx transformContext, payload map[string]any, locale string) (map[string]any, error) {
-	vars := extractStringVarsFromSourcePaths(ctx.Source, section.Payload.I18nVars)
-	i18nData := ctx.Layout.I18n.TemplateData(vars)
-	if !ctx.Input.EnableI18nTemplateMacros {
+func buildSectionI18nPayload(ctx context.Context, section Section, tctx transformContext, payload map[string]any, locale string) (map[string]any, error) {
+	vars := extractStringVarsFromSourcePaths(tctx.Source, section.Payload.I18nVars)
+	i18nData := tctx.Layout.I18n.TemplateData(vars)
+	if !tctx.Input.EnableI18nTemplateMacros {
 		return i18nData, nil
 	}
 	macroPayload, err := asJSONObject(payload)
 	if err != nil {
 		return nil, fmt.Errorf("failed to normalize macro payload: %w", err)
 	}
-	funcs := buildFuncMap(ctx.Input, strings.TrimSpace(ctx.Input.DefaultLocale), locale)
-	rendered, err := renderI18nTemplateNodeWithOptions(ctx.Context, i18nData, funcs, map[string]any{
-		"Source": ctx.Source, "Payload": macroPayload, "locale": locale,
-	}, ctx.Limits.TemplateOutputBytes)
+	funcs := buildFuncMap(tctx.Input, strings.TrimSpace(tctx.Input.DefaultLocale), locale)
+	rendered, err := renderI18nTemplateNodeWithOptions(ctx, i18nData, funcs, map[string]any{
+		"Source": tctx.Source, "Payload": macroPayload, "locale": locale,
+	}, tctx.Limits.TemplateOutputBytes)
 	if err != nil {
 		return nil, &DiagnosticError{Code: diagnosticCode(err, DiagnosticTemplate), Stage: "i18n-template", Section: section.Template, Err: fmt.Errorf("%w: %w", errI18nMacroExpansion, err)}
 	}

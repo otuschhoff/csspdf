@@ -15,8 +15,8 @@ func TestPreparedFlowBuildAppliesSpanErrorPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := BuildOptions{Context: context.Background(), MaxTemplateOutputBytes: 1024, MaxNodes: 100, MaxDepth: 10}
-	if _, buildErr := prepared.Build("doc", nil, nil, options); buildErr == nil || !strings.Contains(buildErr.Error(), "invalid span attribute") {
+	options := BuildOptions{MaxTemplateOutputBytes: 1024, MaxNodes: 100, MaxDepth: 10}
+	if _, buildErr := prepared.Build(context.Background(), "doc", nil, nil, options); buildErr == nil || !strings.Contains(buildErr.Error(), "invalid span attribute") {
 		t.Fatalf("expected strict span error, got %v", buildErr)
 	}
 
@@ -25,7 +25,7 @@ func TestPreparedFlowBuildAppliesSpanErrorPolicy(t *testing.T) {
 	options.Warnf = func(format string, args ...any) {
 		warnings = append(warnings, fmt.Sprintf(format, args...))
 	}
-	elements, err := prepared.Build("doc", nil, nil, options)
+	elements, err := prepared.Build(context.Background(), "doc", nil, nil, options)
 	if err != nil {
 		t.Fatalf("legacy build returned error: %v", err)
 	}
@@ -39,9 +39,9 @@ func TestPreparedFlowReusesTemplateAndStylesheetParsing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := BuildOptions{Context: context.Background(), MaxTemplateOutputBytes: 1024, MaxNodes: 100, MaxDepth: 10}
+	options := BuildOptions{MaxTemplateOutputBytes: 1024, MaxNodes: 100, MaxDepth: 10}
 	for _, value := range []string{"first", "second"} {
-		elements, err := prepared.Build("doc", nil, htmltmpl.FuncMap{"value": func() string { return value }}, options)
+		elements, err := prepared.Build(context.Background(), "doc", nil, htmltmpl.FuncMap{"value": func() string { return value }}, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,7 @@ func TestPreparedFlowConcurrentBuildDoesNotCorruptCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := BuildOptions{Context: context.Background(), MaxTemplateOutputBytes: 1024, MaxNodes: 100, MaxDepth: 10}
+	options := BuildOptions{MaxTemplateOutputBytes: 1024, MaxNodes: 100, MaxDepth: 10}
 	errors := make(chan error, 8)
 	for index := range 8 {
 		go func() {
@@ -75,7 +75,7 @@ func TestPreparedFlowConcurrentBuildDoesNotCorruptCache(t *testing.T) {
 			} else {
 				funcs = htmltmpl.FuncMap{"value": func() (string, error) { return fmt.Sprintf("value-%d", index), nil }}
 			}
-			elements, buildErr := prepared.Build("doc", nil, funcs, options)
+			elements, buildErr := prepared.Build(context.Background(), "doc", nil, funcs, options)
 			if buildErr != nil {
 				errors <- buildErr
 				return
