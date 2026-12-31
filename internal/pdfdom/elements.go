@@ -188,8 +188,8 @@ func (*ElemTh) isPDFNode()             {}
 
 // --- ElementType implementations ---
 
-func (e *ElemDiv) ElementType() string            { return "div" }
-func (e *ElemSpan) ElementType() string           { return "span" }
+func (e *ElemDiv) ElementType() string            { return tagDiv }
+func (e *ElemSpan) ElementType() string           { return tagSpan }
 func (e *ElemBr) ElementType() string             { return "br" }
 func (e *ElemH1) ElementType() string             { return "h1" }
 func (e *ElemH2) ElementType() string             { return "h2" }
@@ -197,9 +197,9 @@ func (e *ElemH3) ElementType() string             { return "h3" }
 func (e *ElemUl) ElementType() string             { return "ul" }
 func (e *ElemOl) ElementType() string             { return "ol" }
 func (e *ElemLi) ElementType() string             { return "li" }
-func (e *ElemImg) ElementType() string            { return "img" }
-func (e *ElemSVG) ElementType() string            { return "svg" }
-func (e *ElemUseTemplate) ElementType() string    { return "use-template" }
+func (e *ElemImg) ElementType() string            { return tagImg }
+func (e *ElemSVG) ElementType() string            { return tagSVG }
+func (e *ElemUseTemplate) ElementType() string    { return tagUseTemplate }
 func (e *ElemCreateTemplate) ElementType() string { return "create-template" }
 func (e *ElemCurrencyValue) ElementType() string  { return "currency-value" }
 func (e *ElemDateValue) ElementType() string      { return "date-value" }
@@ -285,21 +285,21 @@ func NewElemBr() *ElemBr {
 func NewElemH1() *ElemH1 {
 	n := &ElemH1{}
 	n.owner = n
-	n.style = &PDFTextStyle{FontSize: 20, FontStyle: "B", FontStyleSet: true, LineHeight: 1.2}
+	n.style = &PDFTextStyle{FontSize: defaultH1FontSize, FontStyle: "B", FontStyleSet: true, LineHeight: defaultLineHeight}
 	return n
 }
 
 func NewElemH2() *ElemH2 {
 	n := &ElemH2{}
 	n.owner = n
-	n.style = &PDFTextStyle{FontSize: 16, FontStyle: "B", FontStyleSet: true, LineHeight: 1.2}
+	n.style = &PDFTextStyle{FontSize: defaultH2FontSize, FontStyle: "B", FontStyleSet: true, LineHeight: defaultLineHeight}
 	return n
 }
 
 func NewElemH3() *ElemH3 {
 	n := &ElemH3{}
 	n.owner = n
-	n.style = &PDFTextStyle{FontSize: 12, FontStyle: "B", FontStyleSet: true, LineHeight: 1.2}
+	n.style = &PDFTextStyle{FontSize: defaultH3FontSize, FontStyle: "B", FontStyleSet: true, LineHeight: defaultLineHeight}
 	return n
 }
 

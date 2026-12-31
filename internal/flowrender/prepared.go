@@ -1,6 +1,7 @@
 package flowrender
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	htmltmpl "html/template"
@@ -13,25 +14,25 @@ import (
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
-// PreparedFlow caches immutable parsing work for one render. Callers should
-// create a new instance for each render; no cross-render cache is retained.
+// PreparedFlow caches immutable parsing work for one render or a shared
+// CompiledAssets instance. All methods are safe for concurrent use.
 type PreparedFlow struct {
 	templateSources  []string
 	stylesheet       *templateload.PreparedStylesheet
-	mu               sync.Mutex
+	mu               sync.RWMutex
 	templates        map[string]*templateload.PreparedTemplates
 	templateParses   int
 	stylesheetParses int
 }
 
 // PreparationStats reports parsing performed during this prepared flow's
-// render-scoped lifetime.
+// lifetime.
 type PreparationStats struct {
 	TemplateParses   int
 	StylesheetParses int
 }
 
-// PrepareFlow parses reusable template and stylesheet inputs for one render.
+// PrepareFlow parses reusable template and stylesheet inputs.
 func PrepareFlow(templateSources []string, cssStyle string) (*PreparedFlow, error) {
 	stylesheet, err := templateload.PrepareStylesheet(cssStyle)
 	if err != nil {
@@ -45,13 +46,13 @@ func PrepareFlow(templateSources []string, cssStyle string) (*PreparedFlow, erro
 	}, nil
 }
 
-// Build executes one flow section using the render-scoped prepared inputs.
-func (prepared *PreparedFlow) Build(templateName string, data any, funcs htmltmpl.FuncMap, options BuildOptions) ([]pdfdom.PDFElementNode, error) {
+// Build executes one flow section using the prepared inputs.
+func (prepared *PreparedFlow) Build(ctx context.Context, templateName string, data any, funcs htmltmpl.FuncMap, options BuildOptions) ([]pdfdom.PDFElementNode, error) {
 	templates, err := prepared.templatesFor(funcs)
 	if err != nil {
 		return nil, err
 	}
-	htmlString, err := templates.Execute(templateName, data, funcs, templateload.ExecuteOptions{Context: options.Context, MaxOutputBytes: options.MaxTemplateOutputBytes})
+	htmlString, err := templates.Execute(ctx, templateName, data, funcs, templateload.ExecuteOptions{MaxOutputBytes: options.MaxTemplateOutputBytes})
 	if err != nil {
 		if limitErr, ok := errors.AsType[*templateload.OutputLimitError](err); ok {
 			return nil, limitErr
@@ -72,15 +73,22 @@ func (prepared *PreparedFlow) Build(templateName string, data any, funcs htmltmp
 }
 
 // Stats returns preparation counts. More than one template parse indicates
-// that the render used distinct function-map signatures.
+// that renders used distinct function-map signatures.
 func (prepared *PreparedFlow) Stats() PreparationStats {
-	prepared.mu.Lock()
-	defer prepared.mu.Unlock()
+	prepared.mu.RLock()
+	defer prepared.mu.RUnlock()
 	return PreparationStats{TemplateParses: prepared.templateParses, StylesheetParses: prepared.stylesheetParses}
 }
 
 func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap) (*templateload.PreparedTemplates, error) {
 	key := funcMapSignature(funcs)
+	prepared.mu.RLock()
+	if templates := prepared.templates[key]; templates != nil {
+		prepared.mu.RUnlock()
+		return templates, nil
+	}
+	prepared.mu.RUnlock()
+
 	prepared.mu.Lock()
 	defer prepared.mu.Unlock()
 	if templates := prepared.templates[key]; templates != nil {

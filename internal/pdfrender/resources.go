@@ -1,7 +1,6 @@
 package pdfrender
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -39,7 +38,6 @@ type LayoutOptions struct {
 	ImageSearchDirs    []string
 	ImageLoader        ImageLoader
 	StrictRenderErrors bool
-	Context            context.Context
 	MaxPages           int
 	SVGLimits          svgpdf.Limits
 	TemplateFactories  map[string]TemplateFactory

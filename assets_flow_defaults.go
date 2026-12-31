@@ -9,6 +9,8 @@ import (
 	"text/template/parse"
 )
 
+const defaultSectionTransformer = "generic"
+
 var templateDefinePattern = regexp.MustCompile(`\{\{\-?\s*define\s+"([^"]+)"\s*\-?\}\}`)
 
 func applyFlowDefaults(flow *Flow, htmlSources []string) error {
@@ -25,7 +27,7 @@ func applyFlowDefaults(flow *Flow, htmlSources []string) error {
 		flow.PageNumber.Template = pageTemplate
 	}
 	if flow.PageNumber.Transformer == "" {
-		flow.PageNumber.Transformer = "generic"
+		flow.PageNumber.Transformer = defaultSectionTransformer
 	}
 
 	if len(flow.MainFlow) == 0 {
@@ -38,7 +40,7 @@ func applyFlowDefaults(flow *Flow, htmlSources []string) error {
 
 	for i := range flow.MainFlow {
 		if strings.TrimSpace(flow.MainFlow[i].Transformer) == "" {
-			flow.MainFlow[i].Transformer = "generic"
+			flow.MainFlow[i].Transformer = defaultSectionTransformer
 		}
 	}
 
@@ -63,7 +65,7 @@ func inferDefaultMainFlow(templateNames []string, pageTemplate string) []Section
 func defaultMainFlowSection(templateName string) Section {
 	return Section{
 		Template:    templateName,
-		Transformer: "generic",
+		Transformer: defaultSectionTransformer,
 		Payload: PayloadConfig{
 			IncludeSource: true,
 		},

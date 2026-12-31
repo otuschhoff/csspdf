@@ -48,7 +48,7 @@ func (s Section) Validate() error {
 	if s.Template == "" {
 		return errors.New("template must not be empty")
 	}
-	if s.Transformer != "generic" {
+	if s.Transformer != defaultSectionTransformer {
 		return fmt.Errorf("unsupported transformer %q", s.Transformer)
 	}
 	if err := validatePayloadPathMap(s.Payload.Runtime, "runtime"); err != nil {

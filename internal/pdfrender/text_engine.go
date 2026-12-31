@@ -53,7 +53,6 @@ type svgTemplateKey struct {
 // PDFTextEngine hides low-level PDF calls and renders declarative PDFNode trees.
 type PDFTextEngine struct {
 	pdf             *gofpdf.Fpdf
-	ctx             context.Context
 	i18n            Translator
 	formatter       pdfdom.ValueFormatter
 	defaultStyle    PDFTextStyle
@@ -71,23 +70,16 @@ func NewPDFTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
 		pdf:  pdf,
 		i18n: i18n,
 		defaultStyle: PDFTextStyle{
-			FontFace:   "Helvetica",
-			FontSize:   10,
-			FontColor:  "#000",
+			FontFace:   defaultTableFontFace,
+			FontSize:   defaultTableFontSize,
+			FontColor:  defaultTextColorHex,
 			Align:      TextAlignLeft,
-			LineHeight: 1.2,
+			LineHeight: defaultLineHeightRatio,
 		},
 		glyphs:      NewFontGlyphRegistry(),
 		svgDocCache: make(map[string]*svgpdf.Document),
 		svgTplCache: make(map[svgTemplateKey]gofpdf.Template),
 	}
-}
-
-func (e *PDFTextEngine) SetContext(ctx context.Context) {
-	if e == nil {
-		return
-	}
-	e.ctx = ctx
 }
 
 func (e *PDFTextEngine) SetSVGLimits(limits svgpdf.Limits) {
@@ -135,11 +127,11 @@ func (e *PDFTextEngine) MeasureInBox(node PDFNode, box *PDFTextBox) (PDFTextMetr
 	return metrics, err
 }
 
-func (e *PDFTextEngine) Render(node PDFNode) (PDFTextMetrics, error) {
-	return e.RenderInBox(node, nil)
+func (e *PDFTextEngine) Render(ctx context.Context, node PDFNode) (PDFTextMetrics, error) {
+	return e.RenderInBox(ctx, node, nil)
 }
 
-func (e *PDFTextEngine) RenderInBox(node PDFNode, box *PDFTextBox) (PDFTextMetrics, error) {
+func (e *PDFTextEngine) RenderInBox(ctx context.Context, node PDFNode, box *PDFTextBox) (PDFTextMetrics, error) {
 	if e == nil || e.pdf == nil {
 		return PDFTextMetrics{}, errors.New("pdf text engine is not initialized")
 	}
@@ -150,7 +142,7 @@ func (e *PDFTextEngine) RenderInBox(node PDFNode, box *PDFTextBox) (PDFTextMetri
 	if err != nil {
 		return PDFTextMetrics{}, err
 	}
-	if err := e.renderPlan(planned); err != nil {
+	if err := e.renderPlan(ctx, planned); err != nil {
 		return PDFTextMetrics{}, err
 	}
 	return metrics, nil
@@ -244,6 +236,9 @@ func (e *PDFTextEngine) layoutContainerNode(nodeStyle *PDFTextStyle, children []
 }
 
 func (e *PDFTextEngine) layoutImageNode(node *ElemImg, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
+	if isDisplayNone(node) {
+		return &textPlan{style: parentStyle, box: box, children: []*textPlan{}}, PDFTextMetrics{}, nil
+	}
 	style := parentStyle.Merge(node.ElementStyle())
 	path, width, height, marginTop, marginBottom, err := resolveImageElement(node, box.Width, e.imageSearchDirs, e.imageLoader != nil)
 	if err != nil {
@@ -271,7 +266,7 @@ func (e *PDFTextEngine) layoutImageNode(node *ElemImg, parentStyle PDFTextStyle,
 	plan := &textPlan{
 		style:       style,
 		box:         PDFTextBox{X: x, Y: y, Width: width, Height: height, Fit: box.Fit},
-		lineHeight:  style.FontSize * style.LineHeight,
+		lineHeight:  resolvedLineHeight(style),
 		metrics:     PDFTextMetrics{Width: width, Height: marginTop + height + marginBottom, LineCount: 1},
 		children:    []*textPlan{},
 		imagePath:   path,
@@ -285,7 +280,7 @@ func (e *PDFTextEngine) layoutImageNode(node *ElemImg, parentStyle PDFTextStyle,
 
 func (e *PDFTextEngine) layoutElementNode(node PDFElementNode, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
 	displayVal := strings.ToLower(firstElementAttribute(node, "display"))
-	if displayVal == "none" {
+	if displayVal == cssKeywordNone {
 		return &textPlan{style: parentStyle, box: box, children: []*textPlan{}}, PDFTextMetrics{}, nil
 	}
 	style := parentStyle.Merge(node.ElementStyle())
@@ -383,7 +378,7 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 		plan.backgroundWidth = textWidth
 		plan.backgroundHeight = textHeight
 	}
-	if style.BorderStyle != "" && strings.ToLower(strings.TrimSpace(style.BorderStyle)) != "none" {
+	if style.BorderStyle != "" && strings.ToLower(strings.TrimSpace(style.BorderStyle)) != cssKeywordNone {
 		bw := style.BorderWidth
 		if bw <= 0 {
 			bw = 1
@@ -393,7 +388,7 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 		if strings.TrimSpace(style.BorderColor) != "" {
 			plan.borderColor = strings.TrimSpace(style.BorderColor)
 		} else {
-			plan.borderColor = "#000"
+			plan.borderColor = defaultTextColorHex
 		}
 	}
 
@@ -487,7 +482,7 @@ func (e *PDFTextEngine) layoutTextLines(text string, style PDFTextStyle, box PDF
 	lines := make([]string, 0, len(segments))
 	wasClipped := false
 	for _, segment := range segments {
-		segmentLines, clipped := e.layoutTextSegment(segment, box)
+		segmentLines, clipped := e.layoutTextSegment(segment, style, box)
 		lines = append(lines, segmentLines...)
 		wasClipped = wasClipped || clipped
 	}
@@ -508,7 +503,7 @@ func (e *PDFTextEngine) layoutTextLines(text string, style PDFTextStyle, box PDF
 	return lines, maxW, wasClipped
 }
 
-func (e *PDFTextEngine) layoutTextSegment(segment string, box PDFTextBox) ([]string, bool) {
+func (e *PDFTextEngine) layoutTextSegment(segment string, style PDFTextStyle, box PDFTextBox) ([]string, bool) {
 	if segment == "" {
 		return []string{""}, false
 	}
@@ -516,11 +511,14 @@ func (e *PDFTextEngine) layoutTextSegment(segment string, box PDFTextBox) ([]str
 		return []string{segment}, false
 	}
 	if box.Fit == TextFitClip {
-		clipped, changed := e.clipToWidth(segment, box.Width)
+		clipped, changed := e.clipToWidth(segment, box.Width, style.LetterSpacing)
 		return []string{clipped}, changed
 	}
 	if box.Fit != TextFitWrap {
 		return []string{segment}, false
+	}
+	if style.LetterSpacing != 0 {
+		return e.wrapSpacedSegment(segment, box.Width, style.LetterSpacing), false
 	}
 	if e.pdf.CurrentFontIsUTF8() {
 		lines := e.pdf.SplitText(segment, box.Width)

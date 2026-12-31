@@ -23,7 +23,6 @@ type CellFormatter interface {
 type TableRenderer struct {
 	pdf              *gofpdf.Fpdf
 	formatter        CellFormatter
-	ctx              context.Context
 	colorCache       map[string]tableRGB
 	encodedTextCache map[string]string
 }
@@ -33,14 +32,6 @@ type tableRGB struct{ red, green, blue int }
 // NewTableRenderer creates a new table renderer.
 func NewTableRenderer(pdf *gofpdf.Fpdf, formatter CellFormatter) *TableRenderer {
 	return &TableRenderer{pdf: pdf, formatter: formatter, colorCache: make(map[string]tableRGB), encodedTextCache: make(map[string]string)}
-}
-
-// SetContext attaches a cancellation context checked between rendered rows.
-func (tr *TableRenderer) SetContext(ctx context.Context) {
-	if tr == nil {
-		return
-	}
-	tr.ctx = ctx
 }
 
 // TableDef defines a table structure.
@@ -104,6 +95,7 @@ type CellDef struct {
 	BorderWidthSet  bool
 	Borders         boxBorders
 	LineHeight      float64
+	LineHeightPt    float64
 	TextDecoration  string
 	TextTransform   string
 	LetterSpacing   float64
@@ -135,8 +127,29 @@ const (
 	defaultTableLineHeightMul = 1.2
 )
 
+func tableCellSpacing(table *TableDef) float64 {
+	if table == nil || table.BorderCollapse == "collapse" || table.BorderSpacing <= 0 {
+		return 0
+	}
+	return table.BorderSpacing
+}
+
+func tableRowsHeightWithSpacing(rowHeights []float64, cellSpacing float64) float64 {
+	total := 0.0
+	for _, rowHeight := range rowHeights {
+		total += rowHeight + cellSpacing
+	}
+	if len(rowHeights) > 0 && cellSpacing > 0 {
+		total += cellSpacing
+	}
+	return total
+}
+
 // RenderTable renders a table at the current PDF cursor position.
-func (tr *TableRenderer) RenderTable(table *TableDef) error {
+func (tr *TableRenderer) RenderTable(ctx context.Context, table *TableDef) error {
+	if tr == nil || tr.pdf == nil {
+		return errors.New("table renderer is not initialized")
+	}
 	if table == nil {
 		return errors.New("table cannot be nil")
 	}
@@ -151,16 +164,12 @@ func (tr *TableRenderer) RenderTable(table *TableDef) error {
 		return err
 	}
 
-	cellSpacing := 0.0
-	if table.BorderCollapse != "collapse" && table.BorderSpacing > 0 {
-		cellSpacing = table.BorderSpacing
-	}
-
+	cellSpacing := tableCellSpacing(table)
 	if table.Title != "" {
 		tr.pdf.SetFont(defaultTableFontFace, "", defaultTableFontSize)
 		tr.pdf.SetTextColor(0, 0, 0)
 		tr.pdf.Text(startX, startY+defaultTableFontSize, table.Title)
-		startY += defaultTableFontSize + 10
+		startY += defaultTableFontSize + defaultTableFontSize
 		tr.pdf.SetY(startY)
 	}
 
@@ -168,46 +177,44 @@ func (tr *TableRenderer) RenderTable(table *TableDef) error {
 	if err != nil {
 		return err
 	}
-	totalTableHeight := 0.0
-	for _, rowHeight := range rowHeights {
-		totalTableHeight += rowHeight + cellSpacing
-	}
-	if len(rowHeights) > 0 && cellSpacing > 0 {
-		totalTableHeight += cellSpacing
-	}
-
+	totalTableHeight := tableRowsHeightWithSpacing(rowHeights, cellSpacing)
 	tr.drawTableBackgroundAndBorder(startX, startY, layout.tableWidth, totalTableHeight, table)
 
-	currentY := startY + cellSpacing
-	for rowIdx, row := range table.Rows {
-		if err := tr.checkContext(rowIdx); err != nil {
-			return err
+	endY, err := tr.renderTableRows(ctx, table, layout, rowHeights, startX, startY+cellSpacing, cellSpacing)
+	if err != nil {
+		return err
+	}
+	tr.pdf.SetY(endY + tableCursorGap)
+	return nil
+}
+
+func (tr *TableRenderer) renderTableRows(ctx context.Context, table *TableDef, layout resolvedTableLayout, rowHeights []float64, startX, currentY, cellSpacing float64) (float64, error) {
+	for rowIdx := range table.Rows {
+		if err := checkTableContext(ctx, rowIdx); err != nil {
+			return currentY, err
 		}
+		row := &table.Rows[rowIdx]
 		rh := rowHeights[rowIdx]
-		bgColor, drawStroke := tableRowDecoration(row)
+		bgColor, drawStroke := tableRowDecoration(*row)
 		if bgColor != "" || drawStroke {
 			tr.drawRowBackground(startX, currentY, layout.tableWidth, rh, bgColor, drawStroke)
 		}
-		for _, placement := range tableCellPlacements(&row, layout.colWidths) {
+		for _, placement := range tableCellPlacements(row, layout.colWidths) {
 			cell := &row.Cells[placement.cellIndex]
 			cx := startX + placement.offset + cellSpacing/2
-			cw := placement.width - cellSpacing
-			if cw < 1 {
-				cw = 1
-			}
+			cw := max(placement.width-cellSpacing, 1)
 			tr.renderCell(cell, cx, currentY, cw, rh, layout.padding)
 		}
 		currentY += rh + cellSpacing
 	}
-	tr.pdf.SetY(currentY + 5)
-	return nil
+	return currentY, nil
 }
 
-func (tr *TableRenderer) checkContext(rowIdx int) error {
-	if tr.ctx == nil {
+func checkTableContext(ctx context.Context, rowIdx int) error {
+	if ctx == nil {
 		return nil
 	}
-	if ctxErr := tr.ctx.Err(); ctxErr != nil {
+	if ctxErr := ctx.Err(); ctxErr != nil {
 		return fmt.Errorf("table render canceled at row %d: %w", rowIdx, ctxErr)
 	}
 	return nil
@@ -228,6 +235,9 @@ func tableRowDecoration(row RowDef) (string, bool) {
 // MeasureTableHeight returns the height that RenderTable would consume
 // (excluding the trailing 5pt cursor gap).
 func (tr *TableRenderer) MeasureTableHeight(table *TableDef) (float64, error) {
+	if tr == nil || tr.pdf == nil {
+		return 0, errors.New("table renderer is not initialized")
+	}
 	if table == nil {
 		return 0, errors.New("table cannot be nil")
 	}
@@ -240,11 +250,9 @@ func (tr *TableRenderer) MeasureTableHeight(table *TableDef) (float64, error) {
 	}
 	height := 0.0
 	if table.Title != "" {
-		height += defaultTableFontSize + 10
+		height += defaultTableFontSize + defaultTableFontSize
 	}
-	for _, rowHeight := range rowHeights {
-		height += rowHeight
-	}
+	height += tableRowsHeightWithSpacing(rowHeights, tableCellSpacing(table))
 	return height, nil
 }
 
@@ -309,6 +317,22 @@ func (tr *TableRenderer) breakOverflowingLines(lines []string, width float64) []
 }
 
 func (tr *TableRenderer) hardBreakLine(line string, width float64) []string {
+	if !tr.pdf.CurrentFontIsUTF8() {
+		if len(line) <= 1 {
+			return []string{line}
+		}
+		out := make([]string, 0, 2)
+		start := 0
+		for start < len(line) {
+			end := start + 1
+			for end < len(line) && tr.pdf.GetStringWidth(line[start:end+1]) <= width {
+				end++
+			}
+			out = append(out, line[start:end])
+			start = end
+		}
+		return out
+	}
 	runes := []rune(line)
 	if len(runes) <= 1 {
 		return []string{line}

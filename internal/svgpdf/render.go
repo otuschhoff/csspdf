@@ -1,6 +1,7 @@
 package svgpdf
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -11,12 +12,17 @@ import (
 
 // CreateTemplate compiles a parsed SVG Document into a gofpdf Form XObject
 // Template sized to the document's intrinsic dimensions.
-func CreateTemplate(pdf *gofpdf.Fpdf, doc *Document, opts Options) (gofpdf.Template, error) {
+func CreateTemplate(ctx context.Context, pdf *gofpdf.Fpdf, doc *Document, opts Options) (gofpdf.Template, error) {
 	if pdf == nil {
 		return nil, errors.New("pdf document is nil")
 	}
 	if doc == nil || doc.Root == nil {
 		return nil, errors.New("svg document is nil")
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("svg render canceled: %w", err)
+		}
 	}
 	tplW, tplH := doc.IntrinsicSize()
 	if tplW <= 0 || tplH <= 0 {
@@ -33,7 +39,7 @@ func CreateTemplate(pdf *gofpdf.Fpdf, doc *Document, opts Options) (gofpdf.Templ
 		gofpdf.SizeType{Wd: tplW, Ht: tplH},
 		name,
 		func(t *gofpdf.Tpl) {
-			renderErr = renderIntoTemplate(t, doc, tplW, tplH, opts)
+			renderErr = renderIntoTemplate(ctx, t, doc, tplW, tplH, opts)
 		},
 	)
 	if renderErr != nil {
@@ -47,11 +53,11 @@ func CreateTemplate(pdf *gofpdf.Fpdf, doc *Document, opts Options) (gofpdf.Templ
 
 // RenderToBox renders a parsed SVG Document into the target rectangle on pdf
 // as a native vector Form XObject.
-func RenderToBox(pdf *gofpdf.Fpdf, doc *Document, x, y, w, h float64, opts Options) error {
+func RenderToBox(ctx context.Context, pdf *gofpdf.Fpdf, doc *Document, x, y, w, h float64, opts Options) error {
 	if w <= 0 || h <= 0 {
 		return nil
 	}
-	tpl, err := CreateTemplate(pdf, doc, opts)
+	tpl, err := CreateTemplate(ctx, pdf, doc, opts)
 	if err != nil {
 		return err
 	}
@@ -67,6 +73,7 @@ type renderer struct {
 	doc           *Document
 	opts          Options
 	limits        Limits
+	checkCancel   func() error
 	pageH         float64
 	unitScale     float64
 	useExpansions int
@@ -74,18 +81,23 @@ type renderer struct {
 	activeUseIDs  map[string]struct{}
 }
 
-func renderIntoTemplate(t *gofpdf.Tpl, doc *Document, tplW, tplH float64, opts Options) error {
+func renderIntoTemplate(ctx context.Context, t *gofpdf.Tpl, doc *Document, tplW, tplH float64, opts Options) error {
 	_, pageH := t.GetPageSize()
 	ptUnit := t.PointToUnitConvert(1.0)
 	unitScale := 1.0
 	if ptUnit > 0 {
 		unitScale = 1.0 / ptUnit
 	}
+	var checkCancel func() error
+	if ctx != nil {
+		checkCancel = ctx.Err
+	}
 	r := &renderer{
 		tpl:          t,
 		doc:          doc,
 		opts:         opts,
 		limits:       opts.Limits.withDefaults(),
+		checkCancel:  checkCancel,
 		pageH:        pageH,
 		unitScale:    unitScale,
 		activeUseIDs: make(map[string]struct{}),
@@ -123,10 +135,10 @@ func (r *renderer) renderChildren(children []*Node, style renderStyle, refW, ref
 }
 
 func (r *renderer) ctxErr() error {
-	if r.opts.Context == nil {
+	if r.checkCancel == nil {
 		return nil
 	}
-	if err := r.opts.Context.Err(); err != nil {
+	if err := r.checkCancel(); err != nil {
 		return fmt.Errorf("svg render canceled: %w", err)
 	}
 	return nil

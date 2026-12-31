@@ -50,7 +50,6 @@ type LayoutPDF struct {
 	userTemplates         map[string]gofpdf.Template
 	templateFactories     map[string]TemplateFactory
 	namedTemplates        map[string]gofpdf.Template
-	ctx                   context.Context
 	maxPages              int
 	svgLimits             svgpdf.Limits
 }
@@ -60,21 +59,25 @@ type layoutPageAssets struct {
 	pageHeight float64
 }
 
-// FontRegistration declares one font family/style with ordered candidate file
-// paths. The first existing file path will be loaded.
 // NewLayoutPDF creates a LayoutPDF from page settings and locale/format helpers.
 func NewLayoutPDF(defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, formatter *format.Formatter) (*LayoutPDF, error) {
-	return NewLayoutPDFWithOptions(defaultPage, firstPage, i18nInst, formatter, LayoutOptions{})
+	return NewLayoutPDFWithOptions(context.Background(), defaultPage, firstPage, i18nInst, formatter, LayoutOptions{})
 }
 
 // NewLayoutPDFWithOptions creates a LayoutPDF and applies optional profile
 // configuration such as custom font registrations.
-func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, formatter *format.Formatter, options LayoutOptions) (*LayoutPDF, error) {
+func NewLayoutPDFWithOptions(ctx context.Context, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, formatter *format.Formatter, options LayoutOptions) (*LayoutPDF, error) {
 	if err := validatePageSettings("default page", defaultPage); err != nil {
 		return nil, err
 	}
 	if err := validatePageSettings("first page", firstPage); err != nil {
 		return nil, err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("initialize PDF layout: %w", err)
 	}
 	pdf := gofpdf.New("P", "pt", "A4", "")
 	pdf.SetCatalogSort(true)
@@ -86,13 +89,6 @@ func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i
 	pdf.SetAutoPageBreak(false, 0)
 	pdf.AddPageFormat("P", gofpdf.SizeType{Wd: firstPage.Width, Ht: firstPage.Height})
 
-	ctx := options.Context
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("initialize PDF layout: %w", err)
-	}
 	if options.MaxPages < 0 {
 		return nil, errors.New("maximum pages must not be negative")
 	}
@@ -107,7 +103,6 @@ func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i
 	firstAssets := buildLayoutPageAssets(firstPage.Width, firstPage.Height)
 
 	tableRenderer := NewTableRenderer(pdf, formatter)
-	tableRenderer.SetContext(ctx)
 
 	return &LayoutPDF{
 		PDF:                pdf,
@@ -128,7 +123,6 @@ func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i
 		defaultAssets:     defaultAssets,
 		firstAssets:       firstAssets,
 		templateFactories: normalizedTemplateFactories(options.TemplateFactories),
-		ctx:               ctx,
 		maxPages:          options.MaxPages,
 		svgLimits:         options.SVGLimits,
 	}, nil
@@ -136,7 +130,6 @@ func NewLayoutPDFWithOptions(defaultPage, firstPage templateload.PageSettings, i
 
 func (l *LayoutPDF) newTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
 	engine := NewPDFTextEngine(pdf, i18n)
-	engine.SetContext(l.ctx)
 	engine.SetSVGLimits(l.svgLimits)
 	engine.SetValueFormatter(l.Formatter)
 	engine.SetImageSearchDirs(l.imageSearchDirs)
@@ -205,9 +198,11 @@ func buildLayoutPageAssets(pageWidth, pageHeight float64) layoutPageAssets {
 
 // BeginPage handles pagination (AddPage on page > 1) and stamps the running
 // footer template on every page.
-func (l *LayoutPDF) BeginPage(page int) error {
-	if err := l.ctx.Err(); err != nil {
-		return fmt.Errorf("layout canceled before page %d: %w", page, err)
+func (l *LayoutPDF) BeginPage(ctx context.Context, page int) error {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("layout canceled before page %d: %w", page, err)
+		}
 	}
 	if l.maxPages > 0 && page > l.maxPages {
 		return &PageLimitError{Limit: l.maxPages, Requested: page}
@@ -252,12 +247,17 @@ func (l *LayoutPDF) pageConfigFor(page int) (templateload.PageSettings, layoutPa
 // RenderFinalFlowPageNums re-renders page numbers on all non-first pages and
 // stamps CSS @page counter(page)/counter(pages) margin boxes on all pages after
 // the total page count is known.
-func (l *LayoutPDF) RenderFinalFlowPageNums() {
+func (l *LayoutPDF) RenderFinalFlowPageNums(ctx context.Context) error {
 	finalTotal := l.totalPages
 	if finalTotal < 1 {
 		finalTotal = l.PDF.PageNo()
 	}
 	for page := 1; page <= finalTotal; page++ {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("render page numbers canceled at page %d: %w", page, err)
+			}
+		}
 		settings, assets := l.pageConfigFor(page)
 		l.pageWidth = assets.pageWidth
 		l.pageHeight = assets.pageHeight
@@ -268,6 +268,7 @@ func (l *LayoutPDF) RenderFinalFlowPageNums() {
 			l.renderPageNum(page, finalTotal)
 		}
 	}
+	return nil
 }
 
 func (l *LayoutPDF) renderPageNum(page, pageCount int) {
@@ -349,51 +350,13 @@ func (l *LayoutPDF) PageTemplateData(pageNumber, pageTotal int) map[string]any {
 	return data
 }
 
-// ShouldBreakPageBefore reports whether node carries a break-before:page attribute.
-func ShouldBreakPageBefore(node pdfdom.PDFElementNode) bool {
-	value := flowBreakValue(node, "breakBefore")
-	if value == "" {
-		value = flowBreakValue(node, "break-before")
-	}
-	return value == "page"
-}
-
-// ShouldBreakPageAfter reports whether node carries a break-after:page attribute.
-func ShouldBreakPageAfter(node pdfdom.PDFElementNode) bool {
-	value := flowBreakValue(node, "breakAfter")
-	if value == "" {
-		value = flowBreakValue(node, "break-after")
-	}
-	return value == "page"
-}
-
-// ShouldAvoidBreakAfter reports whether node carries a break-after:avoid attribute.
-func ShouldAvoidBreakAfter(node pdfdom.PDFElementNode) bool {
-	value := flowBreakValue(node, "breakAfter")
-	if value == "" {
-		value = flowBreakValue(node, "break-after")
-	}
-	return value == "avoid"
-}
-
-// ShouldAvoidBreakInside reports whether node carries a break-inside:avoid attribute.
-func ShouldAvoidBreakInside(node pdfdom.PDFElementNode) bool {
-	value := flowBreakValue(node, "breakInside")
-	if value == "" {
-		value = flowBreakValue(node, "break-inside")
-	}
-	return value == "avoid"
-}
-
-func flowBreakValue(node pdfdom.PDFElementNode, attr string) string {
-	if node == nil {
-		return ""
-	}
-	if value, ok := node.Attribute(attr); ok {
-		return strings.ToLower(strings.TrimSpace(value))
-	}
-	return ""
-}
+const (
+	defaultPageNumGrayMain  = 0x22
+	defaultPageNumGrayTotal = 0x66
+	defaultPageNumOffsetX   = 98.0
+	defaultPageNumTotalX    = 89.0
+	defaultPageNumY         = 43.0
+)
 
 // RenderPageNum draws the current/total page number in the top-right corner.
 // It is a no-op on page 1.
@@ -401,12 +364,12 @@ func (l *LayoutPDF) RenderPageNum(page, pageCount int) {
 	if page <= 1 {
 		return
 	}
-	l.PDF.SetTextColor(0x22, 0x22, 0x22)
-	l.PDF.SetFont("Helvetica", "", 10)
-	l.PDF.Text(l.pageWidth-98, 43, fmt.Sprintf("%d ", page))
-	l.PDF.SetTextColor(0x66, 0x66, 0x66)
-	l.PDF.SetFont("Helvetica", "", 7)
-	l.PDF.Text(l.pageWidth-89, 43, fmt.Sprintf("/ %d", pageCount))
+	l.PDF.SetTextColor(defaultPageNumGrayMain, defaultPageNumGrayMain, defaultPageNumGrayMain)
+	l.PDF.SetFont(defaultTableFontFace, "", defaultTableFontSize)
+	l.PDF.Text(l.pageWidth-defaultPageNumOffsetX, defaultPageNumY, fmt.Sprintf("%d ", page))
+	l.PDF.SetTextColor(defaultPageNumGrayTotal, defaultPageNumGrayTotal, defaultPageNumGrayTotal)
+	l.PDF.SetFont(defaultTableFontFace, "", defaultSmallFontSize)
+	l.PDF.Text(l.pageWidth-defaultPageNumTotalX, defaultPageNumY, fmt.Sprintf("/ %d", pageCount))
 }
 
 // resolveFlowPlacementWith is the pure-function core of placement resolution.

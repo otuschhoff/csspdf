@@ -7,13 +7,18 @@ import (
 	"strings"
 )
 
+const (
+	defaultMarkerSize    = 3.0
+	markerTangentEpsilon = 1e-6
+)
+
 func parseMarkerNode(node *Node) *Marker {
 	m := &Marker{
 		ID:           node.ID,
 		Units:        strings.TrimSpace(node.Attrs["markerunits"]),
 		Orient:       strings.TrimSpace(node.Attrs["orient"]),
-		MarkerWidth:  3,
-		MarkerHeight: 3,
+		MarkerWidth:  defaultMarkerSize,
+		MarkerHeight: defaultMarkerSize,
 		ViewBox:      parseViewBox(node.Attrs["viewbox"]),
 		AspectRatio:  parsePreserveAspectRatio(node.Attrs["preserveaspectratio"]),
 		Children:     node.Children,
@@ -97,7 +102,7 @@ func extractMarkerVertices(segs []pathSegment) []markerVertex {
 			verts = append(verts, markerVertex{x: s.x, y: s.y})
 		case segLine:
 			if hasCur {
-				angle := math.Atan2(s.y-curY, s.x-curX) * 180.0 / math.Pi
+				angle := math.Atan2(s.y-curY, s.x-curX) * degreesPerHalfTurn / math.Pi
 				verts = appendSegmentVertex(verts, s.x, s.y, angle, angle)
 				curX, curY = s.x, s.y
 			}
@@ -110,7 +115,7 @@ func extractMarkerVertices(segs []pathSegment) []markerVertex {
 			}
 		case segClose:
 			if hasCur && (curX != subX || curY != subY) {
-				angle := math.Atan2(subY-curY, subX-curX) * 180.0 / math.Pi
+				angle := math.Atan2(subY-curY, subX-curX) * degreesPerHalfTurn / math.Pi
 				verts = appendSegmentVertex(verts, subX, subY, angle, angle)
 				curX, curY = subX, subY
 			}
@@ -129,24 +134,24 @@ func appendSegmentVertex(verts []markerVertex, x, y, outAngle, inAngle float64) 
 
 func cubicStartTangent(x0, y0 float64, s pathSegment) float64 {
 	dx, dy := s.x0-x0, s.y0-y0
-	if math.Hypot(dx, dy) < 1e-6 {
+	if math.Hypot(dx, dy) < markerTangentEpsilon {
 		dx, dy = s.x1-x0, s.y1-y0
 	}
-	if math.Hypot(dx, dy) < 1e-6 {
+	if math.Hypot(dx, dy) < markerTangentEpsilon {
 		dx, dy = s.x-x0, s.y-y0
 	}
-	return math.Atan2(dy, dx) * 180.0 / math.Pi
+	return math.Atan2(dy, dx) * degreesPerHalfTurn / math.Pi
 }
 
 func cubicEndTangent(x0, y0 float64, s pathSegment) float64 {
 	dx, dy := s.x-s.x1, s.y-s.y1
-	if math.Hypot(dx, dy) < 1e-6 {
+	if math.Hypot(dx, dy) < markerTangentEpsilon {
 		dx, dy = s.x-s.x0, s.y-s.y0
 	}
-	if math.Hypot(dx, dy) < 1e-6 {
+	if math.Hypot(dx, dy) < markerTangentEpsilon {
 		dx, dy = s.x-x0, s.y-y0
 	}
-	return math.Atan2(dy, dx) * 180.0 / math.Pi
+	return math.Atan2(dy, dx) * degreesPerHalfTurn / math.Pi
 }
 
 func (r *renderer) drawMarkerAt(id string, v markerVertex, isStart bool, style renderStyle, depth int) error {
@@ -199,7 +204,7 @@ func resolveMarkerAngle(orient string, v markerVertex, isStart bool) float64 {
 	if lower == "auto" || lower == "auto-start-reverse" {
 		angle := vertexBisectorAngle(v)
 		if isStart && lower == "auto-start-reverse" {
-			angle += 180.0
+			angle += degreesPerHalfTurn
 		}
 		return angle
 	}
@@ -215,9 +220,9 @@ func resolveMarkerAngle(orient string, v markerVertex, isStart bool) float64 {
 
 func vertexBisectorAngle(v markerVertex) float64 {
 	if v.hasIn && v.hasOut {
-		r1 := v.inAngle * math.Pi / 180.0
-		r2 := v.outAngle * math.Pi / 180.0
-		return math.Atan2(math.Sin(r1)+math.Sin(r2), math.Cos(r1)+math.Cos(r2)) * 180.0 / math.Pi
+		r1 := v.inAngle * math.Pi / degreesPerHalfTurn
+		r2 := v.outAngle * math.Pi / degreesPerHalfTurn
+		return math.Atan2(math.Sin(r1)+math.Sin(r2), math.Cos(r1)+math.Cos(r2)) * degreesPerHalfTurn / math.Pi
 	}
 	if v.hasOut {
 		return v.outAngle

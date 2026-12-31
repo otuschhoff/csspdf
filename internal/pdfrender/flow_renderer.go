@@ -1,6 +1,8 @@
 package pdfrender
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -47,29 +49,29 @@ func ExtractRunningFooterElement(elements []pdfdom.PDFElementNode, name string) 
 // RenderDocTemplateFlow renders a document flow from pre-built PDFDOM elements.
 // Elements with CSS position:running(name) are extracted, registered as
 // running footer templates, and stamped on every page via BeginPage.
-func RenderDocTemplateFlow(l *LayoutPDF, elements []pdfdom.PDFElementNode) error {
-	return renderDocTemplateFlow(l, elements, true)
+func RenderDocTemplateFlow(ctx context.Context, l *LayoutPDF, elements []pdfdom.PDFElementNode) error {
+	return renderDocTemplateFlow(ctx, l, elements, true)
 }
 
 // RenderDocTemplateOverlay renders page-local content without advancing the
 // persistent normal-flow cursor.
-func RenderDocTemplateOverlay(l *LayoutPDF, elements []pdfdom.PDFElementNode) error {
-	return renderDocTemplateFlow(l, elements, false)
+func RenderDocTemplateOverlay(ctx context.Context, l *LayoutPDF, elements []pdfdom.PDFElementNode) error {
+	return renderDocTemplateFlow(ctx, l, elements, false)
 }
 
-func renderDocTemplateFlow(l *LayoutPDF, elements []pdfdom.PDFElementNode, persistCursor bool) error {
-	remaining, err := registerRunningFooter(l, elements)
+func renderDocTemplateFlow(ctx context.Context, l *LayoutPDF, elements []pdfdom.PDFElementNode, persistCursor bool) error {
+	if l == nil || l.PDF == nil {
+		return errors.New("layout PDF is not initialized")
+	}
+	remaining, err := registerRunningFooter(ctx, l, elements)
 	if err != nil {
 		return err
 	}
 
 	state := newDocFlowState(l, persistCursor)
 	for idx, elem := range remaining {
-		var nextElem pdfdom.PDFElementNode
-		if idx+1 < len(remaining) {
-			nextElem = remaining[idx+1]
-		}
-		if err := state.renderFlowElement(elem, nextElem); err != nil {
+		nextElem := nextVisibleFlowElement(remaining[idx+1:])
+		if err := state.renderFlowElement(ctx, elem, nextElem); err != nil {
 			return err
 		}
 	}
@@ -77,7 +79,16 @@ func renderDocTemplateFlow(l *LayoutPDF, elements []pdfdom.PDFElementNode, persi
 	return nil
 }
 
-func registerRunningFooter(l *LayoutPDF, elements []pdfdom.PDFElementNode) ([]pdfdom.PDFElementNode, error) {
+func nextVisibleFlowElement(rest []pdfdom.PDFElementNode) pdfdom.PDFElementNode {
+	for _, candidate := range rest {
+		if candidate != nil && !isDisplayNone(candidate) {
+			return candidate
+		}
+	}
+	return nil
+}
+
+func registerRunningFooter(ctx context.Context, l *LayoutPDF, elements []pdfdom.PDFElementNode) ([]pdfdom.PDFElementNode, error) {
 	remaining := elements
 	for {
 		name, elem, nextRemaining := ExtractRunningFooterElement(remaining, "")
@@ -89,9 +100,9 @@ func registerRunningFooter(l *LayoutPDF, elements []pdfdom.PDFElementNode) ([]pd
 		errMsg := "failed to register running footer %q"
 		if l.hasMarginBoxForElement(name) {
 			errMsg = "failed to register running margin element %q"
-			err = l.RegisterRunningElementTemplate(name, elem)
+			err = l.RegisterRunningElementTemplate(ctx, name, elem)
 		} else {
-			err = l.SetRunningFooterTemplateFromElement(name, elem)
+			err = l.SetRunningFooterTemplateFromElement(ctx, name, elem)
 		}
 		if err != nil {
 			if recErr := l.recoverableRenderError(errMsg, err, name); recErr != nil {
@@ -102,27 +113,32 @@ func registerRunningFooter(l *LayoutPDF, elements []pdfdom.PDFElementNode) ([]pd
 	return remaining, nil
 }
 
-func (state *docFlowState) renderFlowElement(elem, nextElem pdfdom.PDFElementNode) error {
-	if err := state.layout.ctx.Err(); err != nil {
-		return fmt.Errorf("layout canceled: %w", err)
+func (state *docFlowState) renderFlowElement(ctx context.Context, elem, nextElem pdfdom.PDFElementNode) error {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("layout canceled: %w", err)
+		}
 	}
-	if err := state.applyPageBreak(ShouldBreakPageBefore(elem), "before"); err != nil {
+	if elem == nil || isDisplayNone(elem) {
+		return nil
+	}
+	if err := state.applyPageBreak(ctx, ShouldBreakPageBefore(elem), "before"); err != nil {
 		return err
 	}
-	if err := state.applyKeepWithNext(elem, nextElem); err != nil {
+	if err := state.applyKeepWithNext(ctx, elem, nextElem); err != nil {
 		return err
 	}
-	skipPageAfter, err := state.renderElement(elem)
+	skipPageAfter, err := state.renderElement(ctx, elem)
 	if err != nil {
 		return err
 	}
 	if skipPageAfter {
 		return nil
 	}
-	return state.applyPageBreak(ShouldBreakPageAfter(elem), "after")
+	return state.applyPageBreak(ctx, ShouldBreakPageAfter(elem), "after")
 }
 
-func (state *docFlowState) applyKeepWithNext(elem, nextElem pdfdom.PDFElementNode) error {
+func (state *docFlowState) applyKeepWithNext(ctx context.Context, elem, nextElem pdfdom.PDFElementNode) error {
 	if !state.persistCursor || nextElem == nil || !ShouldAvoidBreakAfter(elem) || state.currentY <= state.y {
 		return nil
 	}
@@ -134,7 +150,7 @@ func (state *docFlowState) applyKeepWithNext(elem, nextElem pdfdom.PDFElementNod
 	if state.currentY+elemHeight+nextHeight <= state.layout.CurrentFlowBottom() {
 		return nil
 	}
-	return state.nextPage()
+	return state.nextPage(ctx)
 }
 
 func (state *docFlowState) estimateFlowBlockHeight(node pdfdom.PDFElementNode) float64 {
@@ -183,14 +199,14 @@ func (state *docFlowState) estimateTableKeepHeight(table *pdfdom.ElemTable) floa
 	return total
 }
 
-func (state *docFlowState) applyPageBreak(required bool, position string) error {
+func (state *docFlowState) applyPageBreak(ctx context.Context, required bool, position string) error {
 	if !required {
 		return nil
 	}
 	if !state.persistCursor {
 		return fmt.Errorf("page-local overlay cannot contain break-%s: page", position)
 	}
-	return state.nextPage()
+	return state.nextPage(ctx)
 }
 
 type docFlowState struct {
@@ -231,7 +247,7 @@ func (state *docFlowState) persist() {
 	state.layout.flowCursorValid = true
 }
 
-func (state *docFlowState) renderPageLocalTable(tableDef *TableDef, xPos, yPos, bottomMargin float64) error {
+func (state *docFlowState) renderPageLocalTable(ctx context.Context, tableDef *TableDef, xPos, yPos, bottomMargin float64) error {
 	tableHeight, err := state.layout.tableRenderer.MeasureTableHeight(tableDef)
 	if err != nil {
 		return fmt.Errorf("failed to measure page-local table: %w", err)
@@ -240,11 +256,11 @@ func (state *docFlowState) renderPageLocalTable(tableDef *TableDef, xPos, yPos, 
 		return err
 	}
 	state.layout.PDF.SetXY(xPos, yPos)
-	return state.layout.tableRenderer.RenderTable(tableDef)
+	return state.layout.tableRenderer.RenderTable(ctx, tableDef)
 }
 
-func (state *docFlowState) nextPage() error {
-	if err := state.layout.NextFlowPage(); err != nil {
+func (state *docFlowState) nextPage(ctx context.Context) error {
+	if err := state.layout.NextFlowPage(ctx); err != nil {
 		return err
 	}
 	state.x, state.y, state.maxWidth = state.layout.CurrentFlowBox()
@@ -253,29 +269,29 @@ func (state *docFlowState) nextPage() error {
 	return nil
 }
 
-func (state *docFlowState) renderElement(elem pdfdom.PDFElementNode) (bool, error) {
+func (state *docFlowState) renderElement(ctx context.Context, elem pdfdom.PDFElementNode) (bool, error) {
 	switch node := elem.(type) {
 	case *pdfdom.ElemDiv, *pdfdom.ElemH1, *pdfdom.ElemH2, *pdfdom.ElemH3:
-		return state.renderBlock(node)
+		return state.renderBlock(ctx, node)
 	case *pdfdom.ElemTable:
-		return false, state.renderTable(node)
+		return false, state.renderTable(ctx, node)
 	case *pdfdom.ElemImg:
-		return state.renderReplaced(node, "image")
+		return state.renderReplaced(ctx, node, "image")
 	case *pdfdom.ElemSVG:
-		return state.renderReplaced(node, "svg")
+		return state.renderReplaced(ctx, node, "svg")
 	case *pdfdom.ElemUseTemplate:
 		return false, state.renderUseTemplate(node)
 	case *pdfdom.ElemCreateTemplate:
-		return false, state.renderCreateTemplate(node)
+		return false, state.renderCreateTemplate(ctx, node)
 	default:
 		return false, nil
 	}
 }
 
-func (state *docFlowState) renderBlock(node pdfdom.PDFElementNode) (bool, error) {
+func (state *docFlowState) renderBlock(ctx context.Context, node pdfdom.PDFElementNode) (bool, error) {
 	topMargin, bottomMargin := flowBlockMargins(node, nil)
 	collapseMargins := isVerticalMarginCollapsible(node)
-	xPos, yPos, width, absolute, err := state.prepareBlockPlacement(node, topMargin, bottomMargin, collapseMargins)
+	xPos, yPos, width, absolute, err := state.prepareBlockPlacement(ctx, node, topMargin, bottomMargin, collapseMargins)
 	if err != nil {
 		return false, err
 	}
@@ -288,14 +304,14 @@ func (state *docFlowState) renderBlock(node pdfdom.PDFElementNode) (bool, error)
 		if !state.persistCursor {
 			return false, validateWholeBlockHeight("page-local overlay", measured.Height, state.layout.CurrentFlowBottom()-yPos)
 		}
-		return false, state.renderBlockContinuation(node, box, bottomMargin)
+		return false, state.renderBlockContinuation(ctx, node, box, bottomMargin)
 	}
 	if absolute {
 		if err = validateAbsoluteElementBounds(node.ElementType(), xPos, yPos, measured.Width, measured.Height, state.layout.pageWidth, state.layout.pageHeight); err != nil {
 			return false, err
 		}
 	}
-	metrics, err := state.engine.RenderInBox(node, &box)
+	metrics, err := state.engine.RenderInBox(ctx, node, &box)
 	if err != nil {
 		return true, state.layout.recoverableRenderError("failed to render doc flow element", err)
 	}
@@ -306,7 +322,7 @@ func (state *docFlowState) renderBlock(node pdfdom.PDFElementNode) (bool, error)
 	return false, nil
 }
 
-func (state *docFlowState) prepareBlockPlacement(node pdfdom.PDFElementNode, topMargin, bottomMargin float64, collapseMargins bool) (float64, float64, float64, bool, error) {
+func (state *docFlowState) prepareBlockPlacement(ctx context.Context, node pdfdom.PDFElementNode, topMargin, bottomMargin float64, collapseMargins bool) (float64, float64, float64, bool, error) {
 	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
 	if absolute {
 		return xPos, yPos, width, true, nil
@@ -321,7 +337,7 @@ func (state *docFlowState) prepareBlockPlacement(node pdfdom.PDFElementNode, top
 	if state.currentY <= state.y || contentTop+contentHeight+bottomMargin <= state.layout.CurrentFlowBottom() {
 		return xPos, yPos, width, false, nil
 	}
-	if err := state.nextPage(); err != nil {
+	if err := state.nextPage(ctx); err != nil {
 		return 0, 0, 0, false, err
 	}
 	xPos, _, width, absolute = state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
@@ -329,9 +345,9 @@ func (state *docFlowState) prepareBlockPlacement(node pdfdom.PDFElementNode, top
 	return xPos, contentTop - topMargin, width, absolute, nil
 }
 
-func (state *docFlowState) renderReplaced(node pdfdom.PDFElementNode, kind string) (bool, error) {
+func (state *docFlowState) renderReplaced(ctx context.Context, node pdfdom.PDFElementNode, kind string) (bool, error) {
 	topMargin, bottomMargin := flowBlockMargins(node, nil)
-	xPos, yPos, width, absolute, skip, err := state.prepareReplacedPlacement(node, kind, topMargin, bottomMargin)
+	xPos, yPos, width, absolute, skip, err := state.prepareReplacedPlacement(ctx, node, kind, topMargin, bottomMargin)
 	if err != nil || skip {
 		return skip, err
 	}
@@ -342,7 +358,7 @@ func (state *docFlowState) renderReplaced(node pdfdom.PDFElementNode, kind strin
 	if err = state.validateReplacedBounds(kind, absolute, xPos, yPos, measured); err != nil {
 		return false, err
 	}
-	metrics, err := state.engine.RenderInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
+	metrics, err := state.engine.RenderInBox(ctx, node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
 	if err != nil {
 		return true, state.layout.recoverableRenderError("failed to render doc "+kind, err)
 	}
@@ -353,7 +369,7 @@ func (state *docFlowState) renderReplaced(node pdfdom.PDFElementNode, kind strin
 	return false, nil
 }
 
-func (state *docFlowState) prepareReplacedPlacement(node pdfdom.PDFElementNode, kind string, topMargin, bottomMargin float64) (float64, float64, float64, bool, bool, error) {
+func (state *docFlowState) prepareReplacedPlacement(ctx context.Context, node pdfdom.PDFElementNode, kind string, topMargin, bottomMargin float64) (float64, float64, float64, bool, bool, error) {
 	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
 	if absolute {
 		return xPos, yPos, width, true, false, nil
@@ -368,7 +384,7 @@ func (state *docFlowState) prepareReplacedPlacement(node pdfdom.PDFElementNode, 
 	if state.currentY <= state.y || contentTop+contentHeight+bottomMargin <= state.layout.CurrentFlowBottom() {
 		return xPos, yPos, width, false, false, nil
 	}
-	if err := state.nextPage(); err != nil {
+	if err := state.nextPage(ctx); err != nil {
 		return 0, 0, 0, false, false, err
 	}
 	xPos, _, width, absolute = state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
@@ -383,7 +399,7 @@ func (state *docFlowState) validateReplacedBounds(kind string, absolute bool, xP
 	return validateWholeBlockHeight(kind, measured.Height, state.layout.CurrentFlowBottom()-yPos)
 }
 
-func (state *docFlowState) renderTable(node *pdfdom.ElemTable) error {
+func (state *docFlowState) renderTable(ctx context.Context, node *pdfdom.ElemTable) error {
 	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
 	tableDef, err := state.layout.TableDefFromElement(node, width)
 	if err != nil {
@@ -393,9 +409,9 @@ func (state *docFlowState) renderTable(node *pdfdom.ElemTable) error {
 	if !absolute {
 		yPos = state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, isVerticalMarginCollapsible(node))
 		if !state.persistCursor {
-			return state.renderPageLocalTable(tableDef, xPos, yPos, bottomMargin)
+			return state.renderPageLocalTable(ctx, tableDef, xPos, yPos, bottomMargin)
 		}
-		return state.renderPaginatedTable(node, tableDef, xPos, yPos)
+		return state.renderPaginatedTable(ctx, node, tableDef, xPos, yPos)
 	}
 	tableHeight, err := state.layout.tableRenderer.MeasureTableHeight(tableDef)
 	if err != nil {
@@ -405,7 +421,7 @@ func (state *docFlowState) renderTable(node *pdfdom.ElemTable) error {
 		return err
 	}
 	state.layout.PDF.SetXY(xPos, yPos)
-	if err := state.layout.tableRenderer.RenderTable(tableDef); err != nil {
+	if err := state.layout.tableRenderer.RenderTable(ctx, tableDef); err != nil {
 		return fmt.Errorf("failed to render table from doc flow: %w", err)
 	}
 	return nil
@@ -424,8 +440,8 @@ func (state *docFlowState) renderUseTemplate(node *pdfdom.ElemUseTemplate) error
 	return nil
 }
 
-func (state *docFlowState) renderCreateTemplate(node *pdfdom.ElemCreateTemplate) error {
-	if err := state.layout.RenderCreateTemplateElement(node); err != nil {
+func (state *docFlowState) renderCreateTemplate(ctx context.Context, node *pdfdom.ElemCreateTemplate) error {
+	if err := state.layout.RenderCreateTemplateElement(ctx, node); err != nil {
 		return state.layout.recoverableRenderError("failed to create template", err)
 	}
 	return nil
@@ -445,36 +461,35 @@ func flowBlockMargins(node pdfdom.PDFElementNode, table *TableDef) (float64, flo
 	if node == nil {
 		return 0, 0
 	}
-	var top, bottom float64
 	switch n := node.(type) {
-	case *pdfdom.ElemDiv:
-		top = htmlLengthToFloat(n, "marginTop", "margin-top")
-		bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
 	case *pdfdom.ElemH1:
-		top = headingDefaultMargin(n)
-		bottom = headingDefaultMargin(n)
-		if _, ok := n.Attribute("marginTop"); ok {
-			top = htmlLengthToFloat(n, "marginTop", "margin-top")
-		} else if _, ok := n.Attribute("margin-top"); ok {
-			top = htmlLengthToFloat(n, "marginTop", "margin-top")
+		spacing := parseBlockMargins(n)
+		top, bottom := spacing.marginTop, spacing.marginBottom
+		if !hasAnyAttribute(n, "margin", "marginTop", "margin-top") {
+			top = headingDefaultMargin(n)
 		}
-		if _, ok := n.Attribute("marginBottom"); ok {
-			bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
-		} else if _, ok := n.Attribute("margin-bottom"); ok {
-			bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
+		if !hasAnyAttribute(n, "margin", "marginBottom", "margin-bottom") {
+			bottom = headingDefaultMargin(n)
 		}
-	case *pdfdom.ElemH2, *pdfdom.ElemH3:
-		top = htmlLengthToFloat(n, "marginTop", "margin-top")
-		bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
-	case *pdfdom.ElemImg, *pdfdom.ElemSVG:
-		top = htmlLengthToFloat(n, "marginTop", "margin-top")
-		bottom = htmlLengthToFloat(n, "marginBottom", "margin-bottom")
+		return top, bottom
+	case *pdfdom.ElemDiv, *pdfdom.ElemH2, *pdfdom.ElemH3, *pdfdom.ElemImg, *pdfdom.ElemSVG:
+		spacing := parseBlockMargins(n)
+		return spacing.marginTop, spacing.marginBottom
 	case *pdfdom.ElemTable:
 		if table != nil {
-			top, bottom = tableBlockMargins(table)
+			return tableBlockMargins(table)
 		}
 	}
-	return top, bottom
+	return 0, 0
+}
+
+func hasAnyAttribute(node pdfdom.PDFElementNode, keys ...string) bool {
+	for _, key := range keys {
+		if _, ok := node.Attribute(key); ok {
+			return true
+		}
+	}
+	return false
 }
 
 const headingDefaultMarginRatio = 0.67

@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
@@ -12,7 +13,7 @@ type verticalBand struct {
 	bottom float64
 }
 
-func (state *docFlowState) renderBlockContinuation(node pdfdom.PDFElementNode, box pdfdom.PDFTextBox, bottomMargin float64) error {
+func (state *docFlowState) renderBlockContinuation(ctx context.Context, node pdfdom.PDFElementNode, box pdfdom.PDFTextBox, bottomMargin float64) error {
 	plan, metrics, err := state.engine.layoutNode(node, state.engine.defaultStyle, resolveBox(&box))
 	if err != nil {
 		return err
@@ -30,7 +31,7 @@ func (state *docFlowState) renderBlockContinuation(node pdfdom.PDFElementNode, b
 		if !ok {
 			return fmt.Errorf("%s content at offset %.2f exceeds available page height %.2f", node.ElementType(), start, available)
 		}
-		if err := state.engine.renderPlanWindow(plan, box.Y, start, end, targetY); err != nil {
+		if err := state.engine.renderPlanWindow(ctx, plan, box.Y, start, end, targetY); err != nil {
 			return err
 		}
 		if done {
@@ -39,7 +40,7 @@ func (state *docFlowState) renderBlockContinuation(node pdfdom.PDFElementNode, b
 			return nil
 		}
 		start = next
-		if err := state.nextPage(); err != nil {
+		if err := state.nextPage(ctx); err != nil {
 			return err
 		}
 		targetY = state.y
@@ -112,7 +113,7 @@ func nextPlanWindow(bands []verticalBand, start, available, totalHeight float64)
 	return totalHeight, totalHeight, true, true
 }
 
-func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, targetY float64) error {
+func (e *PDFTextEngine) renderPlanWindow(ctx context.Context, plan *textPlan, originY, start, end, targetY float64) error {
 	if plan == nil {
 		return nil
 	}
@@ -120,7 +121,7 @@ func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, ta
 	windowTop := originY + start
 	windowBottom := originY + end
 	e.renderPlanWindowDecoration(plan, windowTop, windowBottom, shiftY)
-	if err := e.renderPlanWindowReplaced(plan, windowTop, windowBottom, shiftY); err != nil {
+	if err := e.renderPlanWindowReplaced(ctx, plan, windowTop, windowBottom, shiftY); err != nil {
 		return err
 	}
 
@@ -130,24 +131,24 @@ func (e *PDFTextEngine) renderPlanWindow(plan *textPlan, originY, start, end, ta
 		if top < windowTop || top+plan.lineHeight > windowBottom {
 			continue
 		}
-		lineWidth := e.pdf.GetStringWidth(text)
+		lineWidth := e.measureLineWidth(text, plan.style)
 		x := alignedX(plan.style.Align, plan.box.X, plan.box.Width, lineWidth)
-		e.pdf.Text(x, top+shiftY+plan.style.FontSize, text)
+		e.drawStyledTextLine(x, top+shiftY+plan.style.FontSize, text, lineWidth, plan.style)
 	}
 	for _, child := range plan.children {
-		if err := e.renderPlanWindow(child, originY, start, end, targetY); err != nil {
+		if err := e.renderPlanWindow(ctx, child, originY, start, end, targetY); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (e *PDFTextEngine) renderPlanWindowReplaced(plan *textPlan, windowTop, windowBottom, shiftY float64) error {
+func (e *PDFTextEngine) renderPlanWindowReplaced(ctx context.Context, plan *textPlan, windowTop, windowBottom, shiftY float64) error {
 	if plan.imagePath != "" && plan.imageHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.imageHeight <= windowBottom {
 		e.drawPlanImage(plan, shiftY)
 	}
 	if plan.svgDoc != nil && plan.svgHeight > 0 && plan.box.Y >= windowTop && plan.box.Y+plan.svgHeight <= windowBottom {
-		return e.renderPlanSVG(plan, shiftY)
+		return e.renderPlanSVG(ctx, plan, shiftY)
 	}
 	return nil
 }
@@ -166,7 +167,7 @@ func (e *PDFTextEngine) renderPlanWindowDecoration(plan *textPlan, windowTop, wi
 			e.pdf.Rect(plan.box.X, top+shiftY, width, bottom-top, "F")
 		}
 	}
-	if plan.borderWidth > 0 && plan.borderStyle != "none" && plan.backgroundHeight > 0 {
+	if plan.borderWidth > 0 && plan.borderStyle != cssKeywordNone && plan.backgroundHeight > 0 {
 		top := max(plan.box.Y, windowTop)
 		bottom := min(plan.box.Y+plan.backgroundHeight, windowBottom)
 		width := plan.backgroundWidth

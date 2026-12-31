@@ -2,6 +2,12 @@ package pdfrender
 
 import "strings"
 
+const (
+	hexShortLen    = 3
+	hexFullLen     = 6
+	hexNibbleScale = 17
+)
+
 // tableHexToRGB parses a CSS hex color string and returns r, g, b in [0,255].
 func tableHexToRGB(hex string) (int, int, int) {
 	hex = strings.ToLower(strings.TrimSpace(hex))
@@ -14,15 +20,15 @@ func tableHexToRGB(hex string) (int, int, int) {
 	if hex[0] == '#' {
 		hex = hex[1:]
 	}
-	if len(hex) == 3 {
+	if len(hex) == hexShortLen {
 		red, okRed := tableHexNibble(hex[0])
 		green, okGreen := tableHexNibble(hex[1])
 		blue, okBlue := tableHexNibble(hex[2])
 		if okRed && okGreen && okBlue {
-			return red * 17, green * 17, blue * 17
+			return red * hexNibbleScale, green * hexNibbleScale, blue * hexNibbleScale
 		}
 	}
-	if len(hex) == 6 {
+	if len(hex) == hexFullLen {
 		red, okRed := tableHexByte(hex[0], hex[1])
 		green, okGreen := tableHexByte(hex[2], hex[3])
 		blue, okBlue := tableHexByte(hex[4], hex[5])

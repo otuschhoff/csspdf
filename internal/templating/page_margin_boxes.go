@@ -37,6 +37,7 @@ type MarginContentToken struct {
 type PageMarginBoxRule struct {
 	Slot          PageMarginBox
 	FirstPageOnly bool
+	ContentNone   bool
 	ElementName   string
 	ContentTokens []MarginContentToken
 	FontFace      string
@@ -53,7 +54,7 @@ type PageMarginBoxRule struct {
 
 // EvaluateContent renders the margin-box text content for a given page and total pages.
 func (r PageMarginBoxRule) EvaluateContent(page, total int) string {
-	if len(r.ContentTokens) == 0 {
+	if r.ContentNone || len(r.ContentTokens) == 0 {
 		return ""
 	}
 	var b strings.Builder
@@ -74,59 +75,128 @@ var (
 	marginBoxAtRe      = regexp.MustCompile(`(?i)@(top-left|top-center|top-right|bottom-left|bottom-center|bottom-right)\s*\{`)
 	pageRuleStartRe    = regexp.MustCompile(`(?i)@page\b([^{]*)\{`)
 	contentElementRe   = regexp.MustCompile(`(?i)^element\(\s*([a-z0-9_-]+)\s*\)$`)
-	contentTokenScanRe = regexp.MustCompile(`(?i)"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|counter\(\s*(page|pages)\s*\)`)
+	contentTokenScanRe = regexp.MustCompile(`(?i)"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|counter\(\s*(page|pages)(?:\s*,\s*[a-z0-9_-]+)?\s*\)`)
 )
 
-// stripPageMarginBoxes removes nested @top-* / @bottom-* blocks from @page rules
-// so Douceur can parse the remaining standard @page declarations cleanly.
-func stripPageMarginBoxes(cssText string) string {
-	if !strings.Contains(strings.ToLower(cssText), "@top-") && !strings.Contains(strings.ToLower(cssText), "@bottom-") {
+// skipCSSQuotedString returns the index of the closing quote for the CSS string
+// starting at openIdx, honoring backslash escapes. If the string is
+// unterminated, it returns len(s)-1.
+func skipCSSQuotedString(s string, openIdx int) int {
+	quote := s[openIdx]
+	for i := openIdx + 1; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			continue
+		}
+		if s[i] == quote {
+			return i
+		}
+	}
+	return len(s) - 1
+}
+
+// stripCSSComments removes CSS block comments (/* ... */) while preserving
+// quoted string literals so comment text cannot spoof at-rules or braces.
+func stripCSSComments(cssText string) string {
+	if !strings.Contains(cssText, "/*") {
 		return cssText
 	}
 	var out strings.Builder
 	out.Grow(len(cssText))
+	for i := 0; i < len(cssText); i++ {
+		ch := cssText[i]
+		if ch == '"' || ch == '\'' {
+			end := skipCSSQuotedString(cssText, i)
+			out.WriteString(cssText[i : end+1])
+			i = end
+			continue
+		}
+		if ch == '/' && i+1 < len(cssText) && cssText[i+1] == '*' {
+			end := strings.Index(cssText[i+2:], "*/")
+			if end < 0 {
+				break
+			}
+			i += end + 3 //nolint:mnd // advance past opening "/*" and closing "*/" (loop increments +1)
+			continue
+		}
+		out.WriteByte(ch)
+	}
+	return out.String()
+}
+
+// stripPageMarginBoxes removes nested @top-* / @bottom-* blocks from @page rules
+// so Douceur can parse the remaining standard @page declarations cleanly.
+func stripPageMarginBoxes(cssText string) string {
+	lower := strings.ToLower(cssText)
+	if !strings.Contains(lower, "@top-") && !strings.Contains(lower, "@bottom-") {
+		return cssText
+	}
+	cleaned := stripCSSComments(cssText)
+	var out strings.Builder
+	out.Grow(len(cleaned))
 	pos := 0
-	for pos < len(cssText) {
-		loc := marginBoxAtRe.FindStringIndex(cssText[pos:])
+	for pos < len(cleaned) {
+		loc := marginBoxAtRe.FindStringIndex(cleaned[pos:])
 		if loc == nil {
-			out.WriteString(cssText[pos:])
+			out.WriteString(cleaned[pos:])
 			break
 		}
 		start := pos + loc[0]
 		openBrace := pos + loc[1] - 1
-		end := findMatchingBrace(cssText, openBrace)
+		if isInsideCSSString(cleaned, start) {
+			out.WriteString(cleaned[pos : openBrace+1])
+			pos = openBrace + 1
+			continue
+		}
+		end := findMatchingBrace(cleaned, openBrace)
 		if end < 0 {
-			out.WriteString(cssText[pos:])
+			out.WriteString(cleaned[pos:])
 			break
 		}
-		out.WriteString(cssText[pos:start])
+		out.WriteString(cleaned[pos:start])
 		pos = end + 1
 	}
 	return out.String()
 }
 
+func isInsideCSSString(s string, target int) bool {
+	for i := 0; i < target && i < len(s); i++ {
+		if s[i] == '"' || s[i] == '\'' {
+			end := skipCSSQuotedString(s, i)
+			if end >= target {
+				return true
+			}
+			i = end
+		}
+	}
+	return false
+}
+
 // ParsePageMarginBoxes extracts all @top-* and @bottom-* margin-box rules
-// declared inside @page and @page :first blocks.
+// declared inside @page and @page :first blocks. Named page rules (e.g.
+// @page landscape) and commented-out blocks are ignored.
 func ParsePageMarginBoxes(cssText string) []PageMarginBoxRule {
 	if strings.TrimSpace(cssText) == "" {
 		return nil
 	}
+	cleaned := stripCSSComments(cssText)
 	var rules []PageMarginBoxRule
 	pos := 0
-	for pos < len(cssText) {
-		m := pageRuleStartRe.FindStringSubmatchIndex(cssText[pos:])
+	for pos < len(cleaned) {
+		m := pageRuleStartRe.FindStringSubmatchIndex(cleaned[pos:])
 		if m == nil {
 			break
 		}
-		prelude := strings.ToLower(strings.TrimSpace(cssText[pos+m[2] : pos+m[3]]))
+		prelude := strings.ToLower(strings.TrimSpace(cleaned[pos+m[2] : pos+m[3]]))
 		openBrace := pos + m[1] - 1
-		closeBrace := findMatchingBrace(cssText, openBrace)
+		closeBrace := findMatchingBrace(cleaned, openBrace)
 		if closeBrace < 0 {
 			break
 		}
-		body := cssText[openBrace+1 : closeBrace]
-		firstOnly := prelude == ":first"
-		rules = append(rules, parseMarginBoxesInPageBody(body, firstOnly)...)
+		if prelude == "" || prelude == "all" || prelude == ":first" {
+			body := cleaned[openBrace+1 : closeBrace]
+			rules = append(rules, parseMarginBoxesInPageBody(body, prelude == ":first")...)
+		}
 		pos = closeBrace + 1
 	}
 	return rules
@@ -148,7 +218,7 @@ func parseMarginBoxesInPageBody(body string, firstOnly bool) []PageMarginBoxRule
 		}
 		decls := body[openBrace+1 : closeBrace]
 		rule := parseMarginBoxDeclarations(slot, firstOnly, decls)
-		if rule.ElementName != "" || len(rule.ContentTokens) > 0 {
+		if rule.ElementName != "" || len(rule.ContentTokens) > 0 || rule.ContentNone {
 			out = append(out, rule)
 		}
 		pos = closeBrace + 1
@@ -166,44 +236,74 @@ func parseMarginBoxDeclarations(slot PageMarginBox, firstOnly bool, decls string
 		if !ok {
 			continue
 		}
-		prop = strings.ToLower(strings.TrimSpace(prop))
-		val = strings.TrimSpace(val)
-		switch prop {
-		case "content":
-			if em := contentElementRe.FindStringSubmatch(val); len(em) == 2 {
-				rule.ElementName = strings.ToLower(strings.TrimSpace(em[1]))
-			} else {
-				rule.ContentTokens = parseMarginContentTokens(val)
-			}
-		case "font-family":
-			rule.FontFace = val
-		case "font-size":
-			if v, ok := ParseLengthValue(val); ok && v > 0 {
-				rule.FontSize = v
-			}
-		case "font-weight":
-			rule.FontWeight = strings.ToLower(val)
-		case "font-style":
-			rule.FontStyle = strings.ToLower(val)
-		case "color":
-			rule.Color = val
-		case "text-align":
-			rule.TextAlign = strings.ToLower(val)
-		case "border-top":
-			rule.BorderTop = val
-		case "border-bottom":
-			rule.BorderBottom = val
-		case "padding-top":
-			if v, ok := ParseLengthValue(val); ok && v >= 0 {
-				rule.PaddingTop = v
-			}
-		case "padding-bottom":
-			if v, ok := ParseLengthValue(val); ok && v >= 0 {
-				rule.PaddingBottom = v
-			}
-		}
+		applyMarginBoxDeclaration(&rule, strings.ToLower(strings.TrimSpace(prop)), strings.TrimSpace(val))
 	}
 	return rule
+}
+
+func applyMarginBoxDeclaration(rule *PageMarginBoxRule, prop, val string) {
+	if applyMarginBoxContentAndText(rule, prop, val) {
+		return
+	}
+	applyMarginBoxSpacingAndBorder(rule, prop, val)
+}
+
+func applyMarginBoxContentAndText(rule *PageMarginBoxRule, prop, val string) bool {
+	switch prop {
+	case "content":
+		applyMarginBoxContent(rule, val)
+	case "font-family":
+		rule.FontFace = val
+	case "font-size":
+		if v, ok := ParseLengthValue(val); ok && v > 0 {
+			rule.FontSize = v
+		}
+	case cssPropFontWeight:
+		rule.FontWeight = strings.ToLower(val)
+	case "font-style":
+		rule.FontStyle = strings.ToLower(val)
+	case "color":
+		rule.Color = val
+	case "text-align":
+		rule.TextAlign = strings.ToLower(val)
+	default:
+		return false
+	}
+	return true
+}
+
+func applyMarginBoxContent(rule *PageMarginBoxRule, val string) {
+	if strings.EqualFold(val, "none") || strings.EqualFold(val, "normal") {
+		rule.ContentNone = true
+		rule.ElementName = ""
+		rule.ContentTokens = nil
+		return
+	}
+	rule.ContentNone = false
+	if em := contentElementRe.FindStringSubmatch(val); len(em) == 2 {
+		rule.ElementName = strings.ToLower(strings.TrimSpace(em[1]))
+		rule.ContentTokens = nil
+		return
+	}
+	rule.ElementName = ""
+	rule.ContentTokens = parseMarginContentTokens(val)
+}
+
+func applyMarginBoxSpacingAndBorder(rule *PageMarginBoxRule, prop, val string) {
+	switch prop {
+	case "border-top":
+		rule.BorderTop = val
+	case "border-bottom":
+		rule.BorderBottom = val
+	case "padding-top":
+		if v, ok := ParseLengthValue(val); ok && v >= 0 {
+			rule.PaddingTop = v
+		}
+	case "padding-bottom":
+		if v, ok := ParseLengthValue(val); ok && v >= 0 {
+			rule.PaddingBottom = v
+		}
+	}
 }
 
 func parseMarginContentTokens(raw string) []MarginContentToken {
@@ -229,46 +329,47 @@ func parseMarginContentTokens(raw string) []MarginContentToken {
 	return tokens
 }
 
+// unescapeCSSString decodes common backslash escapes inside a CSS string in a
+// single pass so sequences like \\\" decode to \" rather than corrupting.
 func unescapeCSSString(s string) string {
-	s = strings.ReplaceAll(s, `\"`, `"`)
-	s = strings.ReplaceAll(s, `\'`, `'`)
-	s = strings.ReplaceAll(s, `\\`, `\`)
-	return s
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			switch s[i] {
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteByte('\t')
+			default:
+				b.WriteByte(s[i])
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func splitDeclarations(decls string) []string {
 	var out []string
-	var cur strings.Builder
-	var quote byte
+	start := 0
 	for i := 0; i < len(decls); i++ {
-		ch := decls[i]
-		if quote != 0 {
-			cur.WriteByte(ch)
-			if ch == '\\' && i+1 < len(decls) {
-				i++
-				cur.WriteByte(decls[i])
-				continue
-			}
-			if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if ch == '"' || ch == '\'' {
-			quote = ch
-			cur.WriteByte(ch)
-			continue
-		}
-		if ch == ';' {
-			if s := strings.TrimSpace(cur.String()); s != "" {
+		switch decls[i] {
+		case '"', '\'':
+			i = skipCSSQuotedString(decls, i)
+		case ';':
+			if s := strings.TrimSpace(decls[start:i]); s != "" {
 				out = append(out, s)
 			}
-			cur.Reset()
-			continue
+			start = i + 1
 		}
-		cur.WriteByte(ch)
 	}
-	if s := strings.TrimSpace(cur.String()); s != "" {
+	if s := strings.TrimSpace(decls[start:]); s != "" {
 		out = append(out, s)
 	}
 	return out
@@ -279,22 +380,10 @@ func findMatchingBrace(s string, openIdx int) int {
 		return -1
 	}
 	depth := 0
-	var quote byte
 	for i := openIdx; i < len(s); i++ {
-		ch := s[i]
-		if quote != 0 {
-			if ch == '\\' && i+1 < len(s) {
-				i++
-				continue
-			}
-			if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		switch ch {
+		switch s[i] {
 		case '"', '\'':
-			quote = ch
+			i = skipCSSQuotedString(s, i)
 		case '{':
 			depth++
 		case '}':

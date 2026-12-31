@@ -70,24 +70,35 @@ func parseColor(raw string) (Color, bool) {
 	return Color{}, false
 }
 
+const (
+	hexLenRGB        = 3
+	hexLenRGBA       = 4
+	hexLenRRGGBB     = 6
+	hexLenRRGGBBAA   = 8
+	hexNibbleScale   = 17
+	rgbArgCountAlpha = 4
+	maxRGBChannel    = 255
+	maxRGBChannelF   = 255.0
+)
+
 func parseHexColor(hex string) (Color, bool) {
 	switch len(hex) {
-	case 3:
+	case hexLenRGB:
 		return parseHexShort(hex, false)
-	case 4:
+	case hexLenRGBA:
 		return parseHexShort(hex, true)
-	case 6:
+	case hexLenRRGGBB:
 		return parseHex6(hex)
-	case 8:
-		c, ok := parseHex6(hex[:6])
+	case hexLenRRGGBBAA:
+		c, ok := parseHex6(hex[:hexLenRRGGBB])
 		if !ok {
 			return Color{}, false
 		}
-		a, err := strconv.ParseUint(hex[6:8], 16, 8)
+		a, err := strconv.ParseUint(hex[hexLenRRGGBB:hexLenRRGGBBAA], 16, 8)
 		if err != nil {
 			return Color{}, false
 		}
-		c.A = float64(a) / 255.0
+		c.A = float64(a) / maxRGBChannelF
 		return c, true
 	default:
 		return Color{}, false
@@ -95,17 +106,17 @@ func parseHexColor(hex string) (Color, bool) {
 }
 
 func parseHexShort(hex string, withAlpha bool) (Color, bool) {
-	var nibbles [4]uint8
-	for i := 0; i < len(hex); i++ {
+	var nibbles [hexLenRGBA]uint8
+	for i := range len(hex) {
 		n, ok := parseHexNibble(hex[i])
 		if !ok {
 			return Color{}, false
 		}
-		nibbles[i] = n * 17
+		nibbles[i] = n * hexNibbleScale
 	}
 	alpha := 1.0
 	if withAlpha {
-		alpha = float64(nibbles[3]) / 255.0
+		alpha = float64(nibbles[3]) / maxRGBChannelF
 	}
 	return Color{R: nibbles[0], G: nibbles[1], B: nibbles[2], A: alpha}, true
 }
@@ -151,7 +162,7 @@ func parseRGBFuncColor(lower string) (Color, bool) {
 		return Color{}, false
 	}
 	alpha := 1.0
-	if len(parts) == 4 {
+	if len(parts) == rgbArgCountAlpha {
 		a, ok := parseAlphaValue(parts[3])
 		if !ok {
 			return Color{}, false
@@ -172,7 +183,7 @@ func parseRGBChannel(token string) (uint8, bool) {
 		if err != nil {
 			return 0, false
 		}
-		return clampByte(v * 255.0 / 100.0), true
+		return clampByte(v * maxRGBChannelF / percentDivisor), true
 	}
 	v, err := strconv.ParseFloat(token, 64)
 	if err != nil {
@@ -188,7 +199,7 @@ func parseAlphaValue(token string) (float64, bool) {
 		if err != nil {
 			return 0, false
 		}
-		return clampUnit(v / 100.0), true
+		return clampUnit(v / percentDivisor), true
 	}
 	v, err := strconv.ParseFloat(token, 64)
 	if err != nil {
@@ -201,8 +212,8 @@ func clampByte(v float64) uint8 {
 	if v <= 0 {
 		return 0
 	}
-	if v >= 255 {
-		return 255
+	if v >= maxRGBChannel {
+		return maxRGBChannel
 	}
 	return uint8(math.Round(v))
 }

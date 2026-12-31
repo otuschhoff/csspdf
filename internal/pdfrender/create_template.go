@@ -2,6 +2,7 @@
 package pdfrender
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 // RenderCreateTemplateElement captures an element's children in a named template.
-func (l *LayoutPDF) RenderCreateTemplateElement(elem *pdfdom.ElemCreateTemplate) error {
+func (l *LayoutPDF) RenderCreateTemplateElement(ctx context.Context, elem *pdfdom.ElemCreateTemplate) error {
 	if elem == nil {
 		return errors.New("create-template element is nil")
 	}
@@ -33,7 +34,7 @@ func (l *LayoutPDF) RenderCreateTemplateElement(elem *pdfdom.ElemCreateTemplate)
 		gofpdf.SizeType{Wd: width, Ht: height},
 		name,
 		func(template *gofpdf.Tpl) {
-			templateErr = l.renderTemplateChildren(template, name, children, x, y, width)
+			templateErr = l.renderTemplateChildren(ctx, template, name, children, x, y, width)
 		},
 	)
 	if templateErr != nil {
@@ -47,7 +48,7 @@ func (l *LayoutPDF) RenderCreateTemplateElement(elem *pdfdom.ElemCreateTemplate)
 	return nil
 }
 
-func (l *LayoutPDF) renderTemplateChildren(template *gofpdf.Tpl, name string, children []pdfdom.PDFNode, x, y, width float64) error {
+func (l *LayoutPDF) renderTemplateChildren(ctx context.Context, template *gofpdf.Tpl, name string, children []pdfdom.PDFNode, x, y, width float64) error {
 	engine := l.newTextEngine(&template.Fpdf, l.I18n)
 	currentY := y
 	for _, child := range children {
@@ -55,7 +56,7 @@ func (l *LayoutPDF) renderTemplateChildren(template *gofpdf.Tpl, name string, ch
 		if !ok {
 			continue
 		}
-		metrics, err := engine.RenderInBox(childElem, &pdfdom.PDFTextBox{
+		metrics, err := engine.RenderInBox(ctx, childElem, &pdfdom.PDFTextBox{
 			X: x, Y: currentY, Width: width, Fit: pdfdom.TextFitWrap,
 		})
 		if err != nil {

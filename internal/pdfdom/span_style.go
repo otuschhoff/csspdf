@@ -93,6 +93,8 @@ func handleInvalidSpanAttribute(options ParseOptions, attribute html.Attribute, 
 	return nil
 }
 
+const percentDivisor = 100.0
+
 func applySpanFontAttribute(style *PDFTextStyle, attribute html.Attribute) (bool, error) {
 	switch attribute.Key {
 	case "font-style", "font-weight":
@@ -101,7 +103,7 @@ func applySpanFontAttribute(style *PDFTextStyle, attribute html.Attribute) (bool
 		style.FontFace = attribute.Val
 	case "font-size":
 		value, ok := tmpl.ParseLengthValue(attribute.Val)
-		if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 {
+		if !ok || value <= 0 {
 			return true, errors.New("font-size must be a positive finite length")
 		}
 		style.FontSize = value
@@ -109,22 +111,35 @@ func applySpanFontAttribute(style *PDFTextStyle, attribute html.Attribute) (bool
 		style.FontColor = attribute.Val
 	case "align":
 		style.Align = htmlNormaliseTextAlign(attribute.Val)
+	default:
+		return applySpanTypographyAttribute(style, attribute)
+	}
+	return true, nil
+}
+
+func applySpanTypographyAttribute(style *PDFTextStyle, attribute html.Attribute) (bool, error) {
+	switch attribute.Key {
 	case "line-height", "lineHeight":
-		if err := applySpanLineHeight(style, attribute.Val); err != nil {
-			return true, err
-		}
+		return true, applySpanLineHeight(style, attribute.Val)
 	case "text-decoration", "textDecoration":
 		style.TextDecoration = strings.ToLower(strings.TrimSpace(attribute.Val))
 	case "text-transform", "textTransform":
 		style.TextTransform = strings.ToLower(strings.TrimSpace(attribute.Val))
 	case "letter-spacing", "letterSpacing":
-		if err := applySpanLetterSpacing(style, attribute.Val); err != nil {
-			return true, err
-		}
+		return true, applySpanLetterSpacing(style, attribute.Val)
 	default:
 		return false, nil
 	}
 	return true, nil
+}
+
+func hasLengthUnitSuffix(raw string) bool {
+	for _, suffix := range []string{"pt", "px", "mm", "cm", "in"} {
+		if strings.HasSuffix(raw, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func applySpanLineHeight(style *PDFTextStyle, raw string) error {
@@ -132,24 +147,24 @@ func applySpanLineHeight(style *PDFTextStyle, raw string) error {
 	if trimmed == "" || trimmed == "normal" {
 		return nil
 	}
-	// Check if explicit unit (pt/px/mm/cm/in) vs unitless multiplier or percentage.
 	if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
-		if v, ok := tmpl.ParseLengthValue(pctRaw); ok && v > 0 {
-			style.LineHeight = v / 100.0
-			return nil
+		v, ok := tmpl.ParseLengthValue(pctRaw)
+		if !ok || v <= 0 {
+			return errors.New("line-height percentage must be a positive finite number")
 		}
-		return errors.New("line-height percentage must be positive")
+		style.LineHeight = v / percentDivisor
+		style.LineHeightPt = 0
+		return nil
 	}
-	hasUnit := strings.HasSuffix(trimmed, "pt") || strings.HasSuffix(trimmed, "px") ||
-		strings.HasSuffix(trimmed, "mm") || strings.HasSuffix(trimmed, "cm") || strings.HasSuffix(trimmed, "in")
 	value, ok := tmpl.ParseLengthValue(trimmed)
-	if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 {
+	if !ok || value <= 0 {
 		return errors.New("line-height must be a positive finite number or length")
 	}
-	if hasUnit {
+	if hasLengthUnitSuffix(trimmed) {
 		style.LineHeightPt = value
 	} else {
 		style.LineHeight = value
+		style.LineHeightPt = 0
 	}
 	return nil
 }

@@ -63,6 +63,8 @@ func collectTextPathContent(node *Node) string {
 	return strings.TrimSpace(buf.String())
 }
 
+const textPathSegmentEpsilon = 1e-9
+
 func resolveTextPathOffset(rawOffset string, totalLen, textWidth float64, textAnchor string) float64 {
 	offset := 0.0
 	if rawOffset != "" {
@@ -72,7 +74,7 @@ func resolveTextPathOffset(rawOffset string, totalLen, textWidth float64, textAn
 	}
 	switch textAnchor {
 	case "middle":
-		offset -= textWidth / 2.0
+		offset -= textWidth / 2
 	case "end":
 		offset -= textWidth
 	}
@@ -82,12 +84,12 @@ func resolveTextPathOffset(rawOffset string, totalLen, textWidth float64, textAn
 func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLen, offset, alpha float64) {
 	pos := offset
 	for _, ch := range text {
-		if r.opts.Context != nil && r.opts.Context.Err() != nil {
+		if r.checkCancel != nil && r.checkCancel() != nil {
 			return
 		}
 		glyph := string(ch)
 		w := r.tpl.GetStringWidth(glyph)
-		mid := pos + w/2.0
+		mid := pos + w/2
 		pos += w
 		if mid < 0 || mid > totalLen {
 			continue
@@ -99,7 +101,7 @@ func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLe
 			r.tpl.SetAlpha(alpha, blendModeNormal)
 		}
 		r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
-		r.tpl.Text(-w/2.0, 0, glyph)
+		r.tpl.Text(-w/2, 0, glyph)
 		r.tpl.TransformEnd()
 	}
 }
@@ -163,13 +165,13 @@ func samplePathAt(samples []pathSample, d float64) (float64, float64, float64) {
 		a, b := samples[i-1], samples[i]
 		if d <= b.dist || i == len(samples)-1 {
 			segLen := b.dist - a.dist
-			if segLen <= 1e-9 {
+			if segLen <= textPathSegmentEpsilon {
 				return b.x, b.y, 0
 			}
 			t := clampUnit((d - a.dist) / segLen)
 			x := a.x + (b.x-a.x)*t
 			y := a.y + (b.y-a.y)*t
-			angle := math.Atan2(b.y-a.y, b.x-a.x) * 180.0 / math.Pi
+			angle := math.Atan2(b.y-a.y, b.x-a.x) * degreesPerHalfTurn / math.Pi
 			return x, y, angle
 		}
 	}

@@ -34,7 +34,7 @@ func htmlBuildCreateTemplate(n *html.Node, options ParseOptions) (*ElemCreateTem
 		var content PDFElementNode
 		var err error
 		switch child.Data {
-		case "div", "footer":
+		case tagDiv, "header", "footer":
 			content, err = htmlBuildSectionDiv(child, options)
 		case "p":
 			content, err = htmlBuildParagraph(child, nil, options)
@@ -42,11 +42,11 @@ func htmlBuildCreateTemplate(n *html.Node, options ParseOptions) (*ElemCreateTem
 			content, err = htmlBuildHeadingWithInherited(child, nil, options)
 		case "table":
 			content, err = htmlBuildTable(child, options)
-		case "img":
+		case tagImg:
 			content = htmlBuildImage(child)
-		case "svg":
+		case tagSVG:
 			content, err = htmlBuildSVG(child)
-		case "use-template":
+		case tagUseTemplate:
 			content = htmlBuildUseTemplate(child)
 		default:
 			continue

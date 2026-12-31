@@ -3,7 +3,6 @@
 package flowrender
 
 import (
-	"context"
 	"fmt"
 
 	limitmarker "github.com/otuschhoff/csspdf/internal/limit"
@@ -11,7 +10,6 @@ import (
 )
 
 type BuildOptions struct {
-	Context                context.Context
 	MaxTemplateOutputBytes int64
 	MaxNodes               int
 	MaxRows                int

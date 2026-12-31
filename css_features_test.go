@@ -203,3 +203,122 @@ table.invoice td {
 		t.Errorf("expected @bottom-left running element 'Company Registry' in PDF output")
 	}
 }
+
+func TestCSSConformityEndToEndEdgeCasesAndConcurrency(t *testing.T) {
+	t.Parallel()
+
+	cssText := `
+/* @page { @top-center { content: "COMMENTED_OUT"; } } */
+@page {
+  size: A4;
+  margin: 44pt 40pt 44pt 40pt;
+  /* } brace inside comment must not close @page */
+  @top-left {
+    content: "RUNNING HEADER";
+    font-family: "Helvetica", Arial, sans-serif;
+    font-size: 8pt;
+    border-bottom: 0.5pt solid #888888;
+    padding-bottom: 2pt;
+  }
+  @top-right { content: "P" counter(page, decimal) "/" counter(pages); font-size: 8pt; }
+  @bottom-left { content: element(hdr-note); }
+  @bottom-right { content: element(ftr-note); }
+}
+@page :first {
+  @top-left { content: none; }
+}
+@page landscape {
+  @top-center { content: "NAMED_PAGE_IGNORED"; }
+}
+.run-left { position: running(hdr-note); width: 200pt; height: 18pt; font-size: 7.5pt; }
+.run-right { position: running(ftr-note); width: 200pt; height: 18pt; font-size: 7.5pt; }
+.spaced-latin1 { font-family: Helvetica, sans-serif; font-size: 10pt; letter-spacing: 0.8pt; text-decoration: underline line-through; }
+.flex-row { display: flex; justify-content: space-evenly; align-items: center; gap: 8pt; }
+.box-card { width: 120pt; padding: 4pt 8pt 6pt 10pt; margin: 6pt auto; }
+table.sep { width: 100%; border-collapse: separate; border-spacing: 4pt; }
+table.sep td { border: 0.5pt solid #333333; padding: 3pt 6pt; line-height: 14pt; letter-spacing: 0.4pt; text-transform: capitalize; }
+.p2 { break-before: page; }
+`
+	htmlTemplate := `{{define "document"}}
+<header class="run-left"><div>Left Note</div></header>
+<footer class="run-right"><div>Right Note</div></footer>
+<div class="spaced-latin1">März € {{.Source.Amount}}</div>
+<div class="flex-row">
+  <div class="box-card">Alpha</div>
+  <div class="box-card">Beta</div>
+</div>
+<table class="sep">
+  <tbody><tr><td>first item</td><td>münchen € 42</td></tr></tbody>
+</table>
+<div class="p2">Page Two Body</div>
+{{end}}`
+
+	fixedTime := func() time.Time { return time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC) }
+	compiled, err := csspdf.CompileAssets(csspdf.RenderInput{
+		Assets: csspdf.Assets{
+			HTML: htmlTemplate,
+			CSS:  cssText,
+			Flow: csspdf.Flow{
+				MainFlow: []csspdf.Section{{
+					Template:    "document",
+					Transformer: "generic",
+					Payload:     csspdf.PayloadConfig{IncludeSource: true},
+				}},
+			},
+		},
+		Now: fixedTime,
+	})
+	if err != nil {
+		t.Fatalf("CompileAssets failed: %v", err)
+	}
+
+	// Render concurrently from multiple goroutines to exercise shared PreparedFlow RWMutex.
+	const workers = 6
+	results := make(chan []byte, workers)
+	errs := make(chan error, workers)
+	for i := range workers {
+		go func(idx int) {
+			out, rErr := compiled.RenderToBytesContext(context.Background(), map[string]any{"Amount": 100 + idx})
+			if rErr != nil {
+				errs <- rErr
+				return
+			}
+			results <- out
+		}(i)
+	}
+	var samplePDF []byte
+	for range workers {
+		select {
+		case rErr := <-errs:
+			t.Fatalf("concurrent RenderToBytesContext failed: %v", rErr)
+		case out := <-results:
+			if samplePDF == nil {
+				samplePDF = out
+			}
+		}
+	}
+
+	tmpPDF := filepath.Join(t.TempDir(), "conformity.pdf")
+	if err := os.WriteFile(tmpPDF, samplePDF, 0o600); err != nil {
+		t.Fatalf("write temp pdf: %v", err)
+	}
+	var dumpOut bytes.Buffer
+	if err := pdfdump.DumpPDFTo(tmpPDF, &dumpOut, pdfdump.Limits{InputBytes: 4 << 20, DecompressedBytes: 4 << 20}); err != nil {
+		t.Fatalf("pdfdump failed: %v", err)
+	}
+	dumped := dumpOut.String()
+
+	if strings.Contains(dumped, "COMMENTED_OUT") || strings.Contains(dumped, "NAMED_PAGE_IGNORED") {
+		t.Errorf("commented or named @page margin box leaked into PDF")
+	}
+	// RUNNING HEADER must appear once (only page 2, suppressed by @page :first content:none).
+	if count := strings.Count(dumped, "RUNNING HEADER"); count != 1 {
+		t.Errorf("expected RUNNING HEADER once (page 2 only), found %d occurrences", count)
+	}
+	if !strings.Contains(dumped, "P1/2") || !strings.Contains(dumped, "P2/2") {
+		t.Errorf("expected P1/2 and P2/2 counters in PDF output")
+	}
+	if strings.Contains(dumped, "\xef\xbf\xbd") {
+		t.Errorf("non-ASCII Latin-1 text with letter-spacing corrupted with UTF-8 replacement bytes")
+	}
+}

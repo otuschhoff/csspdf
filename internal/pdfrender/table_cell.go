@@ -267,25 +267,47 @@ func applyCellBorder(cell *CellDef, elem pdfdom.PDFElementNode) {
 
 func applyCellDimensions(cell *CellDef, elem pdfdom.PDFElementNode) {
 	cell.FontSize = parseTableFloat(firstTrimmedAttribute(elem, "fontSize", "font-size"))
-	cell.LineHeight = parseTableFloat(firstTrimmedAttribute(elem, "lineHeight", "line-height"))
+	applyCellLineHeight(cell, firstTrimmedAttribute(elem, "lineHeight", "line-height"))
 	cell.TextDecoration = strings.ToLower(firstTrimmedAttribute(elem, "textDecoration", "text-decoration"))
 	cell.TextTransform = strings.ToLower(firstTrimmedAttribute(elem, "textTransform", "text-transform"))
 	cell.LetterSpacing = htmlLengthToFloat(elem, "letterSpacing", "letter-spacing")
-	if padding := htmlLengthToFloat(elem, "padding"); padding > 0 {
-		cell.PaddingTop, cell.PaddingRight, cell.PaddingBottom, cell.PaddingLeft = padding, padding, padding, padding
+	top, right, bottom, left := parsePaddingBox(elem)
+	if hasAnyAttribute(elem, "padding", "paddingTop", "padding-top", "paddingRight", "padding-right", "paddingBottom", "padding-bottom", "paddingLeft", "padding-left") {
+		cell.PaddingTop, cell.PaddingRight, cell.PaddingBottom, cell.PaddingLeft = top, right, bottom, left
 	}
-	if padding := htmlLengthToFloat(elem, "paddingTop", "padding-top"); padding > 0 {
-		cell.PaddingTop = padding
+}
+
+func hasCSSLengthUnit(trimmed string) bool {
+	for _, suffix := range []string{"pt", "px", "mm", "cm", "in"} {
+		if strings.HasSuffix(trimmed, suffix) {
+			return true
+		}
 	}
-	if padding := htmlLengthToFloat(elem, "paddingRight", "padding-right"); padding > 0 {
-		cell.PaddingRight = padding
+	return false
+}
+
+func applyCellLineHeight(cell *CellDef, raw string) {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if trimmed == "" || trimmed == "normal" {
+		return
 	}
-	if padding := htmlLengthToFloat(elem, "paddingBottom", "padding-bottom"); padding > 0 {
-		cell.PaddingBottom = padding
+	if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
+		if v, ok := templateload.ParseLengthValue(pctRaw); ok && v > 0 {
+			cell.LineHeight = v / percentScale
+			cell.LineHeightPt = 0
+		}
+		return
 	}
-	if padding := htmlLengthToFloat(elem, "paddingLeft", "padding-left"); padding > 0 {
-		cell.PaddingLeft = padding
+	v, ok := templateload.ParseLengthValue(trimmed)
+	if !ok || v <= 0 {
+		return
 	}
+	if hasCSSLengthUnit(trimmed) {
+		cell.LineHeightPt = v
+		return
+	}
+	cell.LineHeight = v
+	cell.LineHeightPt = 0
 }
 
 func applyCellAlignment(cell *CellDef, elem pdfdom.PDFElementNode, isHeader bool) bool {
@@ -344,6 +366,17 @@ func applyMainCellTextStyle(cell *CellDef, style *pdfdom.PDFTextStyle, explicitA
 	if style == nil {
 		return
 	}
+	applyMainCellFontStyle(cell, style, explicitAlign)
+	applyMainCellTypography(cell, style)
+	if style.BackgroundColor != "" {
+		cell.BadgeBackground = style.BackgroundColor
+		cell.BadgeRadius = style.BorderRadius
+		cell.BadgePaddingX = max(style.PaddingLeft, style.PaddingRight)
+		cell.BadgePaddingY = max(style.PaddingTop, style.PaddingBottom)
+	}
+}
+
+func applyMainCellFontStyle(cell *CellDef, style *pdfdom.PDFTextStyle, explicitAlign bool) {
 	if style.FontFace != "" {
 		cell.FontFace = style.FontFace
 	}
@@ -356,8 +389,20 @@ func applyMainCellTextStyle(cell *CellDef, style *pdfdom.PDFTextStyle, explicitA
 	if style.FontSize > 0 {
 		cell.FontSize = style.FontSize
 	}
+	if style.Align != "" && !explicitAlign {
+		cell.Align = textAlignToTableAlign(style.Align)
+	}
+	cell.Bold = cell.Bold || strings.Contains(style.FontStyle, "B")
+	cell.Small = style.FontSize > 0 && style.FontSize <= defaultSmallFontSize
+}
+
+func applyMainCellTypography(cell *CellDef, style *pdfdom.PDFTextStyle) {
 	if style.LineHeight > 0 {
 		cell.LineHeight = style.LineHeight
+		cell.LineHeightPt = 0
+	}
+	if style.LineHeightPt > 0 {
+		cell.LineHeightPt = style.LineHeightPt
 	}
 	if style.TextDecoration != "" {
 		cell.TextDecoration = style.TextDecoration
@@ -368,203 +413,10 @@ func applyMainCellTextStyle(cell *CellDef, style *pdfdom.PDFTextStyle, explicitA
 	if style.LetterSpacingSet {
 		cell.LetterSpacing = style.LetterSpacing
 	}
-	if style.Align != "" && !explicitAlign {
-		cell.Align = textAlignToTableAlign(style.Align)
-	}
-	cell.Bold = cell.Bold || strings.Contains(style.FontStyle, "B")
-	cell.Small = style.FontSize > 0 && style.FontSize <= 7
-	if style.BackgroundColor != "" {
-		cell.BadgeBackground = style.BackgroundColor
-		cell.BadgeRadius = style.BorderRadius
-		cell.BadgePaddingX = max(style.PaddingLeft, style.PaddingRight)
-		cell.BadgePaddingY = max(style.PaddingTop, style.PaddingBottom)
-	}
 }
 
 func applySubCellTextStyle(cell *CellDef, style *pdfdom.PDFTextStyle) {
 	if style != nil {
 		cell.SubFontFace, cell.SubFontStyle, cell.SubFontColor, cell.SubFontSize = style.FontFace, style.FontStyle, style.FontColor, style.FontSize
-	}
-}
-
-func firstTrimmedAttribute(elem pdfdom.PDFElementNode, names ...string) string {
-	for _, name := range names {
-		if value, ok := elem.Attribute(name); ok {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
-}
-
-func parseTableWidthAttr(node pdfdom.PDFElementNode, availableWidth float64) (float64, error) {
-	value, ok := node.Attribute("width")
-	if !ok {
-		return 0, fmt.Errorf("missing required width attribute on %s", node.ElementType())
-	}
-	raw := strings.TrimSpace(value)
-	if before, ok0 := strings.CutSuffix(raw, "%"); ok0 {
-		percentage, err := strconv.ParseFloat(strings.TrimSpace(before), 64)
-		if err != nil {
-			return 0, fmt.Errorf("invalid width percentage on %s: %q", node.ElementType(), value)
-		}
-		if percentage <= 0 {
-			return 0, fmt.Errorf("width percentage must be greater than zero on %s: %q", node.ElementType(), value)
-		}
-		if availableWidth <= 0 {
-			return 0, fmt.Errorf("cannot resolve width %q on %s without positive available width", value, node.ElementType())
-		}
-		return availableWidth * percentage / 100, nil
-	}
-	var parsed float64
-	if _, err := fmt.Sscanf(raw, "%f", &parsed); err != nil {
-		return 0, fmt.Errorf("invalid width attribute on %s: %q", node.ElementType(), value)
-	}
-	return parsed, nil
-}
-
-func newInvalidColWidthError(column *pdfdom.ElemCol, columnIndex int, widthValue string) error {
-	line, marker := highlightHTMLAttribute(column, "width")
-	if marker == "" {
-		marker = "       ^"
-	}
-	return fmt.Errorf("invalid <col> width in table colgroup at column %d: got %q (expected a numeric width in points, or omit width for a flexible column)\n%s\n%s", columnIndex, widthValue, line, marker)
-}
-
-func highlightHTMLAttribute(node pdfdom.PDFElementNode, attributeName string) (string, string) {
-	const reset, red = "\x1b[0m", "\x1b[31;1m"
-	base := renderElementOpenTag(node)
-	if strings.TrimSpace(attributeName) == "" {
-		return "  " + base, ""
-	}
-	needle := attributeName + "=\""
-	index := strings.Index(base, needle)
-	if index < 0 {
-		return "  " + base, ""
-	}
-	start := index + len(needle)
-	endOffset := strings.Index(base[start:], "\"")
-	if endOffset < 0 {
-		return "  " + base, ""
-	}
-	end := start + endOffset
-	value := base[start:end]
-	length := len(value)
-	if length == 0 {
-		length = 1
-	}
-	line := "  " + base[:start] + red + value + reset + base[end:]
-	marker := "  " + strings.Repeat(" ", start) + red + strings.Repeat("^", length) + reset
-	return line, marker
-}
-
-func renderElementOpenTag(node pdfdom.PDFElementNode) string {
-	if node == nil {
-		return "<unknown>"
-	}
-	var builder strings.Builder
-	builder.WriteByte('<')
-	builder.WriteString(node.ElementType())
-	for _, attribute := range node.ElementAttributes() {
-		fmt.Fprintf(&builder, " %s=\"%s\"", attribute.Name, attribute.Value)
-	}
-	builder.WriteString(">")
-	return builder.String()
-}
-
-func parseOptionalLayoutLengthAttr(node pdfdom.PDFElementNode, attribute string) (float64, bool, error) {
-	value, ok := node.Attribute(attribute)
-	if !ok || strings.TrimSpace(value) == "" {
-		return 0, false, nil
-	}
-	parsed, valid := templateload.ParseLengthValue(value)
-	if !valid || parsed < 0 {
-		return 0, false, fmt.Errorf("invalid %s attribute on %s: %q", attribute, node.ElementType(), value)
-	}
-	return parsed, true, nil
-}
-
-func tableCellFromNode(node pdfdom.PDFNode) (pdfdom.PDFElementNode, error) {
-	switch cell := node.(type) {
-	case *pdfdom.ElemTd:
-		return cell, nil
-	case *pdfdom.ElemTh:
-		return cell, nil
-	default:
-		return nil, fmt.Errorf("table row contains non-cell child %T", node)
-	}
-}
-
-func columnDefFromCell(cell pdfdom.PDFElementNode) ColumnDef {
-	column := ColumnDef{}
-	if width, ok := cell.Attribute("width"); ok {
-		parseColumnWidthAttr(width, &column)
-	}
-	if align, ok := cell.Attribute("align"); ok {
-		column.Align = tableAlignFromAttr(align)
-	}
-	return column
-}
-
-func parseColumnWidthAttr(raw string, column *ColumnDef) {
-	trimmed := strings.TrimSpace(raw)
-	if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
-		if pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64); err == nil && pct > 0 {
-			column.WidthPct = pct
-		}
-		return
-	}
-	scanFloatAttribute(trimmed, &column.Width)
-}
-
-// scanFloatAttribute leaves target unchanged when raw has no leading number.
-func scanFloatAttribute(raw string, target *float64) {
-	var parsed float64
-	if _, err := fmt.Sscanf(raw, "%f", &parsed); err == nil {
-		*target = parsed
-	}
-}
-
-// scanIntAttribute leaves target unchanged when raw has no leading integer.
-func scanIntAttribute(raw string, target *int) {
-	var parsed int
-	if _, err := fmt.Sscanf(raw, "%d", &parsed); err == nil {
-		*target = parsed
-	}
-}
-
-func (l *LayoutPDF) ResolvePDFTextNode(node *pdfdom.PDFTextNode) string {
-	if node == nil {
-		return ""
-	}
-	if node.I18nKey == "" {
-		return node.Text
-	}
-	if len(node.I18nVars) > 0 {
-		return l.I18n.TWithVars(node.I18nKey, node.I18nVars)
-	}
-	return l.I18n.T(node.I18nKey)
-}
-
-func textAlignToTableAlign(align pdfdom.TextAlign) string {
-	switch align {
-	case pdfdom.TextAlignCenter:
-		return "C"
-	case pdfdom.TextAlignRight:
-		return "R"
-	case pdfdom.TextAlignLeft:
-		return "L"
-	default:
-		return "L"
-	}
-}
-
-func tableAlignFromAttr(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "center", "c":
-		return "C"
-	case "right", "r":
-		return "R"
-	default:
-		return "L"
 	}
 }

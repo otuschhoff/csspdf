@@ -126,7 +126,7 @@ func TestRenderTier2FeaturesToValidPDF(t *testing.T) {
 
 	var warnings []string
 	pdf := newTestPDF()
-	err = RenderToBox(pdf, doc, 36, 36, 320, 220, Options{
+	err = RenderToBox(context.Background(), pdf, doc, 36, 36, 320, 220, Options{
 		TemplateName: "Tier2Showcase",
 		DefaultFont:  FontSelection{Family: "Helvetica"},
 		ImageLoader: func(href string) (ImageResource, error) {
@@ -181,7 +181,7 @@ func TestPatternTileLimitAndMarkerCycle(t *testing.T) {
 	}
 	var warned bool
 	pdf := newTestPDF()
-	if renderErr := RenderToBox(pdf, doc, 0, 0, 100, 100, Options{
+	if renderErr := RenderToBox(context.Background(), pdf, doc, 0, 0, 100, 100, Options{
 		Limits: Limits{MaxPatternTiles: 10},
 		Warnf: func(format string, _ ...any) {
 			if strings.Contains(format, "tile count capped") {
@@ -209,7 +209,7 @@ func TestPatternTileLimitAndMarkerCycle(t *testing.T) {
 		t.Fatalf("ParseString cyclic marker failed: %v", err)
 	}
 	pdf2 := newTestPDF()
-	if renderErr := RenderToBox(pdf2, cDoc, 0, 0, 20, 20, Options{}); renderErr == nil || !strings.Contains(renderErr.Error(), "cycle") {
+	if renderErr := RenderToBox(context.Background(), pdf2, cDoc, 0, 0, 20, 20, Options{}); renderErr == nil || !strings.Contains(renderErr.Error(), "cycle") {
 		t.Fatalf("expected marker cycle error, got: %v", renderErr)
 	}
 }
@@ -242,8 +242,18 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 		t.Fatalf("ParseString imgSVG failed: %v", err)
 	}
 	pdf := newTestPDF()
-	if renderErr := RenderToBox(pdf, imgDoc, 0, 0, 10, 10, Options{Limits: Limits{MaxImagePixels: 2}}); renderErr == nil || !strings.Contains(renderErr.Error(), "max pixels") {
+	if renderErr := RenderToBox(context.Background(), pdf, imgDoc, 0, 0, 10, 10, Options{Limits: Limits{MaxImagePixels: 2}}); renderErr == nil || !strings.Contains(renderErr.Error(), "max pixels") {
 		t.Fatalf("expected max pixels error, got: %v", renderErr)
+	}
+
+	// Malformed / whitespace-prefixed data URIs must not panic.
+	for _, badURI := range []string{"", "x,y", "data:,", "   data:,", "data:image/png,raw", "data:image/png;base64,not-valid-b64!"} {
+		if _, decErr := decodeDataURIImage(badURI, 1024); decErr == nil {
+			t.Errorf("expected error for malformed data URI %q", badURI)
+		}
+	}
+	if _, decErr := decodeDataURIImage("   "+dataURI, 1024); decErr != nil {
+		t.Errorf("expected whitespace-prefixed valid data URI to decode, got: %v", decErr)
 	}
 
 	// Canceled context
@@ -254,7 +264,7 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 		t.Fatalf("ParseString simpleDoc failed: %v", err)
 	}
 	pdf2 := newTestPDF()
-	if renderErr := RenderToBox(pdf2, simpleDoc, 0, 0, 10, 10, Options{Context: ctx}); !errors.Is(renderErr, context.Canceled) {
+	if renderErr := RenderToBox(ctx, pdf2, simpleDoc, 0, 0, 10, 10, Options{}); !errors.Is(renderErr, context.Canceled) {
 		t.Fatalf("expected context.Canceled error, got: %v", renderErr)
 	}
 }

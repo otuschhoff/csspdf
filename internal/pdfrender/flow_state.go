@@ -1,9 +1,12 @@
 package pdfrender
 
 import (
+	"context"
 	"fmt"
+	"strings"
 
 	limitmarker "github.com/otuschhoff/csspdf/internal/limit"
+	"github.com/otuschhoff/csspdf/internal/pdfdom"
 )
 
 type PageLimitError struct {
@@ -42,12 +45,12 @@ func (l *LayoutPDF) StartFlow() {
 }
 
 // NextFlowPage advances to the next page in the flow.
-func (l *LayoutPDF) NextFlowPage() error {
+func (l *LayoutPDF) NextFlowPage(ctx context.Context) error {
 	if l.currentPage < 1 {
 		l.currentPage = 1
 	}
 	nextPage := l.currentPage + 1
-	if err := l.BeginPage(nextPage); err != nil {
+	if err := l.BeginPage(ctx, nextPage); err != nil {
 		return err
 	}
 	l.currentPage = nextPage
@@ -58,4 +61,50 @@ func (l *LayoutPDF) NextFlowPage() error {
 		l.renderPageNum(l.currentPage, l.totalPages)
 	}
 	return nil
+}
+
+// ShouldBreakPageBefore reports whether node carries a break-before:page attribute.
+func ShouldBreakPageBefore(node pdfdom.PDFElementNode) bool {
+	value := flowBreakValue(node, "breakBefore")
+	if value == "" {
+		value = flowBreakValue(node, "break-before")
+	}
+	return value == "page"
+}
+
+// ShouldBreakPageAfter reports whether node carries a break-after:page attribute.
+func ShouldBreakPageAfter(node pdfdom.PDFElementNode) bool {
+	value := flowBreakValue(node, "breakAfter")
+	if value == "" {
+		value = flowBreakValue(node, "break-after")
+	}
+	return value == "page"
+}
+
+// ShouldAvoidBreakAfter reports whether node carries a break-after:avoid attribute.
+func ShouldAvoidBreakAfter(node pdfdom.PDFElementNode) bool {
+	value := flowBreakValue(node, "breakAfter")
+	if value == "" {
+		value = flowBreakValue(node, "break-after")
+	}
+	return value == "avoid"
+}
+
+// ShouldAvoidBreakInside reports whether node carries a break-inside:avoid attribute.
+func ShouldAvoidBreakInside(node pdfdom.PDFElementNode) bool {
+	value := flowBreakValue(node, "breakInside")
+	if value == "" {
+		value = flowBreakValue(node, "break-inside")
+	}
+	return value == "avoid"
+}
+
+func flowBreakValue(node pdfdom.PDFElementNode, attr string) string {
+	if node == nil {
+		return ""
+	}
+	if value, ok := node.Attribute(attr); ok {
+		return strings.ToLower(strings.TrimSpace(value))
+	}
+	return ""
 }

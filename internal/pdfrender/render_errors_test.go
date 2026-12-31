@@ -2,6 +2,7 @@ package pdfrender
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -44,7 +45,7 @@ func TestRecoverableRenderSitesHonorStrictAndLegacyModes(t *testing.T) {
 				}
 				t.Run(mode, func(t *testing.T) {
 					layout, warnings := recoverableTestLayout(t, strict, testCase.failAt)
-					err := RenderDocTemplateFlow(layout, testCase.elements(t))
+					err := RenderDocTemplateFlow(context.Background(), layout, testCase.elements(t))
 					if strict {
 						if err == nil || !strings.Contains(err.Error(), testCase.wantMessage) {
 							t.Fatalf("expected error containing %q, got %v", testCase.wantMessage, err)
@@ -71,7 +72,7 @@ func recoverableTestLayout(t testing.TB, strict bool, failAt int) (*LayoutPDF, *
 	settings := templateload.PageSettings{Width: 300, Height: 400, Margins: templateload.PageMargins{Top: 20, Right: 20, Bottom: 20, Left: 20}}
 	imageData := onePixelPNG(t)
 	loads := 0
-	layout, err := NewLayoutPDFWithOptions(settings, settings, nil, nil, LayoutOptions{
+	layout, err := NewLayoutPDFWithOptions(context.Background(), settings, settings, nil, nil, LayoutOptions{
 		StrictRenderErrors: strict,
 		ImageLoader: func(name string) (ImageResource, error) {
 			loads++

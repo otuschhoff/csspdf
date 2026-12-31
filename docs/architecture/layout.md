@@ -37,10 +37,61 @@ appear only on the first fragment.
 ## Text Continuation
 
 Text blocks that exceed the available content height retain the text engine's
-original wrapping and line spacing and continue from the next page's content
-origin. Top spacing applies to the first fragment and bottom spacing to the
-last. A single indivisible text/image band taller than an empty page fails
-instead of looping or overflowing.
+original wrapping, line spacing, `letter-spacing`, and `text-decoration` and
+continue from the next page's content origin. Top spacing applies to the first
+fragment and bottom spacing to the last. A single indivisible text/image band
+taller than an empty page fails instead of looping or overflowing.
+
+## CSS Box Model, Typography, and Flex Layout
+
+- **Length units**: `pt`, `in` (`72pt`), `cm` (`72/2.54 pt`), and `mm`
+  (`72/25.4 pt`) convert using CSS Values & Units Level 3 physical ratios.
+  Unitless numbers and `px` map `1:1` to PDF points for backward compatibility.
+  Non-finite values (`NaN`, `±Inf`) are rejected.
+- **Spacing & visibility**: `margin` and `padding` support 1-, 2-, 3-, and
+  4-value CSS shorthands as well as per-side overrides (including explicit `0`
+  overrides and horizontal `margin: auto` centering/right-alignment). Elements
+  with `display: none` are excluded from document flow, flex containers, and
+  keep-with-next lookahead with zero height and zero margins.
+- **Typography**: `line-height` accepts unitless multipliers, percentages, and
+  explicit length units (`pt`, `px`, `mm`, `cm`, `in`) on both flow blocks and
+  table cells. `text-transform` (`uppercase`, `lowercase`, `capitalize` using
+  Unicode titlecase), `text-decoration` (`underline`, `line-through`), and
+  `letter-spacing` apply consistently across measurement, wrapping, clipping,
+  badges, multi-page continuation, and table cells. For built-in non-UTF8 PDF
+  fonts (CP-1252 single-byte encoding), spacing and hard-breaking operate on
+  single bytes rather than UTF-8 runes to preserve non-ASCII glyphs (`äöüß€`).
+- **Font families**: Comma-separated CSS `font-family` fallback lists (including
+  quoted names and generic keywords `sans-serif`, `serif`, `monospace`) resolve
+  to the primary PDF family before calling `gofpdf.SetFont`.
+- **Flex rows**: `display: flex` arranges visible element children horizontally
+  in a single row, ignoring HTML whitespace-only text nodes and `display: none`
+  children, with support for `gap`, `justify-content` (`flex-start`, `center`,
+  `flex-end`, `space-between`, `space-around`, `space-evenly`), `align-items`
+  (`flex-start`, `center`, `flex-end`), and explicit child widths.
+- **Tables & borders**: `border-collapse: separate` with `border-spacing`
+  accounts for inter-row and outer spacing identically during rendering,
+  `MeasureTableHeight`, and pagination. Per-side borders temporarily use square
+  (`"square"`) line caps so adjacent perpendicular hairlines meet cleanly at
+  corners and immediately restore `"butt"` caps to prevent state leakage.
+
+## Paged Media Margin Boxes & Running Elements
+
+`@page` and `@page :first` support all six standard margin boxes (`@top-left`,
+`@top-center`, `@top-right`, `@bottom-left`, `@bottom-center`, `@bottom-right`),
+ignoring CSS comments (`/* ... */`) and unsupported named page preludes.
+
+- Text margin boxes evaluate string literals (with single-pass CSS backslash
+  unescaping), `counter(page)`, and `counter(pages)` after the total page count
+  is finalized, honoring `font-family`, `font-size`, `font-weight`,
+  `font-style`, `color`, `text-align`, `padding-top`, `padding-bottom`,
+  `border-top`, and `border-bottom`.
+- `content: none` inside `@page :first` suppresses the corresponding slot
+  inherited from `@page` on page 1.
+- Running elements (`position: running(name)` referenced via
+  `content: element(name)`) are compiled once into reusable PDF Form XObjects
+  and stamped once per matching slot on each page without duplicating previously
+  registered running elements.
 
 ## Semantic Verification
 

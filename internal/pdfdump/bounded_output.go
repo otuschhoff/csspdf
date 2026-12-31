@@ -33,8 +33,16 @@ func (e *InspectionLimitError) Is(target error) bool {
 	return target == limitmarker.ErrExceeded
 }
 
+const (
+	defaultInputLimitBytes        = 128 << 20
+	defaultDecompressedLimitBytes = 64 << 20
+	dumpRuleWidth                 = 80
+	maxInlineDictPreviewBytes     = 500
+	maxPrintedDictBytes           = 2000
+)
+
 func defaultLimits() Limits {
-	return Limits{InputBytes: 128 << 20, DecompressedBytes: 64 << 20}
+	return Limits{InputBytes: defaultInputLimitBytes, DecompressedBytes: defaultDecompressedLimitBytes}
 }
 
 // DumpPDF reads a PDF file and prints its structure with bounded parsing.
@@ -87,14 +95,14 @@ func (d *boundedDumper) dump(pdfPath string) error {
 		return err
 	}
 	fmt.Fprintf(d.out, "PDF Stream Dump: %s\n", pdfPath)
-	fmt.Fprintln(d.out, strings.Repeat("=", 80))
+	fmt.Fprintln(d.out, strings.Repeat("=", dumpRuleWidth))
 	matches := objRe.FindAllSubmatch(data, -1)
 	for _, match := range matches {
 		if err := d.dumpObject(match); err != nil {
 			return err
 		}
 	}
-	fmt.Fprintln(d.out, "\n"+strings.Repeat("=", 80))
+	fmt.Fprintln(d.out, "\n"+strings.Repeat("=", dumpRuleWidth))
 	fmt.Fprintf(d.out, "Total objects processed: %d\n", len(matches))
 	return nil
 }
@@ -129,10 +137,10 @@ func (d *boundedDumper) dumpObject(match [][]byte) error {
 func (d *boundedDumper) dumpObjectWithoutStream(objNum string, objBody []byte) {
 	dictBody := strings.TrimSpace(string(objBody))
 	optional := isOptionalObject(dictBody)
-	if len(dictBody) > 500 {
-		dictBody = dictBody[:500] + "..."
+	if len(dictBody) > maxInlineDictPreviewBytes {
+		dictBody = dictBody[:maxInlineDictPreviewBytes] + "..."
 	}
-	if !isBinaryContent([]byte(dictBody)) && len(dictBody) < 2000 {
+	if !isBinaryContent([]byte(dictBody)) && len(dictBody) < maxPrintedDictBytes {
 		fmt.Fprintf(d.out, "\n%s\n", objectHeader(objNum, optional))
 		fmt.Fprintln(d.out, "  Kind: no stream")
 		fmt.Fprintln(d.out, indentLines(formatDictionary(dictBody), "  "))

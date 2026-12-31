@@ -164,12 +164,13 @@ const (
 
 func (tr *TableRenderer) expandRowPreferredWidths(cells []CellDef, preferred []float64, padding float64) {
 	columnIndex := 0
-	for _, cell := range cells {
+	for i := range cells {
+		cell := &cells[i]
 		span := normalizedColspan(cell.Colspan)
 		if columnIndex >= len(preferred) || columnIndex+span > len(preferred) {
 			break
 		}
-		required := tr.measureNoWrapCellRequiredWidth(&cell, padding)
+		required := tr.measureNoWrapCellRequiredWidth(cell, padding)
 		if !cell.NoWrap {
 			required = math.Min(required*wrappingColumnWidthRatio, maxWrappingColumnWidth)
 		}
@@ -202,15 +203,17 @@ func (tr *TableRenderer) enforceNoWrapColumnWidths(table *TableDef, widths []flo
 
 func (tr *TableRenderer) noWrapRequirements(table *TableDef, count int, padding float64) ([]float64, []bool) {
 	required, selected := make([]float64, count), make([]bool, count)
-	for _, row := range table.Rows {
+	for rowIdx := range table.Rows {
+		row := &table.Rows[rowIdx]
 		columnIndex := 0
-		for _, cell := range row.Cells {
+		for cellIdx := range row.Cells {
 			if columnIndex >= count {
 				break
 			}
+			cell := &row.Cells[cellIdx]
 			span := normalizedColspan(cell.Colspan)
 			if span == 1 {
-				required[columnIndex] = math.Max(required[columnIndex], tr.measureNoWrapCellRequiredWidth(&cell, padding))
+				required[columnIndex] = math.Max(required[columnIndex], tr.measureNoWrapCellRequiredWidth(cell, padding))
 				selected[columnIndex] = selected[columnIndex] || cell.NoWrap
 			}
 			columnIndex += span
@@ -288,23 +291,24 @@ func (tr *TableRenderer) measureNoWrapCellRequiredWidth(cell *CellDef, padding f
 	if cell.Value != nil {
 		text = tr.formatCellValue(cell)
 	}
-	maximum := tr.maxLineWidthNoWrap(text)
+	text = applyTextTransform(text, cell.TextTransform)
+	maximum := tr.maxLineWidthNoWrap(text, cell.LetterSpacing)
 	if cell.SubText != "" {
 		face := firstNonEmpty(cell.SubFontFace, cell.FontFace, defaultTableFontFace)
 		size := cell.SubFontSize
 		if size <= 0 {
-			size = 7
+			size = defaultSmallFontSize
 		}
 		tr.pdf.SetFont(normalizeTableFontFace(face), "", size)
-		maximum = math.Max(maximum, tr.maxLineWidthNoWrap(cell.SubText))
+		maximum = math.Max(maximum, tr.maxLineWidthNoWrap(cell.SubText, 0))
 	}
 	return maximum + left + right
 }
 
-func (tr *TableRenderer) maxLineWidthNoWrap(text string) float64 {
+func (tr *TableRenderer) maxLineWidthNoWrap(text string, letterSpacing float64) float64 {
 	maximum := 0.0
 	for line := range strings.SplitSeq(tr.normalizeTableTextForCurrentFont(text), "\n") {
-		maximum = math.Max(maximum, tr.pdf.GetStringWidth(line))
+		maximum = math.Max(maximum, measureSpacedLineWidth(tr.pdf, line, letterSpacing))
 	}
 	return maximum
 }
@@ -345,19 +349,21 @@ func (tr *TableRenderer) measureCellHeight(cell *CellDef, width, padding float64
 	if cell.Value != nil {
 		text = tr.formatCellValue(cell)
 	}
+	text = applyTextTransform(text, cell.TextTransform)
 	lines := tr.wrapTextLines(text, contentWidth, cell.NoWrap)
-	lineHeight, height := fontSize*lineHeightMultiplier, top+float64(len(lines))*fontSize*lineHeightMultiplier
+	lineHeight := resolvedCellLineHeight(cell, fontSize, lineHeightMultiplier)
+	height := top + float64(len(lines))*lineHeight
 	if cell.SubText != "" {
 		size := cell.SubFontSize
 		if size <= 0 {
-			size = 7
+			size = defaultSmallFontSize
 		}
-		tr.pdf.SetFont(firstNonEmpty(cell.SubFontFace, "Helvetica"), "", size)
+		tr.pdf.SetFont(normalizeTableFontFace(firstNonEmpty(cell.SubFontFace, defaultTableFontFace)), "", size)
 		subLines := tr.wrapTextLines(cell.SubText, contentWidth, cell.NoWrap)
 		if len(subLines) > 0 && len(lines) > 0 {
 			height += lineHeight
 		}
-		height += float64(len(subLines)) * size * 1.2
+		height += float64(len(subLines)) * size * defaultSubTextLineHeight
 	}
 	return height + bottom
 }

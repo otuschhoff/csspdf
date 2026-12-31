@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -33,7 +34,7 @@ func BenchmarkRenderWorkloads(b *testing.B) {
 	}
 	b.Run("concurrent-independent", func(b *testing.B) {
 		input := benchmarkLayeredDocument(fixedNow)
-		var outputBytes, pages int64
+		var outputBytes, pages atomic.Int64
 		b.ReportAllocs()
 		b.ResetTimer()
 		b.RunParallel(func(pb *testing.PB) {
@@ -42,12 +43,12 @@ func BenchmarkRenderWorkloads(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				outputBytes = int64(len(pdf))
-				pages = int64(len(benchmarkPagePattern.FindAll(pdf, -1)))
+				outputBytes.Store(int64(len(pdf)))
+				pages.Store(int64(len(benchmarkPagePattern.FindAll(pdf, -1))))
 			}
 		})
-		b.ReportMetric(float64(outputBytes), "output-B")
-		b.ReportMetric(float64(pages), "pages")
+		b.ReportMetric(float64(outputBytes.Load()), "output-B")
+		b.ReportMetric(float64(pages.Load()), "pages")
 	})
 }
 

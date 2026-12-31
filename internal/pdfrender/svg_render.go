@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -11,6 +12,9 @@ import (
 )
 
 func (e *PDFTextEngine) layoutSVGNode(node *pdfdom.ElemSVG, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
+	if isDisplayNone(node) {
+		return &textPlan{style: parentStyle, box: box, children: []*textPlan{}}, PDFTextMetrics{}, nil
+	}
 	style := parentStyle.Merge(node.ElementStyle())
 	doc, err := e.parseSVGCached(node.RawMarkup)
 	if err != nil {
@@ -98,7 +102,7 @@ func resolveSVGDimensions(node *pdfdom.ElemSVG, doc *svgpdf.Document, availableW
 	return width, height, marginTop, marginBottom, nil
 }
 
-func (e *PDFTextEngine) renderPlanSVG(plan *textPlan, shiftY float64) error {
+func (e *PDFTextEngine) renderPlanSVG(ctx context.Context, plan *textPlan, shiftY float64) error {
 	if plan.svgDoc == nil || plan.svgWidth <= 0 || plan.svgHeight <= 0 {
 		return nil
 	}
@@ -111,15 +115,14 @@ func (e *PDFTextEngine) renderPlanSVG(plan *textPlan, shiftY float64) error {
 	if !ok {
 		e.svgSeq++
 		opts := svgpdf.Options{
-			Context:      e.ctx,
 			Limits:       e.svgLimits,
 			TemplateName: fmt.Sprintf("InlineSVG-%d", e.svgSeq),
-			DefaultFont:  svgpdf.FontSelection{Family: e.defaultStyle.FontFace, Style: e.defaultStyle.FontStyle},
+			DefaultFont:  svgpdf.FontSelection{Family: normalizeCSSFontFamily(e.defaultStyle.FontFace), Style: e.defaultStyle.FontStyle},
 			ResolveFont:  svgFontResolver(e.defaultStyle),
 			ImageLoader:  svgImageLoader(e.imageLoader),
 		}
 		var err error
-		tpl, err = svgpdf.CreateTemplate(e.pdf, plan.svgDoc, opts)
+		tpl, err = svgpdf.CreateTemplate(ctx, e.pdf, plan.svgDoc, opts)
 		if err != nil {
 			return fmt.Errorf("render inline svg: %w", err)
 		}
@@ -136,10 +139,7 @@ func (e *PDFTextEngine) renderPlanSVG(plan *textPlan, shiftY float64) error {
 }
 
 func svgFontResolver(defaultStyle PDFTextStyle) svgpdf.FontResolver {
-	baseFamily := defaultStyle.FontFace
-	if baseFamily == "" {
-		baseFamily = "Helvetica"
-	}
+	baseFamily := normalizeCSSFontFamily(defaultStyle.FontFace)
 	return func(_, weight, style string) (svgpdf.FontSelection, bool) {
 		pdfStyle := svgFontStyleCode(weight, style)
 		if isCorePDFFont(baseFamily) {

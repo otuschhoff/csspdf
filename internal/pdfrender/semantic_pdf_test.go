@@ -2,6 +2,7 @@ package pdfrender
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -20,10 +21,10 @@ import (
 func TestSemanticPDFPreservesSectionPlacement(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	layout.PDF.SetCompression(false)
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{textDiv(t, "FIRST")}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{textDiv(t, "FIRST")}); err != nil {
 		t.Fatalf("render first section: %v", err)
 	}
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{textDiv(t, "SECOND")}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{textDiv(t, "SECOND")}); err != nil {
 		t.Fatalf("render second section: %v", err)
 	}
 	pdfBytes := outputLayoutPDF(t, layout)
@@ -47,7 +48,7 @@ func TestSemanticPDFHonorsExplicitBreakAndSubsequentPageMargin(t *testing.T) {
 	layout.PDF.SetCompression(false)
 	first := textDiv(t, "FIRST-PAGE")
 	first.SetAttribute("breakAfter", "page")
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{first, textDiv(t, "SECOND-PAGE")}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{first, textDiv(t, "SECOND-PAGE")}); err != nil {
 		t.Fatalf("render explicit break: %v", err)
 	}
 	pages := validateAndExtractPDF(t, outputLayoutPDF(t, layout), 2)
@@ -68,7 +69,7 @@ func TestSemanticPDFRunningFooterPersistsAcrossPages(t *testing.T) {
 	for line := range 80 {
 		fmt.Fprintf(&text, "FOOTER-LINE-%03d\n", line)
 	}
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{footer, textDiv(t, text.String())}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{footer, textDiv(t, text.String())}); err != nil {
 		t.Fatalf("render running footer document: %v", err)
 	}
 	if layout.runningFooterTemplate == nil || layout.totalPages < 2 {
@@ -86,7 +87,7 @@ func TestSemanticPDFValidatesPaginatedTableAndText(t *testing.T) {
 	layout := newFlowTestLayout(t)
 	layout.PDF.SetCompression(false)
 	table := paginationTestTable(t, make([]float64, 100))
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{table}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{table}); err != nil {
 		t.Fatalf("render table: %v", err)
 	}
 	pdfBytes := outputLayoutPDF(t, layout)
@@ -115,7 +116,7 @@ func TestSemanticPDFValidatesLongTextContinuation(t *testing.T) {
 		}
 		fmt.Fprintf(&text, "SEMANTIC-%03d", line)
 	}
-	if err := RenderDocTemplateFlow(layout, []pdfdom.PDFElementNode{textDiv(t, text.String())}); err != nil {
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{textDiv(t, text.String())}); err != nil {
 		t.Fatalf("render long text: %v", err)
 	}
 	pdfBytes := outputLayoutPDF(t, layout)

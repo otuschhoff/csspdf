@@ -18,15 +18,16 @@ import (
 // template/stylesheet configuration can be rendered concurrently across many
 // payloads without repeating compilation.
 type CompiledAssets struct {
-	input       RenderInput
-	limits      RenderLimits
-	assets      Assets
-	prepared    *flowrender.PreparedFlow
-	fonts       []pdfrender.FontRegistration
-	i18n        *i18n.I18n
-	defaultPage templateload.PageSettings
-	firstPage   templateload.PageSettings
-	marginBoxes []templateload.PageMarginBoxRule
+	input             RenderInput
+	limits            RenderLimits
+	assets            Assets
+	prepared          *flowrender.PreparedFlow
+	fonts             []pdfrender.FontRegistration
+	i18n              *i18n.I18n
+	defaultPage       templateload.PageSettings
+	firstPage         templateload.PageSettings
+	marginBoxes       []templateload.PageMarginBoxRule
+	pageNumberDefined bool
 }
 
 // CompileAssets compiles HTML templates, CSS rules, @page settings, i18n, and
@@ -60,8 +61,8 @@ func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAsse
 }
 
 func compileAssetsInternal(ctx context.Context, input RenderInput, limits RenderLimits) (*CompiledAssets, error) {
-	builder := &artifactBuilder{ctx: ctx, input: input, limits: limits, warnf: warningFunc(input)}
-	assets, err := builder.prepareAssets()
+	builder := &artifactBuilder{input: input, limits: limits, warnf: warningFunc(input)}
+	assets, err := builder.prepareAssets(ctx)
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}
@@ -92,15 +93,16 @@ func compileAssetsInternal(ctx context.Context, input RenderInput, limits Render
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
 	}
 	return &CompiledAssets{
-		input:       input,
-		limits:      limits,
-		assets:      assets,
-		prepared:    prepared,
-		fonts:       fonts,
-		i18n:        i18nInst,
-		defaultPage: defaultPage,
-		firstPage:   firstPage,
-		marginBoxes: templateload.ParsePageMarginBoxes(assets.CSS),
+		input:             input,
+		limits:            limits,
+		assets:            assets,
+		prepared:          prepared,
+		fonts:             fonts,
+		i18n:              i18nInst,
+		defaultPage:       defaultPage,
+		firstPage:         firstPage,
+		marginBoxes:       templateload.ParsePageMarginBoxes(assets.CSS),
+		pageNumberDefined: isPageNumberTemplateDefined(assets),
 	}, nil
 }
 
@@ -149,7 +151,7 @@ func (c *CompiledAssets) RenderToBytesContext(ctx context.Context, sourceData an
 func (c *CompiledAssets) buildArtifact(ctx context.Context, sourceData any) (*renderArtifact, error) {
 	input := c.input
 	input.SourceData = sourceData
-	builder := &artifactBuilder{ctx: ctx, input: input, limits: c.limits, warnf: warningFunc(input)}
+	builder := &artifactBuilder{input: input, limits: c.limits, warnf: warningFunc(input)}
 
 	layout, err := newRenderLayout(ctx, input, c.limits, c.defaultPage, c.firstPage, c.i18n, c.fonts)
 	if err != nil {
@@ -162,5 +164,5 @@ func (c *CompiledAssets) buildArtifact(ctx context.Context, sourceData any) (*re
 	if err != nil {
 		return nil, err
 	}
-	return builder.renderArtifactWithPrepared(layout, c.assets, c.prepared, sourceObj)
+	return builder.renderArtifactWithPrepared(ctx, layout, c.assets, c.prepared, sourceObj, c.pageNumberDefined)
 }

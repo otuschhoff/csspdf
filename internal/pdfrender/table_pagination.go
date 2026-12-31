@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
@@ -8,7 +9,7 @@ import (
 
 const tableCursorGap = 5.0
 
-func (state *docFlowState) renderPaginatedTable(node *pdfdom.ElemTable, initial *TableDef, initialX, initialY float64) error {
+func (state *docFlowState) renderPaginatedTable(ctx context.Context, node *pdfdom.ElemTable, initial *TableDef, initialX, initialY float64) error {
 	headerCount := leadingHeaderRowCount(initial.Rows)
 	dataIndex := headerCount
 	if dataIndex == len(initial.Rows) {
@@ -20,7 +21,7 @@ func (state *docFlowState) renderPaginatedTable(node *pdfdom.ElemTable, initial 
 	xPos, yPos := initialX, initialY
 
 	for dataIndex < len(tableDef.Rows) {
-		nextIndex, advanced, err := state.renderPaginatedTableStep(node, &tableDef, &xPos, &yPos, headerCount, dataIndex, firstFragment)
+		nextIndex, advanced, err := state.renderPaginatedTableStep(ctx, node, &tableDef, &xPos, &yPos, headerCount, dataIndex, firstFragment)
 		if err != nil {
 			return err
 		}
@@ -30,7 +31,7 @@ func (state *docFlowState) renderPaginatedTable(node *pdfdom.ElemTable, initial 
 		dataIndex = nextIndex
 		firstFragment = false
 		if dataIndex < len(tableDef.Rows) {
-			tableDef, xPos, yPos, err = state.nextTablePage(node)
+			tableDef, xPos, yPos, err = state.nextTablePage(ctx, node)
 			if err != nil {
 				return err
 			}
@@ -42,7 +43,7 @@ func (state *docFlowState) renderPaginatedTable(node *pdfdom.ElemTable, initial 
 	return nil
 }
 
-func (state *docFlowState) renderPaginatedTableStep(node *pdfdom.ElemTable, tableDef **TableDef, xPos, yPos *float64, headerCount, dataIndex int, firstFragment bool) (int, bool, error) {
+func (state *docFlowState) renderPaginatedTableStep(ctx context.Context, node *pdfdom.ElemTable, tableDef **TableDef, xPos, yPos *float64, headerCount, dataIndex int, firstFragment bool) (int, bool, error) {
 	rowHeights, err := state.layout.tableRenderer.resolvedRowHeights(*tableDef)
 	if err != nil {
 		return dataIndex, false, fmt.Errorf("failed to measure table rows: %w", err)
@@ -50,7 +51,7 @@ func (state *docFlowState) renderPaginatedTableStep(node *pdfdom.ElemTable, tabl
 	available := state.layout.CurrentFlowBottom() - *yPos - (*tableDef).MarginBottom - tableCursorGap
 	fragmentRows, end, baseHeight := selectTableFragment(*tableDef, rowHeights, headerCount, dataIndex, available, firstFragment)
 	if state.shouldDeferTableToNextPage(node, *tableDef, rowHeights, end, dataIndex, firstFragment) {
-		nextTable, nextX, nextY, pageErr := state.nextTablePage(node)
+		nextTable, nextX, nextY, pageErr := state.nextTablePage(ctx, node)
 		if pageErr != nil {
 			return dataIndex, false, pageErr
 		}
@@ -60,7 +61,7 @@ func (state *docFlowState) renderPaginatedTableStep(node *pdfdom.ElemTable, tabl
 	if end == dataIndex {
 		return dataIndex, false, fmt.Errorf("table row %d height %.2f exceeds available content height %.2f with repeated headers", dataIndex, rowHeights[dataIndex], available-baseHeight)
 	}
-	if err := state.renderTableFragment(*tableDef, fragmentRows, *xPos, *yPos, firstFragment); err != nil {
+	if err := state.renderTableFragment(ctx, *tableDef, fragmentRows, *xPos, *yPos, firstFragment); err != nil {
 		return dataIndex, false, fmt.Errorf("failed to render table fragment beginning at row %d: %w", dataIndex, err)
 	}
 	return end, true, nil
@@ -80,37 +81,38 @@ func (state *docFlowState) shouldDeferTableToNextPage(node *pdfdom.ElemTable, ta
 	return tableTotalHeight(table, rowHeights) <= fullPageAvailable
 }
 
-func (state *docFlowState) renderTableFragment(table *TableDef, rows []RowDef, x, y float64, first bool) error {
+func (state *docFlowState) renderTableFragment(ctx context.Context, table *TableDef, rows []RowDef, x, y float64, first bool) error {
 	fragment := *table
 	fragment.Rows = rows
 	if !first {
 		fragment.Title = ""
 	}
 	state.layout.PDF.SetXY(x, y)
-	return state.layout.tableRenderer.RenderTable(&fragment)
+	return state.layout.tableRenderer.RenderTable(ctx, &fragment)
 }
 
-func (state *docFlowState) nextTablePage(node *pdfdom.ElemTable) (*TableDef, float64, float64, error) {
-	if err := state.nextPage(); err != nil {
+func (state *docFlowState) nextTablePage(ctx context.Context, node *pdfdom.ElemTable) (*TableDef, float64, float64, error) {
+	if err := state.nextPage(ctx); err != nil {
 		return nil, 0, 0, err
 	}
 	return state.rebuildTableForCurrentPage(node)
 }
 
 func selectTableFragment(table *TableDef, rowHeights []float64, headerCount, dataIndex int, available float64, firstFragment bool) ([]RowDef, int, float64) {
-	baseHeight := 0.0
+	cellSpacing := tableCellSpacing(table)
+	baseHeight := cellSpacing
 	if firstFragment && table.Title != "" {
-		baseHeight = defaultTableFontSize + 10
+		baseHeight += defaultTableFontSize + defaultTableFontSize
 	}
 	rows := append([]RowDef(nil), table.Rows[:headerCount]...)
 	for index := range headerCount {
-		baseHeight += rowHeights[index]
+		baseHeight += rowHeights[index] + cellSpacing
 	}
 	end := dataIndex
 	used := baseHeight
-	for end < len(table.Rows) && used+rowHeights[end] <= available {
+	for end < len(table.Rows) && used+rowHeights[end]+cellSpacing <= available {
 		rows = append(rows, table.Rows[end])
-		used += rowHeights[end]
+		used += rowHeights[end] + cellSpacing
 		end++
 	}
 	return rows, end, baseHeight
@@ -138,10 +140,8 @@ func leadingHeaderRowCount(rows []RowDef) int {
 func tableTotalHeight(table *TableDef, rowHeights []float64) float64 {
 	total := 0.0
 	if table != nil && table.Title != "" {
-		total += defaultTableFontSize + 10
+		total += defaultTableFontSize + defaultTableFontSize
 	}
-	for _, h := range rowHeights {
-		total += h
-	}
+	total += tableRowsHeightWithSpacing(rowHeights, tableCellSpacing(table))
 	return total
 }

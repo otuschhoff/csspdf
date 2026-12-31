@@ -178,7 +178,7 @@ func applyPageRuleDeclaration(override *pageSettingsOverride, decl *css.Declarat
 			return err
 		}
 		override.sizeSet, override.width, override.height = true, width, height
-	case "margin":
+	case cssPropMargin:
 		top, right, bottom, left, err := parseCSSMarginShorthand(value, parseLength)
 		if err != nil {
 			return err
@@ -193,10 +193,10 @@ func applyPageRuleDeclaration(override *pageSettingsOverride, decl *css.Declarat
 
 func applyIndividualPageMargin(override *pageSettingsOverride, property, value string, parseLength func(string) (float64, bool)) error {
 	setters := map[string]func(float64){
-		"margin-top":    func(value float64) { override.topSet, override.top = true, value },
-		"margin-right":  func(value float64) { override.rightSet, override.right = true, value },
-		"margin-bottom": func(value float64) { override.bottomSet, override.bottom = true, value },
-		"margin-left":   func(value float64) { override.leftSet, override.left = true, value },
+		cssPropMarginTop:    func(value float64) { override.topSet, override.top = true, value },
+		cssPropMarginRight:  func(value float64) { override.rightSet, override.right = true, value },
+		cssPropMarginBottom: func(value float64) { override.bottomSet, override.bottom = true, value },
+		cssPropMarginLeft:   func(value float64) { override.leftSet, override.left = true, value },
 	}
 	setter, ok := setters[property]
 	if !ok {
@@ -267,15 +267,20 @@ func (value pageSizeValue) resolve(raw string) (float64, float64, error) {
 	return value.width, value.height, nil
 }
 
+const (
+	marginShorthandThree = 3
+	marginShorthandMax   = 4
+)
+
 func parseCSSMarginShorthand(raw string, parseLength func(string) (float64, bool)) (float64, float64, float64, float64, error) {
 	parts := strings.Fields(strings.TrimSpace(raw))
-	if len(parts) == 0 || len(parts) > 4 {
+	if len(parts) == 0 || len(parts) > marginShorthandMax {
 		return 0, 0, 0, 0, fmt.Errorf("invalid @page margin value %q", raw)
 	}
 
 	values := make([]float64, 0, len(parts))
 	for _, part := range parts {
-		value, err := parseCSSPageLength(part, "margin", parseLength)
+		value, err := parseCSSPageLength(part, cssPropMargin, parseLength)
 		if err != nil {
 			return 0, 0, 0, 0, err
 		}
@@ -287,7 +292,7 @@ func parseCSSMarginShorthand(raw string, parseLength func(string) (float64, bool
 		return values[0], values[0], values[0], values[0], nil
 	case 2:
 		return values[0], values[1], values[0], values[1], nil
-	case 3:
+	case marginShorthandThree:
 		return values[0], values[1], values[2], values[1], nil
 	default:
 		return values[0], values[1], values[2], values[3], nil
@@ -316,11 +321,12 @@ func ParseRunningFooterName(cssText string) (string, bool) {
 	if strings.TrimSpace(cssText) == "" {
 		return "", false
 	}
-	runningMatch := runningFooterRe.FindStringSubmatch(strings.ToLower(cssText))
+	cleaned := strings.ToLower(stripCSSComments(cssText))
+	runningMatch := runningFooterRe.FindStringSubmatch(cleaned)
 	if len(runningMatch) < 2 {
 		return "", false
 	}
-	elementMatch := pageElementRe.FindStringSubmatch(strings.ToLower(cssText))
+	elementMatch := pageElementRe.FindStringSubmatch(cleaned)
 	if len(elementMatch) < 2 {
 		return "", false
 	}

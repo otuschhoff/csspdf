@@ -3,6 +3,7 @@ package svgpdf
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	// Register GIF, JPEG, and PNG decoders for image.DecodeConfig dimension checks.
@@ -118,15 +119,20 @@ func (r *renderer) loadSVGImage(href string) (ImageResource, bool, error) {
 }
 
 func decodeDataURIImage(uri string, maxBytes int64) (ImageResource, error) {
-	comma := strings.IndexByte(uri, ',')
-	if comma < 0 {
-		return ImageResource{}, fmt.Errorf("malformed data URI")
+	const dataPrefix = "data:"
+	trimmed := strings.TrimSpace(uri)
+	if len(trimmed) < len(dataPrefix) || !strings.EqualFold(trimmed[:len(dataPrefix)], dataPrefix) {
+		return ImageResource{}, errors.New("malformed data URI")
 	}
-	meta := strings.ToLower(uri[5:comma])
+	comma := strings.IndexByte(trimmed, ',')
+	if comma < len(dataPrefix) {
+		return ImageResource{}, errors.New("malformed data URI")
+	}
+	meta := strings.ToLower(trimmed[len(dataPrefix):comma])
 	if !strings.Contains(meta, ";base64") {
-		return ImageResource{}, fmt.Errorf("only base64 data URI images are supported")
+		return ImageResource{}, errors.New("only base64 data URI images are supported")
 	}
-	payload := strings.TrimSpace(uri[comma+1:])
+	payload := strings.TrimSpace(trimmed[comma+1:])
 	if int64(base64.StdEncoding.DecodedLen(len(payload))) > maxBytes {
 		return ImageResource{}, fmt.Errorf("data URI image exceeds limit %d bytes", maxBytes)
 	}
@@ -136,7 +142,7 @@ func decodeDataURIImage(uri string, maxBytes int64) (ImageResource, error) {
 	}
 	imgType, ok := sniffImageType(data)
 	if !ok {
-		return ImageResource{}, fmt.Errorf("unsupported image format (must be PNG, JPEG, or GIF)")
+		return ImageResource{}, errors.New("unsupported image format (must be PNG, JPEG, or GIF)")
 	}
 	return ImageResource{Name: "data-uri", Type: imgType, Data: data}, nil
 }

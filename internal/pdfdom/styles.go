@@ -1,5 +1,18 @@
 package pdfdom
 
+const (
+	tagDiv         = "div"
+	tagSpan        = "span"
+	tagImg         = "img"
+	tagSVG         = "svg"
+	tagUseTemplate = "use-template"
+
+	defaultH1FontSize = 20
+	defaultH2FontSize = 16
+	defaultH3FontSize = 12
+	defaultLineHeight = 1.2
+)
+
 // TextAlign controls horizontal text alignment inside a bounding box.
 type TextAlign string
 
@@ -59,6 +72,7 @@ func mergeTextTypography(dst, src *PDFTextStyle) {
 	}
 	if src.FontStyleSet {
 		dst.FontStyle = src.FontStyle
+		dst.FontStyleSet = true
 	}
 	if src.FontSize > 0 {
 		dst.FontSize = src.FontSize
@@ -132,7 +146,7 @@ func (base PDFTextStyle) withDefaults() PDFTextStyle {
 		base.Align = TextAlignLeft
 	}
 	if base.LineHeight <= 0 {
-		base.LineHeight = 1.2
+		base.LineHeight = defaultLineHeight
 	}
 	return base
 }

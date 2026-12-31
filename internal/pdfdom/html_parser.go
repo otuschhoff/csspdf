@@ -89,7 +89,7 @@ func htmlBuildRootElement(node *html.Node, options ParseOptions) (PDFElementNode
 	var element PDFElementNode
 	var err error
 	switch node.Data {
-	case "div", "header", "footer":
+	case tagDiv, "header", "footer":
 		element, err = htmlBuildSectionDiv(node, options)
 	case "p":
 		element, err = htmlBuildParagraph(node, nil, options)
@@ -97,11 +97,11 @@ func htmlBuildRootElement(node *html.Node, options ParseOptions) (PDFElementNode
 		element, err = htmlBuildHeadingWithInherited(node, nil, options)
 	case "table":
 		element, err = htmlBuildTable(node, options)
-	case "img":
+	case tagImg:
 		element = htmlBuildImage(node)
-	case "svg":
+	case tagSVG:
 		element, err = htmlBuildSVG(node)
-	case "use-template":
+	case tagUseTemplate:
 		element = htmlBuildUseTemplate(node)
 	case "create-template":
 		element, err = htmlBuildCreateTemplate(node, options)
@@ -177,21 +177,21 @@ func htmlAppendInlineSectionChild(div *ElemDiv, child *html.Node, style *PDFText
 		return true, div.Add(element)
 	}
 	switch child.Data {
-	case "span":
+	case tagSpan:
 		span, err := htmlBuildSpanWithInherited(child, style, options)
 		if err != nil {
 			return true, wrapHTMLNodeError(child, err)
 		}
 		return true, div.Add(span)
-	case "img":
+	case tagImg:
 		return true, div.Add(htmlBuildImage(child))
-	case "svg":
+	case tagSVG:
 		svg, err := htmlBuildSVG(child)
 		if err != nil {
 			return true, wrapHTMLNodeError(child, err)
 		}
 		return true, div.Add(svg)
-	case "use-template":
+	case tagUseTemplate:
 		return true, div.Add(htmlBuildUseTemplate(child))
 	case "br":
 		return true, div.Add(NewElemBr())
@@ -203,7 +203,7 @@ func htmlBuildNestedBlock(node *html.Node, style *PDFTextStyle, options ParseOpt
 	var element PDFElementNode
 	var err error
 	switch node.Data {
-	case "div", "header", "footer":
+	case tagDiv, "header", "footer":
 		element, err = htmlBuildSectionDivWithInherited(node, style, options)
 	case "p":
 		element, err = htmlBuildParagraph(node, style, options)
@@ -305,19 +305,19 @@ func htmlAppendHeadingChild(heading PDFElementNode, child *html.Node, style *PDF
 		return addHeadingChild(heading, element)
 	}
 	switch child.Data {
-	case "span":
+	case tagSpan:
 		span, err := htmlBuildSpanWithInherited(child, style, options)
 		if err != nil {
 			return false, wrapHTMLNodeError(child, err)
 		}
 		return addHeadingChild(heading, span)
-	case "svg":
+	case tagSVG:
 		svg, err := htmlBuildSVG(child)
 		if err != nil {
 			return false, wrapHTMLNodeError(child, err)
 		}
 		return addHeadingChild(heading, svg)
-	case "img":
+	case tagImg:
 		return addHeadingChild(heading, htmlBuildImage(child))
 	case "br":
 		return addHeadingChild(heading, NewElemBr())
@@ -373,15 +373,15 @@ func htmlAppendParagraphElem(paragraph *ElemDiv, child *html.Node, style *PDFTex
 		return paragraph.Add(element)
 	}
 	switch child.Data {
-	case "span":
+	case tagSpan:
 		span, err := htmlBuildSpanWithInherited(child, style, options)
 		if err != nil {
 			return wrapHTMLNodeError(child, err)
 		}
 		return paragraph.Add(span)
-	case "img":
+	case tagImg:
 		return paragraph.Add(htmlBuildImage(child))
-	case "svg":
+	case tagSVG:
 		svg, err := htmlBuildSVG(child)
 		if err != nil {
 			return wrapHTMLNodeError(child, err)
@@ -389,11 +389,16 @@ func htmlAppendParagraphElem(paragraph *ElemDiv, child *html.Node, style *PDFTex
 		return paragraph.Add(svg)
 	case "br":
 		return paragraph.Add(NewElemBr())
-	case "use-template":
+	case tagUseTemplate:
 		return paragraph.Add(htmlBuildUseTemplate(child))
 	}
 	return nil
 }
+
+const (
+	maxNodeSnippetLen   = 160
+	nodeSnippetEllipsis = "..."
+)
 
 func wrapHTMLNodeError(n *html.Node, err error) error {
 	return fmt.Errorf("%w in %s", err, htmlNodeSnippet(n))
@@ -408,8 +413,8 @@ func htmlNodeSnippet(n *html.Node) string {
 		return fmt.Sprintf("<%s>", n.Data)
 	}
 	snippet := strings.TrimSpace(buf.String())
-	if len(snippet) > 160 {
-		snippet = snippet[:157] + "..."
+	if len(snippet) > maxNodeSnippetLen {
+		snippet = snippet[:maxNodeSnippetLen-len(nodeSnippetEllipsis)] + nodeSnippetEllipsis
 	}
 	return snippet
 }
@@ -433,7 +438,8 @@ func mergeDeclaredTextStyles(base, override *PDFTextStyle) *PDFTextStyle {
 		applyBaseTextStyle(&merged, base)
 	}
 	if override != nil {
-		applyOverrideTextStyle(&merged, override)
+		mergeTextTypography(&merged, override)
+		mergeTextBoxStyle(&merged, override)
 	}
 
 	if emptyTextStyle(&merged) {
@@ -450,52 +456,6 @@ func applyBaseTextStyle(target, source *PDFTextStyle) {
 	target.TextDecoration = source.TextDecoration
 	target.TextTransform = source.TextTransform
 	target.LetterSpacing, target.LetterSpacingSet = source.LetterSpacing, source.LetterSpacingSet
-}
-
-func applyOverrideTextStyle(target, source *PDFTextStyle) {
-	if source.FontFace != "" {
-		target.FontFace = source.FontFace
-	}
-	if source.FontStyleSet {
-		target.FontStyle, target.FontStyleSet = source.FontStyle, true
-	}
-	if source.FontSize > 0 {
-		target.FontSize = source.FontSize
-	}
-	if source.FontColor != "" {
-		target.FontColor = source.FontColor
-	}
-	if source.Align != "" {
-		target.Align = source.Align
-	}
-	if source.LineHeight > 0 {
-		target.LineHeight = source.LineHeight
-		target.LineHeightPt = 0
-	}
-	if source.LineHeightPt > 0 {
-		target.LineHeightPt = source.LineHeightPt
-	}
-	if source.TextDecoration != "" {
-		target.TextDecoration = source.TextDecoration
-	}
-	if source.TextTransform != "" {
-		target.TextTransform = source.TextTransform
-	}
-	if source.LetterSpacingSet {
-		target.LetterSpacing, target.LetterSpacingSet = source.LetterSpacing, true
-	}
-	if source.BackgroundColor != "" {
-		target.BackgroundColor = source.BackgroundColor
-	}
-	if source.BorderColor != "" {
-		target.BorderColor = source.BorderColor
-	}
-	if source.BorderStyle != "" {
-		target.BorderStyle = source.BorderStyle
-	}
-	if source.BorderWidth > 0 {
-		target.BorderWidth = source.BorderWidth
-	}
 }
 
 func cloneTextStyle(style *PDFTextStyle) *PDFTextStyle {

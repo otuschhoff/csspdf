@@ -27,6 +27,15 @@ func parseIntArray(value string) ([]int, bool) {
 	return result, true
 }
 
+const (
+	bitsPerByte      = 8
+	pngFilterNone    = 0
+	pngFilterSub     = 1
+	pngFilterUp      = 2
+	pngFilterAverage = 3
+	pngFilterPaeth   = 4
+)
+
 func readBigEndianField(data []byte, position *int, width int) (uint64, bool) {
 	if width == 0 {
 		return 0, true
@@ -36,7 +45,7 @@ func readBigEndianField(data []byte, position *int, width int) (uint64, bool) {
 	}
 	var value uint64
 	for index := range width {
-		value = value<<8 | uint64(data[*position+index])
+		value = value<<bitsPerByte | uint64(data[*position+index])
 	}
 	*position += width
 	return value, true
@@ -68,12 +77,15 @@ func decodePNGPredictor(data []byte, columns int) ([]byte, error) {
 	if columns <= 0 {
 		return nil, fmt.Errorf("invalid columns: %d", columns)
 	}
+	if len(data) == 0 {
+		return nil, nil
+	}
 	rowSize := columns + 1
 	if len(data)%rowSize != 0 {
 		return nil, fmt.Errorf("predictor row size mismatch: len=%d row=%d", len(data), rowSize)
 	}
 	result := make([]byte, len(data)/rowSize*columns)
-	for row := 0; row < len(data)/rowSize; row++ {
+	for row := range len(data) / rowSize {
 		input := data[row*rowSize : (row+1)*rowSize]
 		output := result[row*columns : (row+1)*columns]
 		var previous []byte
@@ -89,15 +101,15 @@ func decodePNGPredictor(data []byte, columns int) ([]byte, error) {
 
 func decodePNGRow(filter byte, current, output, previous []byte) error {
 	switch filter {
-	case 0:
+	case pngFilterNone:
 		copy(output, current)
-	case 1:
+	case pngFilterSub:
 		decodePNGSub(current, output)
-	case 2:
+	case pngFilterUp:
 		decodePNGUp(current, output, previous)
-	case 3:
+	case pngFilterAverage:
 		decodePNGAverage(current, output, previous)
-	case 4:
+	case pngFilterPaeth:
 		decodePNGPaeth(current, output, previous)
 	default:
 		return fmt.Errorf("unsupported PNG predictor filter: %d", filter)
@@ -236,7 +248,7 @@ func countXRefEntries(index []int) int {
 func writeXRefEntries(builder *strings.Builder, decoded []byte, index, widths []int) bool {
 	position := 0
 	for rangeIndex := 0; rangeIndex < len(index); rangeIndex += 2 {
-		for offset := 0; offset < index[rangeIndex+1]; offset++ {
+		for offset := range index[rangeIndex+1] {
 			first, ok1 := readBigEndianField(decoded, &position, widths[0])
 			second, ok2 := readBigEndianField(decoded, &position, widths[1])
 			third, ok3 := readBigEndianField(decoded, &position, widths[2])

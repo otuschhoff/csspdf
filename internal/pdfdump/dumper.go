@@ -118,7 +118,7 @@ func extractTJText(cmdLine string) string {
 
 	arrayContent := cmdLine[start+1 : end]
 	state := textArrayState{}
-	for index := 0; index < len(arrayContent); index++ {
+	for index := range len(arrayContent) {
 		state.consume(arrayContent[index])
 	}
 	return strings.Join(state.parts, "")
@@ -210,7 +210,7 @@ func isReadable(s string) bool {
 			readableCount++
 		}
 	}
-	return float64(readableCount)/float64(len(s)) >= 0.7
+	return float64(readableCount)/float64(len(s)) >= minReadableTextRatio
 }
 
 func objectLabelText(objID string) string {
@@ -356,17 +356,24 @@ func formatHintStream(decoded []byte, dictStr string) string {
 	fmt.Fprintf(&b, "  - C [%d:%d] (%d bytes)\n", i, len(decoded), len(secC))
 
 	b.WriteString("- A hex dump:\n")
-	b.WriteString(hexDump(secA, 16, 128))
+	b.WriteString(hexDump(secA, 16, hexDumpPreviewBytes))
 	if len(secB) > 0 {
 		b.WriteString("- B hex dump:\n")
-		b.WriteString(hexDump(secB, 16, 128))
+		b.WriteString(hexDump(secB, 16, hexDumpPreviewBytes))
 	}
 	if len(secC) > 0 {
 		b.WriteString("- C hex dump:\n")
-		b.WriteString(hexDump(secC, 16, 128))
+		b.WriteString(hexDump(secC, 16, hexDumpPreviewBytes))
 	}
 	return b.String()
 }
+
+const (
+	minReadableTextRatio     = 0.7
+	maxBinaryByteRatio       = 0.3
+	hexDumpPreviewBytes      = 128
+	objStreamIndexMatchCount = 3
+)
 
 func isBinaryContent(data []byte) bool {
 	if len(data) == 0 {
@@ -378,7 +385,7 @@ func isBinaryContent(data []byte) bool {
 			nonPrintable++
 		}
 	}
-	return float64(nonPrintable)/float64(len(data)) > 0.3
+	return float64(nonPrintable)/float64(len(data)) > maxBinaryByteRatio
 }
 
 func formatStreamContent(content []byte) string {
@@ -449,7 +456,7 @@ func indentLines(text, indent string) string {
 func formatObjectStreamContent(content []byte) string {
 	text := string(content)
 	matches := objStreamIndexRe.FindStringSubmatch(text)
-	if len(matches) != 3 {
+	if len(matches) != objStreamIndexMatchCount {
 		return formatStreamContent(content)
 	}
 

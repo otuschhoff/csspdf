@@ -2,23 +2,32 @@ package pdfrender
 
 import (
 	"bytes"
+	"context"
+	"strings"
 
 	"github.com/otuschhoff/gofpdf"
 )
 
-func (e *PDFTextEngine) renderPlan(plan *textPlan) error {
+const (
+	textDecorationThicknessRatio = 0.075
+	textDecorationMinThickness   = 0.5
+	textUnderlineOffsetRatio     = 0.14
+	textStrikethroughOffsetRatio = 0.32
+)
+
+func (e *PDFTextEngine) renderPlan(ctx context.Context, plan *textPlan) error {
 	if plan == nil {
 		return nil
 	}
 	e.renderPlanBackground(plan)
 	e.renderPlanBorder(plan)
 	e.drawPlanImage(plan, 0)
-	if err := e.renderPlanSVG(plan, 0); err != nil {
+	if err := e.renderPlanSVG(ctx, plan, 0); err != nil {
 		return err
 	}
 	e.renderPlanText(plan)
 	for _, child := range plan.children {
-		if err := e.renderPlan(child); err != nil {
+		if err := e.renderPlan(ctx, child); err != nil {
 			return err
 		}
 	}
@@ -48,7 +57,7 @@ func (e *PDFTextEngine) renderPlanBorder(plan *textPlan) {
 		drawBoxStroke(e.pdf, hexToRGB, plan.box.X, plan.box.Y, width, plan.backgroundHeight, plan.borders)
 		return
 	}
-	if plan.borderWidth <= 0 || plan.borderStyle == "none" {
+	if plan.borderWidth <= 0 || plan.borderStyle == cssKeywordNone {
 		return
 	}
 	r, g, b := hexToRGB(plan.borderColor)
@@ -85,53 +94,33 @@ func (e *PDFTextEngine) drawStyledTextLine(x, y float64, line string, lineWidth 
 	if line == "" {
 		return
 	}
-	if style.LetterSpacing != 0 {
-		curX := x
-		for _, r := range line {
-			ch := string(r)
-			e.pdf.Text(curX, y, ch)
-			curX += e.pdf.GetStringWidth(ch) + style.LetterSpacing
-		}
-	} else {
-		e.pdf.Text(x, y, line)
-	}
+	drawSpacedTextLine(e.pdf, x, y, line, style.LetterSpacing)
 	drawTextDecoration(e.pdf, x, y, lineWidth, style.FontSize, style.FontColor, style.TextDecoration)
 }
 
 func drawTextDecoration(pdf *gofpdf.Fpdf, x, baselineY, width, fontSize float64, colorHex, decoration string) {
-	if width <= 0 || decoration == "" || decoration == "none" {
+	if width <= 0 || decoration == "" || decoration == cssKeywordNone {
 		return
 	}
 	r, g, b := hexToRGB(colorHex)
 	pdf.SetDrawColor(r, g, b)
-	thickness := fontSize * 0.075
-	if thickness < 0.5 {
-		thickness = 0.5
-	}
+	thickness := max(fontSize*textDecorationThicknessRatio, textDecorationMinThickness)
 	pdf.SetLineWidth(thickness)
 	if hasDecorationToken(decoration, "underline") {
-		uy := baselineY + fontSize*0.14
+		uy := baselineY + fontSize*textUnderlineOffsetRatio
 		pdf.Line(x, uy, x+width, uy)
 	}
 	if hasDecorationToken(decoration, "line-through") {
-		sy := baselineY - fontSize*0.32
+		sy := baselineY - fontSize*textStrikethroughOffsetRatio
 		pdf.Line(x, sy, x+width, sy)
 	}
 }
 
 func hasDecorationToken(decoration, want string) bool {
-	for start := 0; start < len(decoration); {
-		for start < len(decoration) && decoration[start] == ' ' {
-			start++
-		}
-		end := start
-		for end < len(decoration) && decoration[end] != ' ' {
-			end++
-		}
-		if decoration[start:end] == want {
+	for token := range strings.FieldsSeq(decoration) {
+		if token == want {
 			return true
 		}
-		start = end
 	}
 	return false
 }
