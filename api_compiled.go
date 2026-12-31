@@ -26,6 +26,7 @@ type CompiledAssets struct {
 	i18n        *i18n.I18n
 	defaultPage templateload.PageSettings
 	firstPage   templateload.PageSettings
+	marginBoxes []templateload.PageMarginBoxRule
 }
 
 // CompileAssets compiles HTML templates, CSS rules, @page settings, i18n, and
@@ -99,6 +100,7 @@ func compileAssetsInternal(ctx context.Context, input RenderInput, limits Render
 		i18n:        i18nInst,
 		defaultPage: defaultPage,
 		firstPage:   firstPage,
+		marginBoxes: templateload.ParsePageMarginBoxes(assets.CSS),
 	}, nil
 }
 
@@ -152,6 +154,9 @@ func (c *CompiledAssets) buildArtifact(ctx context.Context, sourceData any) (*re
 	layout, err := newRenderLayout(ctx, input, c.limits, c.defaultPage, c.firstPage, c.i18n, c.fonts)
 	if err != nil {
 		return nil, err
+	}
+	if len(c.marginBoxes) > 0 {
+		layout.SetPageMarginBoxes(c.marginBoxes)
 	}
 	sourceObj, err := builder.prepareSourceData(c.assets)
 	if err != nil {

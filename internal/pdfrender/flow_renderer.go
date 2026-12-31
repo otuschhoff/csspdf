@@ -78,13 +78,25 @@ func renderDocTemplateFlow(l *LayoutPDF, elements []pdfdom.PDFElementNode, persi
 }
 
 func registerRunningFooter(l *LayoutPDF, elements []pdfdom.PDFElementNode) ([]pdfdom.PDFElementNode, error) {
-	name, footerElem, remaining := ExtractRunningFooterElement(elements, "")
-	if footerElem == nil {
-		return elements, nil
-	}
-	if err := l.SetRunningFooterTemplateFromElement(name, footerElem); err != nil {
-		if recErr := l.recoverableRenderError("failed to register running footer %q", err, name); recErr != nil {
-			return nil, recErr
+	remaining := elements
+	for {
+		name, elem, nextRemaining := ExtractRunningFooterElement(remaining, "")
+		if elem == nil {
+			break
+		}
+		remaining = nextRemaining
+		var err error
+		errMsg := "failed to register running footer %q"
+		if l.hasMarginBoxForElement(name) {
+			errMsg = "failed to register running margin element %q"
+			err = l.RegisterRunningElementTemplate(name, elem)
+		} else {
+			err = l.SetRunningFooterTemplateFromElement(name, elem)
+		}
+		if err != nil {
+			if recErr := l.recoverableRenderError(errMsg, err, name); recErr != nil {
+				return nil, recErr
+			}
 		}
 	}
 	return remaining, nil

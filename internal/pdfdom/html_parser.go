@@ -89,7 +89,7 @@ func htmlBuildRootElement(node *html.Node, options ParseOptions) (PDFElementNode
 	var element PDFElementNode
 	var err error
 	switch node.Data {
-	case "div", "footer":
+	case "div", "header", "footer":
 		element, err = htmlBuildSectionDiv(node, options)
 	case "p":
 		element, err = htmlBuildParagraph(node, nil, options)
@@ -161,6 +161,9 @@ func htmlAppendSectionChild(div *ElemDiv, child *html.Node, style *PDFTextStyle,
 		return err
 	}
 	if supported {
+		if strings.EqualFold(strings.TrimSpace(tmpl.AttrVal(child, "display")), "inline-block") {
+			return div.Add(element)
+		}
 		return div.AddLine(element)
 	}
 	return nil
@@ -200,7 +203,7 @@ func htmlBuildNestedBlock(node *html.Node, style *PDFTextStyle, options ParseOpt
 	var element PDFElementNode
 	var err error
 	switch node.Data {
-	case "div":
+	case "div", "header", "footer":
 		element, err = htmlBuildSectionDivWithInherited(node, style, options)
 	case "p":
 		element, err = htmlBuildParagraph(node, style, options)
@@ -443,6 +446,10 @@ func mergeDeclaredTextStyles(base, override *PDFTextStyle) *PDFTextStyle {
 func applyBaseTextStyle(target, source *PDFTextStyle) {
 	target.FontFace, target.FontStyle, target.FontStyleSet = source.FontFace, source.FontStyle, source.FontStyleSet
 	target.FontSize, target.FontColor, target.Align, target.LineHeight = source.FontSize, source.FontColor, source.Align, source.LineHeight
+	target.LineHeightPt = source.LineHeightPt
+	target.TextDecoration = source.TextDecoration
+	target.TextTransform = source.TextTransform
+	target.LetterSpacing, target.LetterSpacingSet = source.LetterSpacing, source.LetterSpacingSet
 }
 
 func applyOverrideTextStyle(target, source *PDFTextStyle) {
@@ -463,6 +470,19 @@ func applyOverrideTextStyle(target, source *PDFTextStyle) {
 	}
 	if source.LineHeight > 0 {
 		target.LineHeight = source.LineHeight
+		target.LineHeightPt = 0
+	}
+	if source.LineHeightPt > 0 {
+		target.LineHeightPt = source.LineHeightPt
+	}
+	if source.TextDecoration != "" {
+		target.TextDecoration = source.TextDecoration
+	}
+	if source.TextTransform != "" {
+		target.TextTransform = source.TextTransform
+	}
+	if source.LetterSpacingSet {
+		target.LetterSpacing, target.LetterSpacingSet = source.LetterSpacing, true
 	}
 	if source.BackgroundColor != "" {
 		target.BackgroundColor = source.BackgroundColor

@@ -19,22 +19,27 @@ const (
 
 // PDFTextStyle defines text styling and supports inheritance.
 type PDFTextStyle struct {
-	FontFace        string
-	FontStyle       string
-	FontStyleSet    bool
-	FontSize        float64
-	FontColor       string
-	Align           TextAlign
-	LineHeight      float64
-	BackgroundColor string
-	BorderColor     string
-	BorderStyle     string
-	BorderWidth     float64
-	BorderRadius    float64
-	PaddingTop      float64
-	PaddingRight    float64
-	PaddingBottom   float64
-	PaddingLeft     float64
+	FontFace         string
+	FontStyle        string
+	FontStyleSet     bool
+	FontSize         float64
+	FontColor        string
+	Align            TextAlign
+	LineHeight       float64
+	LineHeightPt     float64
+	TextDecoration   string
+	TextTransform    string
+	LetterSpacing    float64
+	LetterSpacingSet bool
+	BackgroundColor  string
+	BorderColor      string
+	BorderStyle      string
+	BorderWidth      float64
+	BorderRadius     float64
+	PaddingTop       float64
+	PaddingRight     float64
+	PaddingBottom    float64
+	PaddingLeft      float64
 }
 
 // Merge returns a style where missing values from override are inherited from base.
@@ -66,6 +71,20 @@ func mergeTextTypography(dst, src *PDFTextStyle) {
 	}
 	if src.LineHeight > 0 {
 		dst.LineHeight = src.LineHeight
+		dst.LineHeightPt = 0
+	}
+	if src.LineHeightPt > 0 {
+		dst.LineHeightPt = src.LineHeightPt
+	}
+	if src.TextDecoration != "" {
+		dst.TextDecoration = src.TextDecoration
+	}
+	if src.TextTransform != "" {
+		dst.TextTransform = src.TextTransform
+	}
+	if src.LetterSpacingSet {
+		dst.LetterSpacing = src.LetterSpacing
+		dst.LetterSpacingSet = true
 	}
 }
 

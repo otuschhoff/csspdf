@@ -48,11 +48,15 @@ type TableDef struct {
 	Title           string
 	Width           float64
 	TableLayout     string
+	BorderCollapse  string
+	BorderSpacing   float64
 	Padding         float64
 	PaddingSet      bool
 	RowHeightMin    float64
 	MarginTop       float64
 	MarginBottom    float64
+	MarginLeft      float64
+	MarginRight     float64
 	MarginTopSet    bool
 	MarginBottomSet bool
 	Background      string
@@ -100,6 +104,9 @@ type CellDef struct {
 	BorderWidthSet  bool
 	Borders         boxBorders
 	LineHeight      float64
+	TextDecoration  string
+	TextTransform   string
+	LetterSpacing   float64
 	Value           any
 	Type            string
 	Align           string
@@ -137,11 +144,16 @@ func (tr *TableRenderer) RenderTable(table *TableDef) error {
 		return errors.New("table must define at least one column")
 	}
 
-	startX := tr.pdf.GetX()
+	startX := tr.pdf.GetX() + table.MarginLeft
 	startY := tr.pdf.GetY()
 	layout := tr.resolveTableLayout(table)
 	if err := validateTableSpans(table, len(layout.colWidths)); err != nil {
 		return err
+	}
+
+	cellSpacing := 0.0
+	if table.BorderCollapse != "collapse" && table.BorderSpacing > 0 {
+		cellSpacing = table.BorderSpacing
 	}
 
 	if table.Title != "" {
@@ -158,12 +170,15 @@ func (tr *TableRenderer) RenderTable(table *TableDef) error {
 	}
 	totalTableHeight := 0.0
 	for _, rowHeight := range rowHeights {
-		totalTableHeight += rowHeight
+		totalTableHeight += rowHeight + cellSpacing
+	}
+	if len(rowHeights) > 0 && cellSpacing > 0 {
+		totalTableHeight += cellSpacing
 	}
 
 	tr.drawTableBackgroundAndBorder(startX, startY, layout.tableWidth, totalTableHeight, table)
 
-	currentY := startY
+	currentY := startY + cellSpacing
 	for rowIdx, row := range table.Rows {
 		if err := tr.checkContext(rowIdx); err != nil {
 			return err
@@ -175,9 +190,14 @@ func (tr *TableRenderer) RenderTable(table *TableDef) error {
 		}
 		for _, placement := range tableCellPlacements(&row, layout.colWidths) {
 			cell := &row.Cells[placement.cellIndex]
-			tr.renderCell(cell, startX+placement.offset, currentY, placement.width, rh, layout.padding)
+			cx := startX + placement.offset + cellSpacing/2
+			cw := placement.width - cellSpacing
+			if cw < 1 {
+				cw = 1
+			}
+			tr.renderCell(cell, cx, currentY, cw, rh, layout.padding)
 		}
-		currentY += rh
+		currentY += rh + cellSpacing
 	}
 	tr.pdf.SetY(currentY + 5)
 	return nil

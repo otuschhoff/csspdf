@@ -173,6 +173,7 @@ func drawPerSideBorder(pdf *gofpdf.Fpdf, colorFn func(string) (int, int, int), x
 	if !side.active() {
 		return
 	}
+	pdf.SetLineCapStyle("projecting")
 	r, g, b := colorFn(side.resolvedColor())
 	pdf.SetDrawColor(r, g, b)
 	pdf.SetLineWidth(side.resolvedWidth())
