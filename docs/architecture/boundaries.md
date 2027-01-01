@@ -89,12 +89,14 @@ supported `csspdf` API from a separate module at the minimum Go version.
   `@page` rules (`page_css.go`, `page_margin_boxes.go`), and bounded template
   execution (`execute.go`).
 - `internal/pdfrender` separates core layout/flow (`layout.go`,
-  `flow_renderer.go`, `flow_state.go`), page margin boxes & running elements
+  `flow_renderer.go`, `flow_spacing.go`, `flow_state.go`), templates
+  (`templates.go`), page margin boxes & running elements
   (`page_margin_boxes.go`), text engine & typography (`text_engine.go`,
-  `text_typography.go`, `text_plan_render.go`, `text_continuation.go`), box
-  model & flex layout (`box_spacing.go`, `border_style.go`, `flex_layout.go`),
-  color & image/SVG resolution (`color.go`, `image_resolve.go`,
-  `svg_render.go`), and table layout/rendering (`table_*.go`).
+  `text_layout.go`, `text_typography.go`, `text_plan_render.go`,
+  `text_continuation.go`), box model & flex layout (`box_spacing.go`,
+  `border_style.go`, `flex_layout.go`), color & image/SVG resolution
+  (`color.go`, `image_resolve.go`, `svg_render.go`), and table
+  layout/rendering (`table_*.go`).
 
 ## Maintainability Budgets
 
