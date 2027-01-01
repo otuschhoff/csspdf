@@ -3,6 +3,7 @@ package csspdf
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,9 +70,12 @@ func TestValidateResourceNameRejectsAbsoluteAndWindowsPaths(t *testing.T) {
 		"C:\\tmp\\escape.txt",
 		"C:relative/path.txt",
 		"//server/share/escape.txt",
+		" inside.txt",
+		"inside.txt ",
+		"inside\x00.txt",
 	} {
 		if err := validateResourceName(name); err == nil {
-			t.Fatalf("validateResourceName(%q) unexpectedly accepted absolute or drive-qualified path", name)
+			t.Fatalf("validateResourceName(%q) unexpectedly accepted invalid path", name)
 		}
 	}
 
@@ -79,5 +83,27 @@ func TestValidateResourceNameRejectsAbsoluteAndWindowsPaths(t *testing.T) {
 		if err := validateResourceName(name); err != nil {
 			t.Fatalf("validateResourceName(%q) rejected a relative local path: %v", name, err)
 		}
+	}
+}
+
+func TestFileResolversHandleNilContextAndMaxInt64Limit(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "ok.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	confined := ConfinedFileResolver{Root: root}
+	// Passing nil context and math.MaxInt64 limit must not panic or overflow.
+	var nilCtx context.Context
+	data, err := confined.ReadFile(nilCtx, "ok.txt", math.MaxInt64)
+	if err != nil || string(data) != "hello" {
+		t.Fatalf("ConfinedFileResolver.ReadFile(nil, MaxInt64) = %q, %v", data, err)
+	}
+	entries, err := confined.ReadDir(nilCtx, ".")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("ConfinedFileResolver.ReadDir(nil) = %v, %v", entries, err)
+	}
+	trusted := TrustedFileResolver{}
+	if _, err := trusted.ReadDir(nilCtx, root); err != nil {
+		t.Fatalf("TrustedFileResolver.ReadDir(nil) failed: %v", err)
 	}
 }

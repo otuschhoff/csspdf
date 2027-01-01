@@ -17,7 +17,7 @@ const defaultCurrencyCode = "EUR"
 func runGenExample(programName string, args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
 		printUsage(stderr, programName)
-		return 2
+		return exitUsage
 	}
 
 	switch args[0] {
@@ -27,17 +27,17 @@ func runGenExample(programName string, args []string, stdout, stderr io.Writer) 
 		return runOfficeSuite(programName, args[1:], stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintf(stdout, "%s version %s\n", programName, version)
-		return 0
+		return exitOK
 	case "help", "-h", "--help", "":
 		printUsage(stdout, programName)
 		if args[0] == "" {
-			return 2
+			return exitUsage
 		}
-		return 0
+		return exitOK
 	default:
 		fmt.Fprintf(stderr, "Error: unknown subcommand %q\n\n", args[0])
 		printUsage(stderr, programName)
-		return 2
+		return exitUsage
 	}
 }
 
@@ -118,19 +118,19 @@ func runLayered(programName string, args []string, stdout, stderr io.Writer) int
 	}
 
 	if err := cmd.Parse(args); err != nil {
-		return 2
+		return exitUsage
 	}
 
 	if err := os.MkdirAll(filepath.Dir(*outputPath), outputDirPerm); err != nil {
 		fmt.Fprintf(stderr, "Error creating output directory: %v\n", err)
-		return 1
+		return exitError
 	}
 
 	if err := renderLayeredPDF(*outputPath); err != nil {
 		fmt.Fprintf(stderr, "Error rendering layered example PDF: %s\n", formatCommandError(err))
-		return 1
+		return exitError
 	}
 
 	fmt.Fprintf(stdout, "✓ Layered example PDF generated successfully: %s\n", *outputPath)
-	return 0
+	return exitOK
 }

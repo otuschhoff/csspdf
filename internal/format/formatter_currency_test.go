@@ -96,3 +96,51 @@ func TestFormatCurrency_UnknownCodeFallsBackToCode(t *testing.T) {
 		t.Fatalf("expected unknown code to be preserved, got %q", got)
 	}
 }
+
+func TestFormatDurationRoundingNegativeAndSpecialValues(t *testing.T) {
+	f := New(nil, "EUR")
+	cases := []struct {
+		hours float64
+		want  string
+	}{
+		{0, "0:00"},
+		{1.15, "1:09"},   // 0.15 * 60 = 8.999999999999998 in IEEE 754; must round to 09
+		{1.9999, "2:00"}, // minute rollover into next hour
+		{-1.5, "-1:30"},  // negative sign only once
+		{-0.001, "0:00"}, // negative zero rounds cleanly
+		{math.NaN(), "NaN"},
+		{math.Inf(1), "+Inf"},
+		{math.Inf(-1), "-Inf"},
+	}
+	for _, tc := range cases {
+		if got := f.FormatDuration(tc.hours); got != tc.want {
+			t.Errorf("FormatDuration(%v) = %q, want %q", tc.hours, got, tc.want)
+		}
+	}
+}
+
+func TestFormatterNilSafetyAndFallbackSeparators(t *testing.T) {
+	var nilFmt *Formatter
+	if got := nilFmt.FormatCurrency(1234.5); got != "\u20ac 1,234.50" {
+		t.Fatalf("nil Formatter.FormatCurrency = %q", got)
+	}
+	if got := nilFmt.FormatDate("2026-03-02", false); got != "03/02/2026" {
+		t.Fatalf("nil Formatter.FormatDate = %q", got)
+	}
+
+	// Formatter backed by NewFromSource without explicit separator keys.
+	deI18n, err := i18n.NewFromSource("de", map[string]any{"hello": map[string]any{"de": "Hallo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deFmt := New(deI18n, "EUR")
+	if got := deFmt.FormatCurrency(1234.56); got != "1.234,56 \u20ac" {
+		t.Fatalf("de FormatCurrency without explicit separator keys = %q, want %q", got, "1.234,56 €")
+	}
+	if got := deFmt.FormatDate("2026-03-02", true); got != "2. M\u00e4rz 2026" {
+		t.Fatalf("de FormatDate long = %q", got)
+	}
+	if got := deFmt.FormatWorkWeek("2026-03-01"); got != "9.7" {
+		t.Fatalf("FormatWorkWeek Sunday = %q, want 9.7", got)
+	}
+}

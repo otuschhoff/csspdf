@@ -111,6 +111,9 @@ func (i *I18n) T(key string) string {
 
 // rawT returns the raw translated string without any variable substitution.
 func (i *I18n) rawT(key string) string {
+	if i == nil {
+		return key
+	}
 	if val, ok := i.translations[key]; ok {
 		return val
 	}
@@ -123,17 +126,34 @@ func (i *I18n) TWithVars(key string, vars map[string]string) string {
 }
 
 func applyVars(text string, vars map[string]string) string {
-	for k, v := range vars {
-		text = strings.ReplaceAll(text, "{{"+k+"}}", v)
+	if len(vars) == 0 || !strings.Contains(text, "{{") {
+		return text
 	}
-	return text
+	keys := make([]string, 0, len(vars))
+	for k := range vars {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	pairs := make([]string, 0, len(keys)*2)
+	for _, k := range keys {
+		pairs = append(pairs, "{{"+k+"}}", vars[k])
+	}
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
 // TemplateData returns all translations as a nested template object, applying
-// placeholder vars to every value.
+// placeholder vars to every value in deterministic key order.
 func (i *I18n) TemplateData(vars map[string]string) map[string]any {
 	out := make(map[string]any)
+	if i == nil {
+		return out
+	}
+	keys := make([]string, 0, len(i.translations))
 	for key := range i.translations {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
 		setNestedValue(out, strings.Split(key, "."), i.TWithVars(key, vars))
 	}
 	return out
@@ -154,17 +174,38 @@ func setNestedValue(target map[string]any, path []string, value string) {
 	setNestedValue(next, path[1:], value)
 }
 
-// FloatSeparator returns the decimal separator for the current locale.
+// FloatSeparator returns the decimal separator for the current locale, falling
+// back to locale defaults when "_floatSeparator" is omitted from source JSON.
 func (i *I18n) FloatSeparator() string {
-	return i.T("_floatSeparator")
+	if i != nil {
+		if val, ok := i.translations["_floatSeparator"]; ok && val != "" {
+			return val
+		}
+		if strings.EqualFold(strings.TrimSpace(i.locale), "de") {
+			return ","
+		}
+	}
+	return "."
 }
 
-// KiloSeparator returns the thousands separator for the current locale.
+// KiloSeparator returns the thousands separator for the current locale, falling
+// back to locale defaults when "_kiloSeparator" is omitted from source JSON.
 func (i *I18n) KiloSeparator() string {
-	return i.T("_kiloSeparator")
+	if i != nil {
+		if val, ok := i.translations["_kiloSeparator"]; ok && val != "" {
+			return val
+		}
+		if strings.EqualFold(strings.TrimSpace(i.locale), "de") {
+			return "."
+		}
+	}
+	return ","
 }
 
 // Locale returns the current locale.
 func (i *I18n) Locale() string {
+	if i == nil {
+		return ""
+	}
 	return i.locale
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,8 +47,10 @@ func (r ConfinedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.Di
 	if err := validateResourceName(name); err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("read confined resource directory %q: %w", name, err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read confined resource directory %q: %w", name, err)
+		}
 	}
 	root, err := os.OpenRoot(r.Root)
 	if err != nil {
@@ -83,8 +86,10 @@ func (TrustedFileResolver) ReadFile(ctx context.Context, name string, maxBytes i
 
 // ReadDir lists entries in a host directory.
 func (TrustedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.DirEntry, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("read resource directory %q: %w", name, err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read resource directory %q: %w", name, err)
+		}
 	}
 	entries, err := os.ReadDir(name)
 	if err != nil {
@@ -95,7 +100,7 @@ func (TrustedFileResolver) ReadDir(ctx context.Context, name string) ([]fs.DirEn
 
 func validateResourceName(name string) error {
 	trimmed := strings.TrimSpace(name)
-	if trimmed == "" {
+	if trimmed == "" || trimmed != name || strings.ContainsRune(name, '\x00') {
 		return fmt.Errorf("resource path %q must be a local path beneath the configured root", name)
 	}
 	if filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "\\") || strings.HasPrefix(trimmed, "/") {
@@ -114,8 +119,10 @@ func validateResourceName(name string) error {
 }
 
 func readRegularFile(ctx context.Context, file *os.File, name string, maxBytes int64) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("read resource %q: %w", name, err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read resource %q: %w", name, err)
+		}
 	}
 	info, err := file.Stat()
 	if err != nil {
@@ -125,15 +132,17 @@ func readRegularFile(ctx context.Context, file *os.File, name string, maxBytes i
 		return nil, fmt.Errorf("resource %q is not a regular file", name)
 	}
 	reader := io.Reader(file)
-	if maxBytes > 0 {
+	if maxBytes > 0 && maxBytes < math.MaxInt64 {
 		reader = io.LimitReader(file, maxBytes+1)
 	}
 	data, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, fmt.Errorf("read resource %q: %w", name, err)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("read resource %q: %w", name, err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read resource %q: %w", name, err)
+		}
 	}
 	if maxBytes > 0 && int64(len(data)) > maxBytes {
 		return nil, &LimitError{Resource: name, Limit: maxBytes, Actual: int64(len(data))}

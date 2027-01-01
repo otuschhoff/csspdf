@@ -64,6 +64,8 @@ func firstTemplateDate(values ...any) any {
 	return ""
 }
 
+const isoSundayWeekday = 7
+
 func formatTemplateWorkWeek(value any) string {
 	t, ok := parseTemplateTime(value)
 	if !ok {
@@ -72,9 +74,9 @@ func formatTemplateWorkWeek(value any) string {
 	_, week := t.ISOWeek()
 	weekday := int(t.Weekday())
 	if weekday == 0 {
-		weekday = 7
+		weekday = isoSundayWeekday
 	}
-	return strings.TrimSpace(strings.Join([]string{strconv.Itoa(week), strconv.Itoa(weekday)}, "."))
+	return strconv.Itoa(week) + "." + strconv.Itoa(weekday)
 }
 
 func resolveTemplateLocale(overrides []string, payloadLocale, fallback string) string {

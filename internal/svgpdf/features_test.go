@@ -267,4 +267,15 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if renderErr := RenderToBox(ctx, pdf2, simpleDoc, 0, 0, 10, 10, Options{}); !errors.Is(renderErr, context.Canceled) {
 		t.Fatalf("expected context.Canceled error, got: %v", renderErr)
 	}
+
+	// Polygon/polyline points must honor MaxPathCommands to prevent DoS.
+	polySVG := `<svg viewBox="0 0 100 100"><polygon points="0,0 10,0 10,10 0,10 5,5"/></svg>`
+	polyDoc, err := ParseString(polySVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString polySVG failed: %v", err)
+	}
+	pdf3 := newTestPDF()
+	if renderErr := RenderToBox(context.Background(), pdf3, polyDoc, 0, 0, 100, 100, Options{Limits: Limits{MaxPathCommands: 3}}); renderErr == nil || !strings.Contains(renderErr.Error(), "points limit exceeded") {
+		t.Fatalf("expected poly points limit error, got: %v", renderErr)
+	}
 }
