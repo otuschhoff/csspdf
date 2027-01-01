@@ -48,13 +48,32 @@ func resolveAssetInputWithBaseContext(ctx context.Context, input *AssetInput, ba
 		return Assets{}, fmt.Errorf("failed to inspect optional flow resource %q: %w", flowName, err)
 	}
 	applyAssetOverrides(&merged, input)
-	if len(input.CSSLayers) > 0 && !input.CSS.IsSet() {
-		cssName := filepath.Join(baseDir, "doc.css")
-		if _, err := resolver.ReadFile(ctx, cssName, maxBytes); err != nil && errors.Is(err, os.ErrNotExist) {
-			merged.CSS = TextSource{}
+	if len(input.HTMLLayers) > 0 && !input.HTML.IsSet() {
+		src, err := resolveOptionalBaseTextSource(ctx, resolver, filepath.Join(baseDir, "doc.html"), "HTML", maxBytes)
+		if err != nil {
+			return Assets{}, err
 		}
+		merged.HTML = src
+	}
+	if len(input.CSSLayers) > 0 && !input.CSS.IsSet() {
+		src, err := resolveOptionalBaseTextSource(ctx, resolver, filepath.Join(baseDir, "doc.css"), "CSS", maxBytes)
+		if err != nil {
+			return Assets{}, err
+		}
+		merged.CSS = src
 	}
 	return resolveAssetInputContext(ctx, &merged, resolver, maxBytes)
+}
+
+func resolveOptionalBaseTextSource(ctx context.Context, resolver ResourceResolver, path, kind string, maxBytes int64) (TextSource, error) {
+	data, err := resolver.ReadFile(ctx, path, maxBytes)
+	if err == nil {
+		return TextSource{Raw: data}, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return TextSource{}, nil
+	}
+	return TextSource{}, fmt.Errorf("failed to inspect optional %s resource %q: %w", kind, path, err)
 }
 
 func applyAssetOverrides(merged, input *AssetInput) {

@@ -246,4 +246,29 @@ func TestDateHelpersSupportBCP47LocalesAndTimePointersAndBudgetWriterOverflow(t 
 	if !ok || budgetErr.Actual != math.MaxInt64 {
 		t.Fatalf("BudgetError = %#v, want Actual == math.MaxInt64", err)
 	}
+
+	// FormatLocalizedTime honors case-insensitive/padded "layout:" prefix and BCP-47 German tags.
+	if got := FormatLocalizedTime(sample, "de-DE", "  LAYOUT: 2006-01-02 "); got != "2026-03-05" {
+		t.Fatalf("FormatLocalizedTime(LAYOUT:) = %q, want 2026-03-05", got)
+	}
+	if got := FormatLocalizedTime(sample, "de-DE", "short"); got != "05.03.2026" {
+		t.Fatalf("FormatLocalizedTime(de-DE, short) = %q, want 05.03.2026", got)
+	}
+	if got := FormatLocalizedTime(sample, "DE_AT", "datetime"); got != "05. März 2026 14:30" {
+		t.Fatalf("FormatLocalizedTime(DE_AT, datetime) = %q, want 05. März 2026 14:30", got)
+	}
+	if got := FormatLocalizedTime(sample, "de-CH", "local"); got != "05. März 2026" {
+		t.Fatalf("FormatLocalizedTime(de-CH, local) = %q, want 05. März 2026", got)
+	}
+
+	// runWithPanicRecovery preserves wrapped error causes for error panics and handles nil BudgetError.
+	sentinel := errors.New("boom-sentinel")
+	recErr := runWithPanicRecovery(func() error { panic(sentinel) })
+	if !errors.Is(recErr, sentinel) {
+		t.Fatalf("runWithPanicRecovery did not preserve error panic cause: %v", recErr)
+	}
+	var nilBudget *BudgetError
+	if nilBudget.Error() != "" || nilBudget.Is(ErrLimitExceeded) {
+		t.Fatal("nil *BudgetError returned non-empty error or matched ErrLimitExceeded")
+	}
 }

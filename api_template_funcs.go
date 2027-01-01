@@ -65,10 +65,12 @@ func DefaultTemplateFuncMapWithContext(ctx FuncContext) htmltmpl.FuncMap {
 //   - "layout:<go time layout>": custom Go layout using localized month/day names
 func FormatLocalizedTime(t time.Time, locale, style string) string {
 	loc := mondayLocale(locale)
-	resolvedStyle := strings.ToLower(strings.TrimSpace(style))
+	trimmedStyle := strings.TrimSpace(style)
+	resolvedStyle := strings.ToLower(trimmedStyle)
+	german := isGermanLocale(locale)
 
 	if strings.HasPrefix(resolvedStyle, "layout:") {
-		layout := strings.TrimSpace(strings.TrimPrefix(style, "layout:"))
+		layout := strings.TrimSpace(trimmedStyle[len("layout:"):])
 		if layout == "" {
 			return ""
 		}
@@ -79,22 +81,17 @@ func FormatLocalizedTime(t time.Time, locale, style string) string {
 	case "written-month", "month", "month-name":
 		return monday.Format(t, "January", loc)
 	case "short":
-		if locale == "de" {
+		if german {
 			return monday.Format(t, "02.01.2006", loc)
 		}
 		return monday.Format(t, "01/02/2006", loc)
 	case "datetime":
-		if locale == "de" {
+		if german {
 			return monday.Format(t, "02. January 2006 15:04", loc)
 		}
 		return monday.Format(t, "January 2 2006 15:04", loc)
-	case "", "local", "locale", "default":
-		if locale == "de" {
-			return monday.Format(t, "02. January 2006", loc)
-		}
-		return monday.Format(t, "January 2 2006", loc)
 	default:
-		if locale == "de" {
+		if german {
 			return monday.Format(t, "02. January 2006", loc)
 		}
 		return monday.Format(t, "January 2 2006", loc)

@@ -460,4 +460,26 @@ func TestConfinedFontDedupNormalizationAndImageCandidateDedup(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled under AllowPartialRender, got %v", err)
 	}
+
+	// resolveAssetInputWithBaseContext reads existing doc.css once when CSSLayers
+	// is set, and treats missing doc.html as optional when HTMLLayers is set.
+	layerResolver := &countingMockResolver{
+		files: map[string][]byte{
+			"base/doc.css":   []byte("@page { size: A4; }"),
+			"base/data.json": []byte(`{"locale":"en"}`),
+		},
+	}
+	resolvedAssets, err := resolveAssetInputWithBaseContext(context.Background(), &AssetInput{
+		HTMLLayers: []HTMLLayerInput{{Name: "main", Source: TextSource{Text: `{{define "doc"}}<div>Hi</div>{{end}}`}}},
+		CSSLayers:  []CSSLayerInput{{Name: "override", Source: TextSource{Text: `div { color: red; }`}}},
+	}, "base", layerResolver, DefaultRenderLimits().SourceBytes)
+	if err != nil {
+		t.Fatalf("resolveAssetInputWithBaseContext failed: %v", err)
+	}
+	if layerResolver.reads["base/doc.css"] != 1 {
+		t.Fatalf("expected base/doc.css to be read once, got %d", layerResolver.reads["base/doc.css"])
+	}
+	if resolvedAssets.CSS == "" || len(resolvedAssets.HTMLLayers) != 1 {
+		t.Fatalf("unexpected resolved layered assets: css=%q htmlLayers=%d", resolvedAssets.CSS, len(resolvedAssets.HTMLLayers))
+	}
 }

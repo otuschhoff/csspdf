@@ -101,6 +101,9 @@ type BudgetError struct {
 }
 
 func (e *BudgetError) Error() string {
+	if e == nil {
+		return ""
+	}
 	if e.Actual > 0 {
 		return fmt.Sprintf("%s budget exceeded: limit=%d actual=%d", e.Stage, e.Limit, e.Actual)
 	}
@@ -109,6 +112,9 @@ func (e *BudgetError) Error() string {
 
 // Is reports whether target matches ErrLimitExceeded or another BudgetError.
 func (e *BudgetError) Is(target error) bool {
+	if e == nil {
+		return false
+	}
 	if target == ErrLimitExceeded {
 		return true
 	}
