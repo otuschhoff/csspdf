@@ -20,12 +20,12 @@ const (
 )
 
 // RenderWithInput renders using a fully specified RenderInput.
-func RenderWithInput(input RenderInput) error {
+func RenderWithInput(input RenderInput) error { //nolint:gocritic // public API value parameter preserved for compatibility
 	return RenderWithInputContext(context.Background(), input)
 }
 
 // RenderWithInputContext renders using a fully specified input and context.
-func RenderWithInputContext(ctx context.Context, input RenderInput) error {
+func RenderWithInputContext(ctx context.Context, input RenderInput) error { //nolint:gocritic // public API value parameter preserved for compatibility
 	if strings.TrimSpace(input.OutputPath) == "" {
 		return errors.New("output path is required")
 	}
@@ -33,12 +33,12 @@ func RenderWithInputContext(ctx context.Context, input RenderInput) error {
 }
 
 // RenderToWriter renders and writes a PDF to an io.Writer.
-func RenderToWriter(input RenderInput, out io.Writer) error {
+func RenderToWriter(input RenderInput, out io.Writer) error { //nolint:gocritic // public API value parameter preserved for compatibility
 	return RenderToWriterContext(context.Background(), input, out)
 }
 
 // RenderToWriterContext renders a PDF to out with cancellation and budgets.
-func RenderToWriterContext(ctx context.Context, input RenderInput, out io.Writer) error {
+func RenderToWriterContext(ctx context.Context, input RenderInput, out io.Writer) error { //nolint:gocritic // public API value parameter preserved for compatibility
 	if out == nil {
 		return errors.New("output writer is required")
 	}
@@ -53,7 +53,7 @@ func RenderToWriterContext(ctx context.Context, input RenderInput, out io.Writer
 		return fmt.Errorf("render canceled before preparation: %w", err)
 	}
 	return runWithPanicRecovery(func() error {
-		artifact, buildErr := buildArtifactContext(ctx, input, limits)
+		artifact, buildErr := buildArtifactContext(ctx, &input, limits)
 		if buildErr != nil {
 			return diagnostic(diagnosticCode(buildErr, DiagnosticInvalidInput), "preparation", buildErr)
 		}
@@ -89,12 +89,12 @@ func runWithPanicRecovery(fn func() error) error {
 }
 
 // RenderToBytes renders and returns a complete PDF byte slice.
-func RenderToBytes(input RenderInput) ([]byte, error) {
+func RenderToBytes(input RenderInput) ([]byte, error) { //nolint:gocritic // public API value parameter preserved for compatibility
 	return RenderToBytesContext(context.Background(), input)
 }
 
 // RenderToBytesContext renders and returns a complete bounded PDF byte slice.
-func RenderToBytesContext(ctx context.Context, input RenderInput) ([]byte, error) {
+func RenderToBytesContext(ctx context.Context, input RenderInput) ([]byte, error) { //nolint:gocritic // public API value parameter preserved for compatibility
 	var buf bytes.Buffer
 	if err := RenderToWriterContext(ctx, input, &buf); err != nil {
 		return nil, err

@@ -11,7 +11,7 @@ import (
 	"github.com/otuschhoff/csspdf/internal/i18n"
 )
 
-func resolveI18nInput(locale string, input RenderInput) (*i18n.I18n, error) {
+func resolveI18nInput(locale string, input *RenderInput) (*i18n.I18n, error) {
 	limits, err := normalizeRenderLimits(input.Limits)
 	if err != nil {
 		return nil, err
@@ -19,7 +19,7 @@ func resolveI18nInput(locale string, input RenderInput) (*i18n.I18n, error) {
 	return resolveI18nInputContext(context.Background(), locale, input, limits)
 }
 
-func resolveI18nInputContext(ctx context.Context, locale string, input RenderInput, limits RenderLimits) (*i18n.I18n, error) {
+func resolveI18nInputContext(ctx context.Context, locale string, input *RenderInput, limits RenderLimits) (*i18n.I18n, error) {
 	i18nSource := input.I18nSource
 	resolver := input.ResourceResolver
 	if resolver == nil {

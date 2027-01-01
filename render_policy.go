@@ -16,7 +16,7 @@ func isPageNumberTemplateDefined(assets Assets) bool {
 	return slices.Contains(names, assets.Flow.PageNumber.Template)
 }
 
-func configurePageNumberRenderer(ctx context.Context, env flowRenderEnv, warnf func(string, ...any)) func() error {
+func configurePageNumberRenderer(ctx context.Context, env *flowRenderEnv, warnf func(string, ...any)) func() error {
 	if env.layout.HasPageCounterMarginBoxes() && !env.pageNumberDefined {
 		env.layout.SetPageNumRenderer(func(*pdfrender.LayoutPDF, int, int) {})
 		return func() error { return nil }
@@ -33,10 +33,10 @@ func configurePageNumberRenderer(ctx context.Context, env flowRenderEnv, warnf f
 	return func() error { return renderErr }
 }
 
-func renderPageNumberOverlay(ctx context.Context, env flowRenderEnv, layout *pdfrender.LayoutPDF, page, pageCount int, warnf func(string, ...any)) error {
-	pageEnv := env
+func renderPageNumberOverlay(ctx context.Context, env *flowRenderEnv, layout *pdfrender.LayoutPDF, page, pageCount int, warnf func(string, ...any)) error {
+	pageEnv := *env
 	pageEnv.layout = layout
-	elements, err := pageNumberTemplateFlowElementsPrepared(ctx, pageEnv, page, pageCount)
+	elements, err := pageNumberTemplateFlowElementsPrepared(ctx, &pageEnv, page, pageCount)
 	if err != nil {
 		warnf("failed to render page-number template: %v", err)
 		if !env.input.AllowPartialRender || isOperationalBoundaryError(err) {
@@ -53,7 +53,7 @@ func renderPageNumberOverlay(ctx context.Context, env flowRenderEnv, layout *pdf
 	return nil
 }
 
-func handleMainFlowError(err error, input RenderInput, warnf func(string, ...any)) error {
+func handleMainFlowError(err error, input *RenderInput, warnf func(string, ...any)) error {
 	if isOperationalBoundaryError(err) {
 		return err
 	}

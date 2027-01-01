@@ -58,7 +58,9 @@ jobs:
       - name: Run race detector
         env:
           GOTOOLCHAIN: local
-        run: go test -race ./... -count=1
+        run: |
+          go test -race ./... -count=1
+          go test -race -run='^$' -bench='^BenchmarkRenderWorkloads/concurrent' -benchtime=5x .
 
   maintainability:
     runs-on: ubuntu-latest

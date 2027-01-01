@@ -18,7 +18,7 @@ import (
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
 )
 
-func confinedImageLoader(ctx context.Context, input RenderInput, limits RenderLimits) pdfrender.ImageLoader {
+func confinedImageLoader(ctx context.Context, input *RenderInput, limits RenderLimits) pdfrender.ImageLoader {
 	if input.ResourceResolver == nil {
 		return nil
 	}

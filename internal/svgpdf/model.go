@@ -164,8 +164,8 @@ type Rect struct {
 	Valid bool
 }
 
-func (r Rect) width() float64  { return r.MaxX - r.MinX }
-func (r Rect) height() float64 { return r.MaxY - r.MinY }
+func (r *Rect) width() float64  { return r.MaxX - r.MinX }
+func (r *Rect) height() float64 { return r.MaxY - r.MinY }
 
 func (r *Rect) includePoint(x, y float64) {
 	if !r.Valid {

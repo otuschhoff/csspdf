@@ -21,7 +21,7 @@ type transformContext struct {
 	Limits RenderLimits
 }
 
-func transformSectionPayload(ctx context.Context, section Section, tctx transformContext) (map[string]any, error) {
+func transformSectionPayload(ctx context.Context, section Section, tctx *transformContext) (map[string]any, error) {
 	switch section.Transformer {
 	case defaultSectionTransformer:
 		return transformGenericSection(ctx, section, tctx)
@@ -30,7 +30,7 @@ func transformSectionPayload(ctx context.Context, section Section, tctx transfor
 	}
 }
 
-func transformGenericSection(ctx context.Context, section Section, tctx transformContext) (map[string]any, error) {
+func transformGenericSection(ctx context.Context, section Section, tctx *transformContext) (map[string]any, error) {
 	payload := make(map[string]any)
 	if section.Payload.IncludeSource {
 		payload["Source"] = tctx.Source
@@ -60,7 +60,7 @@ func transformGenericSection(ctx context.Context, section Section, tctx transfor
 	return payload, nil
 }
 
-func buildSectionI18nPayload(ctx context.Context, section Section, tctx transformContext, payload map[string]any, locale string) (map[string]any, error) {
+func buildSectionI18nPayload(ctx context.Context, section Section, tctx *transformContext, payload map[string]any, locale string) (map[string]any, error) {
 	vars := extractStringVarsFromSourcePaths(tctx.Source, section.Payload.I18nVars)
 	i18nData := tctx.Layout.I18n.TemplateData(vars)
 	if !tctx.Input.EnableI18nTemplateMacros {
@@ -70,7 +70,7 @@ func buildSectionI18nPayload(ctx context.Context, section Section, tctx transfor
 	if err != nil {
 		return nil, fmt.Errorf("failed to normalize macro payload: %w", err)
 	}
-	funcs := buildFuncMap(tctx.Input, strings.TrimSpace(tctx.Input.DefaultLocale), locale)
+	funcs := buildFuncMap(&tctx.Input, strings.TrimSpace(tctx.Input.DefaultLocale), locale)
 	rendered, err := renderI18nTemplateNodeWithOptions(ctx, i18nData, funcs, map[string]any{
 		"Source": tctx.Source, "Payload": macroPayload, "locale": locale,
 	}, tctx.Limits.TemplateOutputBytes)
@@ -84,7 +84,7 @@ func buildSectionI18nPayload(ctx context.Context, section Section, tctx transfor
 	return renderedMap, nil
 }
 
-func buildImplicitPagePayload(ctx transformContext) map[string]any {
+func buildImplicitPagePayload(ctx *transformContext) map[string]any {
 	if ctx.Layout != nil {
 		return ctx.Layout.PageTemplateData(ctx.Page, ctx.Total)
 	}
@@ -161,7 +161,7 @@ func renderI18nTemplateString(ctx context.Context, value string, funcs htmltmpl.
 	return buf.String(), nil
 }
 
-func resolvePayloadLocale(localePath string, ctx transformContext) string {
+func resolvePayloadLocale(localePath string, ctx *transformContext) string {
 	if ctx.Source != nil && strings.TrimSpace(localePath) != "" {
 		if locale, ok := getStringAtPath(ctx.Source, localePath); ok {
 			return locale
@@ -180,7 +180,7 @@ func resolvePayloadLocale(localePath string, ctx transformContext) string {
 	return DefaultLocale
 }
 
-func resolveRuntimeValue(expr string, ctx transformContext) (any, error) {
+func resolveRuntimeValue(expr string, ctx *transformContext) (any, error) {
 	switch {
 	case expr == "flow.tableWidth":
 		if ctx.Layout == nil {

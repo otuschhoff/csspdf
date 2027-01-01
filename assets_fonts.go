@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func resolveFontRegistrations(input RenderInput) ([]FontRegistration, error) {
+func resolveFontRegistrations(input *RenderInput) ([]FontRegistration, error) {
 	if len(input.FontRegistrations) > 0 {
 		result := make([]FontRegistration, 0, len(input.FontRegistrations))
 		for _, registration := range input.FontRegistrations {

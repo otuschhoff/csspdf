@@ -4,12 +4,70 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/otuschhoff/gofpdf"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	"github.com/otuschhoff/csspdf/internal/svgpdf"
 )
+
+const defaultSVGDocCacheCap = 128
+
+// SVGDocCache is a bounded, concurrency-safe cache of immutable parsed SVG
+// documents keyed by raw SVG markup. Share one instance across renders of a
+// CompiledAssets configuration to avoid re-parsing static inline SVG logos.
+type SVGDocCache struct {
+	mu         sync.RWMutex
+	maxEntries int
+	docs       map[string]*svgpdf.Document
+}
+
+// NewSVGDocCache creates a bounded SVG document cache. When maxEntries <= 0,
+// a conservative default capacity is used.
+func NewSVGDocCache(maxEntries int) *SVGDocCache {
+	if maxEntries <= 0 {
+		maxEntries = defaultSVGDocCacheCap
+	}
+	return &SVGDocCache{
+		maxEntries: maxEntries,
+		docs:       make(map[string]*svgpdf.Document),
+	}
+}
+
+// Get returns a previously cached immutable SVG document, if present.
+func (c *SVGDocCache) Get(raw string) (*svgpdf.Document, bool) {
+	if c == nil {
+		return nil, false
+	}
+	c.mu.RLock()
+	doc, ok := c.docs[raw]
+	c.mu.RUnlock()
+	return doc, ok
+}
+
+// Put stores a parsed SVG document if the cache has remaining capacity.
+func (c *SVGDocCache) Put(raw string, doc *svgpdf.Document) {
+	if c == nil || doc == nil {
+		return
+	}
+	c.mu.Lock()
+	if _, exists := c.docs[raw]; !exists && len(c.docs) < c.maxEntries {
+		c.docs[raw] = doc
+	}
+	c.mu.Unlock()
+}
+
+// Len returns the number of cached SVG documents.
+func (c *SVGDocCache) Len() int {
+	if c == nil {
+		return 0
+	}
+	c.mu.RLock()
+	n := len(c.docs)
+	c.mu.RUnlock()
+	return n
+}
 
 func (e *PDFTextEngine) layoutSVGNode(node *pdfdom.ElemSVG, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
 	if isDisplayNone(node) {
@@ -52,6 +110,13 @@ func (e *PDFTextEngine) parseSVGCached(raw string) (*svgpdf.Document, error) {
 			return cached, nil
 		}
 	}
+	if cached, ok := e.sharedSVGDocs.Get(raw); ok {
+		if e.svgDocCache == nil {
+			e.svgDocCache = make(map[string]*svgpdf.Document)
+		}
+		e.svgDocCache[raw] = cached
+		return cached, nil
+	}
 	doc, err := svgpdf.ParseString(raw, e.svgLimits)
 	if err != nil {
 		return nil, fmt.Errorf("parse inline svg: %w", err)
@@ -60,6 +125,7 @@ func (e *PDFTextEngine) parseSVGCached(raw string) (*svgpdf.Document, error) {
 		e.svgDocCache = make(map[string]*svgpdf.Document)
 	}
 	e.svgDocCache[raw] = doc
+	e.sharedSVGDocs.Put(raw, doc)
 	return doc, nil
 }
 

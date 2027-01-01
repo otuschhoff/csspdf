@@ -12,7 +12,7 @@ import (
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
 )
 
-func resolveLayoutFontRegistrations(ctx context.Context, input RenderInput, limits RenderLimits) ([]pdfrender.FontRegistration, error) {
+func resolveLayoutFontRegistrations(ctx context.Context, input *RenderInput, limits RenderLimits) ([]pdfrender.FontRegistration, error) {
 	if input.ResourceResolver == nil {
 		registrations, err := resolveFontRegistrations(input)
 		if err != nil {
@@ -35,7 +35,7 @@ func resolveLayoutFontRegistrations(ctx context.Context, input RenderInput, limi
 	return resolved, nil
 }
 
-func confinedFontRegistrations(ctx context.Context, input RenderInput) ([]FontRegistration, error) {
+func confinedFontRegistrations(ctx context.Context, input *RenderInput) ([]FontRegistration, error) {
 	registrations := append([]FontRegistration(nil), input.FontRegistrations...)
 	if len(registrations) > 0 {
 		return registrations, nil

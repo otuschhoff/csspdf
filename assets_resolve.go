@@ -11,7 +11,7 @@ type assetInputResolver struct {
 	maxBytes int64
 }
 
-func (r *assetInputResolver) resolve(ctx context.Context, input AssetInput) (Assets, error) {
+func (r *assetInputResolver) resolve(ctx context.Context, input *AssetInput) (Assets, error) {
 	html, htmlLayers, err := r.resolveHTML(ctx, input)
 	if err != nil {
 		return Assets{}, err
@@ -24,9 +24,12 @@ func (r *assetInputResolver) resolve(ctx context.Context, input AssetInput) (Ass
 	if err != nil {
 		return Assets{}, err
 	}
-	sourceData, err := r.resolveSourceData(ctx, input.SourceData)
-	if err != nil {
-		return Assets{}, err
+	var sourceData map[string]any
+	if input.SourceData.IsSet() {
+		sourceData, err = r.resolveSourceData(ctx, input.SourceData)
+		if err != nil {
+			return Assets{}, err
+		}
 	}
 	assets := Assets{HTML: html, HTMLLayers: htmlLayers, CSS: css, CSSLayers: cssLayers, Flow: flow, SourceData: sourceData}
 	if err := assets.Validate(); err != nil {
@@ -35,7 +38,7 @@ func (r *assetInputResolver) resolve(ctx context.Context, input AssetInput) (Ass
 	return assets, nil
 }
 
-func (r *assetInputResolver) resolveHTML(ctx context.Context, input AssetInput) (string, []HTMLLayer, error) {
+func (r *assetInputResolver) resolveHTML(ctx context.Context, input *AssetInput) (string, []HTMLLayer, error) {
 	html := ""
 	if input.HTML.IsSet() {
 		resolved, err := input.HTML.resolve(ctx, r.resolver, r.maxBytes, "template HTML")
@@ -72,7 +75,7 @@ func (r *assetInputResolver) resolveHTMLLayers(ctx context.Context, inputs []HTM
 	return layers, nil
 }
 
-func (r *assetInputResolver) resolveCSS(ctx context.Context, input AssetInput) (string, []CSSLayer, error) {
+func (r *assetInputResolver) resolveCSS(ctx context.Context, input *AssetInput) (string, []CSSLayer, error) {
 	css, err := resolveLegacyCSSContext(ctx, r.resolver, r.maxBytes, input.CSS, len(input.CSSLayers) > 0)
 	if err != nil {
 		return "", nil, err
@@ -112,9 +115,6 @@ func (r *assetInputResolver) resolveFlow(ctx context.Context, source JSONSource,
 }
 
 func (r *assetInputResolver) resolveSourceData(ctx context.Context, source JSONSource) (map[string]any, error) {
-	if !source.IsSet() {
-		return nil, nil
-	}
 	data := make(map[string]any)
 	if err := source.decodeIntoContext(ctx, r.resolver, r.maxBytes, &data, "source data", false); err != nil {
 		return nil, err

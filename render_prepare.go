@@ -25,8 +25,8 @@ type artifactBuilder struct {
 	warnf  func(string, ...any)
 }
 
-func buildArtifactContext(ctx context.Context, input RenderInput, limits RenderLimits) (*renderArtifact, error) {
-	builder := &artifactBuilder{input: input, limits: limits, warnf: warningFunc(input)}
+func buildArtifactContext(ctx context.Context, input *RenderInput, limits RenderLimits) (*renderArtifact, error) {
+	builder := &artifactBuilder{input: *input, limits: limits, warnf: warningFunc(input)}
 	assets, err := builder.prepareAssets(ctx)
 	if err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func buildArtifactContext(ctx context.Context, input RenderInput, limits RenderL
 }
 
 func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, error) {
-	assets, err := resolveRenderAssetsContext(ctx, b.input, b.limits)
+	assets, err := resolveRenderAssetsContext(ctx, &b.input, b.limits)
 	if err != nil {
 		return Assets{}, err
 	}
@@ -108,7 +108,7 @@ func (b *artifactBuilder) warnResolvedCSS(assets Assets) {
 }
 
 func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {
-	width, height, err := resolvePageDimensions(b.input)
+	width, height, err := resolvePageDimensions(&b.input)
 	if err != nil {
 		return nil, err
 	}
@@ -120,11 +120,11 @@ func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, font
 	}
 	setPageDimensions(&defaultPage, width, height)
 	setPageDimensions(&firstPage, width, height)
-	i18nInst, err := resolveI18nInputContext(ctx, locale, b.input, b.limits)
+	i18nInst, err := resolveI18nInputContext(ctx, locale, &b.input, b.limits)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize i18n: %w", err)
 	}
-	layout, err := newRenderLayout(ctx, b.input, b.limits, defaultPage, firstPage, i18nInst, fonts)
+	layout, err := newRenderLayout(ctx, &b.input, b.limits, defaultPage, firstPage, i18nInst, fonts, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, font
 	return layout, nil
 }
 
-func newRenderLayout(ctx context.Context, input RenderInput, limits RenderLimits, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {
+func newRenderLayout(ctx context.Context, input *RenderInput, limits RenderLimits, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, fonts []pdfrender.FontRegistration, svgCache *pdfrender.SVGDocCache) (*pdfrender.LayoutPDF, error) {
 	currencyCode := defaultString(input.DefaultCurrencyCode, DefaultCurrencyCode)
 	var metadataTime time.Time
 	if input.Now != nil {
@@ -150,6 +150,7 @@ func newRenderLayout(ctx context.Context, input RenderInput, limits RenderLimits
 			MaxImageBytes:  limits.ImageBytes,
 			MaxImagePixels: limits.ImagePixels,
 		},
+		SVGDocCache:       svgCache,
 		TemplateFactories: legacyProfileTemplateFactories(), MetadataTime: metadataTime,
 	})
 	if err != nil {
@@ -203,7 +204,7 @@ func (b *artifactBuilder) renderArtifactWithPrepared(ctx context.Context, layout
 	layout.StartFlow()
 	layout.SetDeferFlowPageNum(true)
 	complexity := &flowrender.ComplexityBudget{}
-	env := flowRenderEnv{
+	env := &flowRenderEnv{
 		limits:            b.limits,
 		complexity:        complexity,
 		prepared:          prepared,
@@ -218,7 +219,7 @@ func (b *artifactBuilder) renderArtifactWithPrepared(ctx context.Context, layout
 		return nil, fmt.Errorf("begin first PDF page: %w", err)
 	}
 	if err := renderMainFlowPrepared(ctx, env); err != nil {
-		if policyErr := handleMainFlowError(err, b.input, b.warnf); policyErr != nil {
+		if policyErr := handleMainFlowError(err, &b.input, b.warnf); policyErr != nil {
 			return nil, policyErr
 		}
 	}

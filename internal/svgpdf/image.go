@@ -16,7 +16,7 @@ import (
 	"github.com/otuschhoff/gofpdf"
 )
 
-func (r *renderer) renderImage(node *Node, style renderStyle, refW, refH float64) error {
+func (r *renderer) renderImage(node *Node, style *renderStyle, refW, refH float64) error {
 	if style.hidden {
 		return nil
 	}

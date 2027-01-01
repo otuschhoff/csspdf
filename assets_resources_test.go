@@ -80,7 +80,7 @@ func TestResolveFontRegistrations_UsesBaseDirFontsWhenNoOverride(t *testing.T) {
 		t.Fatalf("failed to write font file: %v", err)
 	}
 
-	regs, err := resolveFontRegistrations(RenderInput{AssetBaseDir: baseDir})
+	regs, err := resolveFontRegistrations(&RenderInput{AssetBaseDir: baseDir})
 	if err != nil {
 		t.Fatalf("resolveFontRegistrations returned error: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestResolveFontRegistrations_FallsBackToParentFonts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	registrations, err := resolveFontRegistrations(RenderInput{AssetBaseDir: baseDir})
+	registrations, err := resolveFontRegistrations(&RenderInput{AssetBaseDir: baseDir})
 	if err != nil {
 		t.Fatalf("resolveFontRegistrations returned error: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestResolveFontRegistrations_FallsBackToGrandparentFonts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	registrations, err := resolveFontRegistrations(RenderInput{AssetBaseDir: baseDir})
+	registrations, err := resolveFontRegistrations(&RenderInput{AssetBaseDir: baseDir})
 	if err != nil {
 		t.Fatalf("resolveFontRegistrations returned error: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestResolveFontRegistrations_FallsBackToGrandparentFonts(t *testing.T) {
 
 func TestResolveFontRegistrations_PrefersExplicitOverrides(t *testing.T) {
 	overrides := []FontRegistration{{Family: "Override", Sources: []string{"/tmp/override.ttf"}}}
-	regs, err := resolveFontRegistrations(RenderInput{AssetBaseDir: t.TempDir(), FontRegistrations: overrides})
+	regs, err := resolveFontRegistrations(&RenderInput{AssetBaseDir: t.TempDir(), FontRegistrations: overrides})
 	if err != nil {
 		t.Fatalf("resolveFontRegistrations returned error: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestResolveFontRegistrations_DerivesStyleFromFilenameSuffix(t *testing.T) {
 		}
 	}
 
-	regs, err := resolveFontRegistrations(RenderInput{AssetBaseDir: baseDir})
+	regs, err := resolveFontRegistrations(&RenderInput{AssetBaseDir: baseDir})
 	if err != nil {
 		t.Fatalf("resolveFontRegistrations returned error: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestNormalizeFontRegistration_NormalizesTextualStyleCodes(t *testing.T) {
 
 func TestResolveImageSearchDirs_UsesBaseDirImages(t *testing.T) {
 	baseDir := filepath.Join("/tmp", "profile")
-	dirs := resolveImageSearchDirs(RenderInput{AssetBaseDir: baseDir})
+	dirs := resolveImageSearchDirs(&RenderInput{AssetBaseDir: baseDir})
 	if len(dirs) != 2 {
 		t.Fatalf("expected two image search dirs, got %d", len(dirs))
 	}
@@ -223,7 +223,7 @@ func TestResolveI18nInput_AutoDetectsBaseDirI18n(t *testing.T) {
 		t.Fatalf("failed to write i18n file: %v", err)
 	}
 
-	i18nInst, err := resolveI18nInput("de", RenderInput{AssetBaseDir: baseDir})
+	i18nInst, err := resolveI18nInput("de", &RenderInput{AssetBaseDir: baseDir})
 	if err != nil {
 		t.Fatalf("resolveI18nInput returned error: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestResolveI18nInput_ExplicitSourceOverridesBaseDir(t *testing.T) {
 		"invoice":         map[string]any{"title": map[string]any{"de": "Override"}},
 	}}
 
-	i18nInst, err := resolveI18nInput("de", RenderInput{AssetBaseDir: baseDir, I18nSource: override})
+	i18nInst, err := resolveI18nInput("de", &RenderInput{AssetBaseDir: baseDir, I18nSource: override})
 	if err != nil {
 		t.Fatalf("resolveI18nInput returned error: %v", err)
 	}

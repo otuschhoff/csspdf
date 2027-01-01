@@ -10,12 +10,12 @@ import (
 )
 
 // RenderToFile renders and atomically writes a PDF to the given file path.
-func RenderToFile(input RenderInput, outputPath string) error {
+func RenderToFile(input RenderInput, outputPath string) error { //nolint:gocritic // public API value parameter preserved for compatibility
 	return RenderToFileContext(context.Background(), input, outputPath)
 }
 
 // RenderToFileContext renders and atomically writes a PDF with cancellation.
-func RenderToFileContext(ctx context.Context, input RenderInput, outputPath string) error {
+func RenderToFileContext(ctx context.Context, input RenderInput, outputPath string) error { //nolint:gocritic // public API value parameter preserved for compatibility
 	if strings.TrimSpace(outputPath) == "" {
 		return errors.New("output path is required")
 	}

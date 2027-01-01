@@ -61,6 +61,7 @@ type PDFTextEngine struct {
 	svgSeq          int
 	svgLimits       svgpdf.Limits
 	svgDocCache     map[string]*svgpdf.Document
+	sharedSVGDocs   *SVGDocCache
 	svgTplCache     map[svgTemplateKey]gofpdf.Template
 	imageLoader     ImageLoader
 }
@@ -87,6 +88,13 @@ func (e *PDFTextEngine) SetSVGLimits(limits svgpdf.Limits) {
 		return
 	}
 	e.svgLimits = limits
+}
+
+func (e *PDFTextEngine) SetSharedSVGDocCache(cache *SVGDocCache) {
+	if e == nil {
+		return
+	}
+	e.sharedSVGDocs = cache
 }
 
 func (e *PDFTextEngine) SetImageSearchDirs(paths []string) {
@@ -438,7 +446,7 @@ func (state *childLayoutState) consumeBreak(box PDFTextBox, lineHeight float64) 
 	state.inlineY, state.inlineX = state.childY, box.X
 }
 
-func (state childLayoutState) inheritedBox(parent PDFTextBox, lineBreak bool) PDFTextBox {
+func (state *childLayoutState) inheritedBox(parent PDFTextBox, lineBreak bool) PDFTextBox {
 	box := PDFTextBox{Fit: parent.Fit}
 	if lineBreak {
 		box.X, box.Y = parent.X, state.childY
@@ -469,7 +477,7 @@ func (state *childLayoutState) consumeMetrics(parent, childBox PDFTextBox, metri
 	state.clipped = state.clipped || metrics.WasClipped
 }
 
-func (state childLayoutState) metrics() PDFTextMetrics {
+func (state *childLayoutState) metrics() PDFTextMetrics {
 	return PDFTextMetrics{Width: state.maxWidth, Height: state.totalHeight, LineCount: state.lineCount, WasClipped: state.clipped}
 }
 

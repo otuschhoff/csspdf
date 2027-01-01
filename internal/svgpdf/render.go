@@ -111,7 +111,8 @@ func renderIntoTemplate(ctx context.Context, t *gofpdf.Tpl, doc *Document, tplW,
 	if doc.ViewBox.Valid {
 		refW, refH = doc.ViewBox.Width, doc.ViewBox.Height
 	}
-	rootStyle := inheritStyle(defaultRenderStyle(), doc.Root, math.Hypot(refW, refH)/math.Sqrt2)
+	defaultStyle := defaultRenderStyle()
+	rootStyle := inheritStyle(&defaultStyle, doc.Root, math.Hypot(refW, refH)/math.Sqrt2)
 	if rootStyle.displayNone {
 		return nil
 	}
@@ -122,10 +123,10 @@ func renderIntoTemplate(ctx context.Context, t *gofpdf.Tpl, doc *Document, tplW,
 		defer t.TransformEnd()
 	}
 
-	return r.renderChildren(doc.Root.Children, rootStyle, refW, refH, 1)
+	return r.renderChildren(doc.Root.Children, &rootStyle, refW, refH, 1)
 }
 
-func (r *renderer) renderChildren(children []*Node, style renderStyle, refW, refH float64, depth int) error {
+func (r *renderer) renderChildren(children []*Node, style *renderStyle, refW, refH float64, depth int) error {
 	for _, child := range children {
 		if err := r.renderNode(child, style, refW, refH, depth); err != nil {
 			return err
@@ -144,7 +145,7 @@ func (r *renderer) ctxErr() error {
 	return nil
 }
 
-func (r *renderer) renderNode(node *Node, parentStyle renderStyle, refW, refH float64, depth int) error {
+func (r *renderer) renderNode(node *Node, parentStyle *renderStyle, refW, refH float64, depth int) error {
 	if node == nil || isNonRenderedSVGTag(node.Tag) {
 		return nil
 	}
@@ -181,7 +182,7 @@ func (r *renderer) renderNode(node *Node, parentStyle renderStyle, refW, refH fl
 		}
 	}
 
-	return r.dispatchNode(node, style, refW, refH, depth)
+	return r.dispatchNode(node, &style, refW, refH, depth)
 }
 
 func (r *renderer) pushNodeTransform(node *Node) bool {
@@ -198,7 +199,7 @@ func (r *renderer) pushNodeTransform(node *Node) bool {
 	return true
 }
 
-func (r *renderer) dispatchNode(node *Node, style renderStyle, refW, refH float64, depth int) error {
+func (r *renderer) dispatchNode(node *Node, style *renderStyle, refW, refH float64, depth int) error {
 	switch node.Tag {
 	case "g", "a":
 		return r.renderChildren(node.Children, style, refW, refH, depth+1)
@@ -232,7 +233,7 @@ func isNonRenderedSVGTag(tag string) bool {
 	}
 }
 
-func (r *renderer) renderNestedSVG(node *Node, style renderStyle, refW, refH float64, depth int) error {
+func (r *renderer) renderNestedSVG(node *Node, style *renderStyle, refW, refH float64, depth int) error {
 	x, _ := parseUserCoord(node.Attrs["x"], refW)
 	y, _ := parseUserCoord(node.Attrs["y"], refH)
 	w, hasW := parseUserCoord(node.Attrs["width"], refW)
@@ -263,7 +264,7 @@ func (r *renderer) renderNestedSVG(node *Node, style renderStyle, refW, refH flo
 	return r.renderChildren(node.Children, style, childRefW, childRefH, depth)
 }
 
-func (r *renderer) renderUse(node *Node, style renderStyle, refW, refH float64, depth int) error {
+func (r *renderer) renderUse(node *Node, style *renderStyle, refW, refH float64, depth int) error {
 	id := fragmentID(node.href())
 	if id == "" {
 		return nil
@@ -299,7 +300,7 @@ func (r *renderer) renderUse(node *Node, style renderStyle, refW, refH float64, 
 	return r.renderNode(target, style, refW, refH, depth)
 }
 
-func (r *renderer) renderSymbolUse(useNode, sym *Node, style renderStyle, refW, refH float64, depth int) error {
+func (r *renderer) renderSymbolUse(useNode, sym *Node, style *renderStyle, refW, refH float64, depth int) error {
 	w, hasW := parseUserCoord(useNode.Attrs["width"], refW)
 	h, hasH := parseUserCoord(useNode.Attrs["height"], refH)
 	vb := parseViewBox(sym.Attrs["viewbox"])
@@ -362,7 +363,7 @@ func (r *renderer) applyClipPath(cp *ClipPath, refW, refH float64) {
 	}
 }
 
-func (r *renderer) renderShape(node *Node, style renderStyle, refW, refH float64, depth int) error {
+func (r *renderer) renderShape(node *Node, style *renderStyle, refW, refH float64, depth int) error {
 	if style.hidden {
 		return nil
 	}
@@ -380,7 +381,7 @@ func (r *renderer) renderShape(node *Node, style renderStyle, refW, refH float64
 	return r.renderShapeMarkers(node.Tag, segs, style, depth)
 }
 
-func (r *renderer) paintShape(segs []pathSegment, style renderStyle, depth int) error {
+func (r *renderer) paintShape(segs []pathSegment, style *renderStyle, depth int) error {
 	fillCol, fillAlpha, hasSolidFill := resolveEffectivePaint(style.fill, style.color, style.opacity, style.fillOpacity)
 	strokeCol, strokeAlpha, hasStroke := resolveEffectivePaint(style.stroke, style.color, style.opacity, style.strokeOpacity)
 	if style.strokeWidth <= 0 {
@@ -409,7 +410,7 @@ func (r *renderer) paintShape(segs []pathSegment, style renderStyle, depth int) 
 	return nil
 }
 
-func (r *renderer) fillWithURL(segs []pathSegment, refID string, style renderStyle, depth int) error {
+func (r *renderer) fillWithURL(segs []pathSegment, refID string, style *renderStyle, depth int) error {
 	if _, ok := r.doc.Gradients[refID]; ok {
 		r.fillWithGradient(segs, refID, style)
 		return nil
@@ -432,7 +433,7 @@ func resolveEffectivePaint(p Paint, currentColor Color, opacity, paintOpacity fl
 	return col, alpha, true
 }
 
-func (r *renderer) fillAndStroke(segs []pathSegment, fillCol, strokeCol Color, alpha float64, style renderStyle) {
+func (r *renderer) fillAndStroke(segs []pathSegment, fillCol, strokeCol Color, alpha float64, style *renderStyle) {
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
 	if alpha < opaqueAlphaThreshold {
@@ -463,7 +464,7 @@ func (r *renderer) fillOnly(segs []pathSegment, fillCol Color, alpha float64, fi
 	}
 }
 
-func (r *renderer) strokeOnly(segs []pathSegment, strokeCol Color, alpha float64, style renderStyle) {
+func (r *renderer) strokeOnly(segs []pathSegment, strokeCol Color, alpha float64, style *renderStyle) {
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
 	if alpha < opaqueAlphaThreshold {
@@ -474,7 +475,7 @@ func (r *renderer) strokeOnly(segs []pathSegment, strokeCol Color, alpha float64
 	r.tpl.DrawPath("S")
 }
 
-func (r *renderer) applyStrokeParams(strokeCol Color, style renderStyle) {
+func (r *renderer) applyStrokeParams(strokeCol Color, style *renderStyle) {
 	r.tpl.SetDrawColor(int(strokeCol.R), int(strokeCol.G), int(strokeCol.B))
 	r.tpl.SetLineWidth(style.strokeWidth)
 	r.tpl.SetLineCapStyle(style.lineCap)

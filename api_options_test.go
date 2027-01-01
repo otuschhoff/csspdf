@@ -36,61 +36,123 @@ func TestRenderOptionsSetExpectedFields(t *testing.T) {
 		option RenderOption
 		verify func(*testing.T, RenderInput)
 	}{
-		{"asset base directory", WithAssetBaseDir("assets"), func(t *testing.T, input RenderInput) { assertEqual(t, input.AssetBaseDir, "assets") }},
+		{"asset base directory", WithAssetBaseDir("assets"), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.AssetBaseDir, "assets")
+		}},
 		{"confined resource root", WithConfinedResourceRoot("root"), func(t *testing.T, input RenderInput) {
+			t.Helper()
 			assertEqual(t, input.AssetBaseDir, ".")
 			assertEqual(t, input.ResourceResolver, ConfinedFileResolver{Root: "root"})
 		}},
-		{"trusted file access", WithTrustedFileAccess(), func(t *testing.T, input RenderInput) { assertEqual(t, input.ResourceResolver, TrustedFileResolver{}) }},
-		{"render limits", WithRenderLimits(limits), func(t *testing.T, input RenderInput) { assertEqual(t, input.Limits, limits) }},
+		{"trusted file access", WithTrustedFileAccess(), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.ResourceResolver, TrustedFileResolver{})
+		}},
+		{"render limits", WithRenderLimits(limits), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.Limits, limits)
+		}},
 		{"resolved assets", WithAssets(assets), func(t *testing.T, input RenderInput) {
+			t.Helper()
 			assertEqual(t, input.Assets, assets)
 			if input.AssetInput != nil {
 				t.Fatal("WithAssets did not clear AssetInput")
 			}
 		}},
 		{"asset input", WithAssetInput(assetInput), func(t *testing.T, input RenderInput) {
+			t.Helper()
 			if input.AssetInput == nil || !reflect.DeepEqual(*input.AssetInput, assetInput) {
 				t.Fatalf("AssetInput = %#v, want %#v", input.AssetInput, assetInput)
 			}
 		}},
-		{"source data", WithSourceData(source), func(t *testing.T, input RenderInput) { assertEqual(t, input.SourceData, source) }},
-		{"i18n source", WithI18nSource(i18nSource), func(t *testing.T, input RenderInput) { assertEqual(t, input.I18nSource, i18nSource) }},
-		{"i18n macros", WithI18nTemplateMacros(true), func(t *testing.T, input RenderInput) { assertEqual(t, input.EnableI18nTemplateMacros, true) }},
-		{"legacy partial rendering", WithLegacyPartialRendering(true), func(t *testing.T, input RenderInput) { assertEqual(t, input.AllowPartialRender, true) }},
-		{"font registrations", WithFontRegistrations(fonts...), func(t *testing.T, input RenderInput) { assertEqual(t, input.FontRegistrations, fonts) }},
+		{"source data", WithSourceData(source), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.SourceData, source)
+		}},
+		{"i18n source", WithI18nSource(i18nSource), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.I18nSource, i18nSource)
+		}},
+		{"i18n macros", WithI18nTemplateMacros(true), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.EnableI18nTemplateMacros, true)
+		}},
+		{"legacy partial rendering", WithLegacyPartialRendering(true), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.AllowPartialRender, true)
+		}},
+		{"font registrations", WithFontRegistrations(fonts...), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.FontRegistrations, fonts)
+		}},
 		{"page size", WithPageSize(612, 792), func(t *testing.T, input RenderInput) {
+			t.Helper()
 			assertEqual(t, input.PageWidth, 612.0)
 			assertEqual(t, input.PageHeight, 792.0)
 		}},
-		{"page format", WithPageFormat("letter"), func(t *testing.T, input RenderInput) { assertEqual(t, input.PageFormat, "letter") }},
-		{"page orientation", WithPageOrientation("landscape"), func(t *testing.T, input RenderInput) { assertEqual(t, input.PageOrientation, "landscape") }},
-		{"page width", WithPageWidth(612), func(t *testing.T, input RenderInput) { assertEqual(t, input.PageWidth, 612.0) }},
-		{"page height", WithPageHeight(792), func(t *testing.T, input RenderInput) { assertEqual(t, input.PageHeight, 792.0) }},
-		{"default locale", WithDefaultLocale("de"), func(t *testing.T, input RenderInput) { assertEqual(t, input.DefaultLocale, "de") }},
-		{"default currency", WithDefaultCurrencyCode("CHF"), func(t *testing.T, input RenderInput) { assertEqual(t, input.DefaultCurrencyCode, "CHF") }},
-		{"default margins", WithDefaultMargins(margins), func(t *testing.T, input RenderInput) { assertEqual(t, input.DefaultMargins, margins) }},
+		{"page format", WithPageFormat("letter"), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.PageFormat, "letter")
+		}},
+		{"page orientation", WithPageOrientation("landscape"), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.PageOrientation, "landscape")
+		}},
+		{"page width", WithPageWidth(612), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.PageWidth, 612.0)
+		}},
+		{"page height", WithPageHeight(792), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.PageHeight, 792.0)
+		}},
+		{"default locale", WithDefaultLocale("de"), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.DefaultLocale, "de")
+		}},
+		{"default currency", WithDefaultCurrencyCode("CHF"), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.DefaultCurrencyCode, "CHF")
+		}},
+		{"default margins", WithDefaultMargins(margins), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.DefaultMargins, margins)
+		}},
 		{"horizontal margins", WithPageMarginsLeftRight(23), func(t *testing.T, input RenderInput) {
+			t.Helper()
 			assertEqual(t, input.DefaultMargins.Left, 23.0)
 			assertEqual(t, input.DefaultMargins.Right, 23.0)
 		}},
 		{"vertical margins", WithPageMarginsTopBottom(31), func(t *testing.T, input RenderInput) {
+			t.Helper()
 			assertEqual(t, input.DefaultMargins.Top, 31.0)
 			assertEqual(t, input.DefaultMargins.Bottom, 31.0)
 		}},
-		{"clock", WithNow(now), func(t *testing.T, input RenderInput) { assertEqual(t, input.Now(), now()) }},
+		{"clock", WithNow(now), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.Now(), now())
+		}},
 		{"context function factory", WithFuncMapFactoryEx(contextFactory), func(t *testing.T, input RenderInput) {
+			t.Helper()
 			if _, ok := input.FuncMapFactoryEx(FuncContext{})["context"]; !ok {
 				t.Fatal("context function factory was not retained")
 			}
 		}},
 		{"legacy function factory", WithFuncMapFactory(legacyFactory), func(t *testing.T, input RenderInput) {
+			t.Helper()
 			if _, ok := input.FuncMapFactory("en", "de")["legacy"]; !ok {
 				t.Fatal("legacy function factory was not retained")
 			}
 		}},
-		{"logger", WithLogger(logger), func(t *testing.T, input RenderInput) { assertEqual(t, input.Logger, logger) }},
-		{"warning writer", WithWarningWriter(warningWriter), func(t *testing.T, input RenderInput) { assertEqual(t, input.WarningWriter, io.Writer(warningWriter)) }},
+		{"logger", WithLogger(logger), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.Logger, logger)
+		}},
+		{"warning writer", WithWarningWriter(warningWriter), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.WarningWriter, io.Writer(warningWriter))
+		}},
 	}
 
 	for _, test := range tests {

@@ -97,7 +97,7 @@ func WithAssets(assets Assets) RenderOption {
 }
 
 // WithAssetInput sets flexible asset sources.
-func WithAssetInput(assetInput AssetInput) RenderOption {
+func WithAssetInput(assetInput AssetInput) RenderOption { //nolint:gocritic // public API value parameter preserved for compatibility
 	return func(input *RenderInput) error {
 		copyInput := assetInput
 		input.AssetInput = &copyInput
