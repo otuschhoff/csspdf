@@ -29,6 +29,11 @@ func (r ConfinedFileResolver) ReadFile(ctx context.Context, name string, maxByte
 	if err := validateResourceName(name); err != nil {
 		return nil, err
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read confined resource %q: %w", name, err)
+		}
+	}
 	root, err := os.OpenRoot(r.Root)
 	if err != nil {
 		return nil, fmt.Errorf("open confined resource root %q: %w", r.Root, err)
@@ -131,6 +136,9 @@ func readRegularFile(ctx context.Context, file *os.File, name string, maxBytes i
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("resource %q is not a regular file", name)
 	}
+	if maxBytes > 0 && info.Size() > maxBytes {
+		return nil, &LimitError{Resource: name, Limit: maxBytes, Actual: info.Size()}
+	}
 	reader := io.Reader(file)
 	if maxBytes > 0 && maxBytes < math.MaxInt64 {
 		reader = io.LimitReader(file, maxBytes+1)
@@ -158,11 +166,17 @@ type LimitError struct {
 }
 
 func (e *LimitError) Error() string {
+	if e == nil {
+		return ""
+	}
 	return fmt.Sprintf("resource %q exceeds byte limit %d", e.Resource, e.Limit)
 }
 
 // Is reports whether target matches ErrLimitExceeded or another LimitError.
 func (e *LimitError) Is(target error) bool {
+	if e == nil {
+		return false
+	}
 	if target == ErrLimitExceeded {
 		return true
 	}

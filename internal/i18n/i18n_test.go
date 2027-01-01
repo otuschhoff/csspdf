@@ -75,4 +75,15 @@ func TestNewFromSourceFallsBackToLocaleSeparatorsAndSinglePassVars(t *testing.T)
 	if nilInst.T("k") != "k" || nilInst.Locale() != "" || nilInst.FloatSeparator() != "." || nilInst.KiloSeparator() != "," || len(nilInst.TemplateData(nil)) != 0 {
 		t.Fatalf("nil *I18n returned unexpected values")
 	}
+
+	// BCP-47/POSIX locale tags inherit base language translations and German separators.
+	deAT, err := NewFromSource("de-AT", map[string]any{
+		"title": map[string]any{"de": "Rechnung", "en": "Invoice"},
+	})
+	if err != nil {
+		t.Fatalf("NewFromSource(de-AT) failed: %v", err)
+	}
+	if deAT.T("title") != "Rechnung" || deAT.FloatSeparator() != "," || deAT.KiloSeparator() != "." {
+		t.Fatalf("de-AT fallback = (%q, %q, %q), want (Rechnung, ',', '.')", deAT.T("title"), deAT.FloatSeparator(), deAT.KiloSeparator())
+	}
 }

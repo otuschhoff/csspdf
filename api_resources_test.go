@@ -106,4 +106,20 @@ func TestFileResolversHandleNilContextAndMaxInt64Limit(t *testing.T) {
 	if _, err := trusted.ReadDir(nilCtx, root); err != nil {
 		t.Fatalf("TrustedFileResolver.ReadDir(nil) failed: %v", err)
 	}
+
+	// Oversized regular files fail fast via Stat() with exact Actual size and nil LimitError is safe.
+	if _, err := confined.ReadFile(context.Background(), "ok.txt", 3); err == nil || !errors.Is(err, ErrLimitExceeded) {
+		t.Fatalf("expected LimitError for 5-byte file with limit=3, got %v", err)
+	} else if limitErr, ok := errors.AsType[*LimitError](err); !ok || limitErr.Actual != 5 {
+		t.Fatalf("expected LimitError.Actual=5 from Stat fast-fail, got %#v", err)
+	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := confined.ReadFile(canceledCtx, "ok.txt", 100); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from ConfinedFileResolver.ReadFile, got %v", err)
+	}
+	var nilLimit *LimitError
+	if nilLimit.Error() != "" || nilLimit.Is(ErrLimitExceeded) {
+		t.Fatal("nil *LimitError returned non-empty error or matched ErrLimitExceeded")
+	}
 }
