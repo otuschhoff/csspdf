@@ -129,6 +129,9 @@ func readFSFile(ctx context.Context, sourceFS fs.FS, name string, maxBytes int64
 		return nil, fmt.Errorf("open fs file %q: %w", name, err)
 	}
 	defer file.Close()
+	if info, statErr := file.Stat(); statErr == nil && info.Mode().IsRegular() && maxBytes > 0 && info.Size() > maxBytes {
+		return nil, &LimitError{Resource: name, Limit: maxBytes, Actual: info.Size()}
+	}
 	reader := io.Reader(file)
 	if maxBytes > 0 && maxBytes < math.MaxInt64 {
 		reader = io.LimitReader(file, maxBytes+1)

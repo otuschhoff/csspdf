@@ -89,51 +89,7 @@ type AssetInput struct {
 //   - flow.json
 //   - data.json
 func (in AssetInput) ResolveWithBaseDir(baseDir string) (Assets, error) { //nolint:gocritic // public API value receiver preserved for compatibility
-	baseDir = filepath.Clean(baseDir)
-	flowPath := filepath.Join(baseDir, "flow.json")
-	flowSource := JSONSource{}
-	if stat, err := os.Stat(flowPath); err == nil && !stat.IsDir() {
-		flowSource = JSONSource{FilePath: flowPath}
-	}
-	merged := AssetInput{
-		HTML:       TextSource{FilePath: filepath.Join(baseDir, "doc.html")},
-		HTMLLayers: nil,
-		CSS:        TextSource{FilePath: filepath.Join(baseDir, "doc.css")},
-		CSSLayers:  nil,
-		Flow:       flowSource,
-		SourceData: JSONSource{FilePath: filepath.Join(baseDir, "data.json")},
-	}
-
-	if in.HTML.IsSet() {
-		merged.HTML = in.HTML
-	}
-	if len(in.HTMLLayers) > 0 {
-		merged.HTMLLayers = append([]HTMLLayerInput(nil), in.HTMLLayers...)
-	}
-	if in.CSS.IsSet() {
-		merged.CSS = in.CSS
-	}
-	if len(in.CSSLayers) > 0 {
-		merged.CSSLayers = append([]CSSLayerInput(nil), in.CSSLayers...)
-		if !in.CSS.IsSet() {
-			merged.CSS = optionalFileTextSource(filepath.Join(baseDir, "doc.css"))
-		}
-	}
-	if in.Flow.IsSet() {
-		merged.Flow = in.Flow
-	}
-	if in.SourceData.IsSet() {
-		merged.SourceData = in.SourceData
-	}
-
-	return merged.ResolveAssets()
-}
-
-func optionalFileTextSource(path string) TextSource {
-	if stat, err := os.Stat(path); err == nil && !stat.IsDir() {
-		return TextSource{FilePath: path}
-	}
-	return TextSource{}
+	return resolveAssetInputWithBaseContext(context.Background(), &in, filepath.Clean(baseDir), TrustedFileResolver{}, 0)
 }
 
 // ResolveAssets resolves all configured asset sources into an Assets value.

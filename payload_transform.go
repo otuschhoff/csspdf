@@ -5,7 +5,9 @@ import (
 	"context"
 	"fmt"
 	htmltmpl "html/template"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -110,11 +112,16 @@ func renderI18nTemplateNodeWithOptions(ctx context.Context, node any, funcs html
 }
 
 func renderI18nTemplateNodeAtPath(ctx context.Context, node any, funcs htmltmpl.FuncMap, data any, path string, remaining *int64, limit int64) (any, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("render i18n template at %s: %w", path, err)
+		}
+	}
 	switch typed := node.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(typed))
-		for key, value := range typed {
-			rendered, err := renderI18nTemplateNodeAtPath(ctx, value, funcs, data, path+"."+key, remaining, limit)
+		for _, key := range slices.Sorted(maps.Keys(typed)) {
+			rendered, err := renderI18nTemplateNodeAtPath(ctx, typed[key], funcs, data, path+"."+key, remaining, limit)
 			if err != nil {
 				return nil, err
 			}
@@ -139,6 +146,9 @@ func renderI18nTemplateNodeAtPath(ctx context.Context, node any, funcs htmltmpl.
 }
 
 func renderI18nTemplateString(ctx context.Context, value string, funcs htmltmpl.FuncMap, data any, path string, remaining *int64, limit int64) (string, error) {
+	if !strings.Contains(value, "{{") {
+		return chargeI18nPlainStringBudget(value, path, remaining, limit)
+	}
 	tmpl := htmltmpl.New("i18n-value").Option("missingkey=error")
 	if len(funcs) > 0 {
 		tmpl = tmpl.Funcs(funcs)
@@ -159,6 +169,23 @@ func renderI18nTemplateString(ctx context.Context, value string, funcs htmltmpl.
 		*remaining = writer.remaining
 	}
 	return buf.String(), nil
+}
+
+func chargeI18nPlainStringBudget(value, path string, remaining *int64, limit int64) (string, error) {
+	if limit <= 0 {
+		return value, nil
+	}
+	size := int64(len(value))
+	if size <= *remaining {
+		*remaining -= size
+		return value, nil
+	}
+	writtenSoFar := limit - *remaining
+	actual := int64(math.MaxInt64)
+	if size <= math.MaxInt64-writtenSoFar {
+		actual = writtenSoFar + size
+	}
+	return "", &i18nTemplateValueError{Path: path, Err: &BudgetError{Stage: "i18n template output bytes", Limit: limit, Actual: actual}}
 }
 
 func resolvePayloadLocale(localePath string, ctx *transformContext) string {

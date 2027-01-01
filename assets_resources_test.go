@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -481,5 +482,33 @@ func TestConfinedFontDedupNormalizationAndImageCandidateDedup(t *testing.T) {
 	}
 	if resolvedAssets.CSS == "" || len(resolvedAssets.HTMLLayers) != 1 {
 		t.Fatalf("unexpected resolved layered assets: css=%q htmlLayers=%d", resolvedAssets.CSS, len(resolvedAssets.HTMLLayers))
+	}
+
+	// AssetInput.ResolveWithBaseDir allows HTMLLayers without baseDir/doc.html.
+	dirNoHTML := t.TempDir()
+	writeFile(t, filepath.Join(dirNoHTML, "doc.css"), "@page { size: A4; }")
+	writeFile(t, filepath.Join(dirNoHTML, "data.json"), `{"locale":"en"}`)
+	if _, err := (AssetInput{
+		HTMLLayers: []HTMLLayerInput{{Name: "main", Source: TextSource{Text: `{{define "doc"}}<div>Hi</div>{{end}}`}}},
+	}).ResolveWithBaseDir(dirNoHTML); err != nil {
+		t.Fatalf("ResolveWithBaseDir with HTMLLayers without doc.html failed: %v", err)
+	}
+
+	// renderI18nTemplateNodeWithOptions fast-paths plain strings, enforces budget
+	// deterministically in sorted key order, and honors context cancellation.
+	i18nTree := map[string]any{"b_second": "123456", "a_first": "123456"}
+	if _, err := renderI18nTemplateNodeWithOptions(context.Background(), i18nTree, nil, nil, 8); err == nil || !errors.Is(err, ErrLimitExceeded) || !strings.Contains(err.Error(), "root.b_second") {
+		t.Fatalf("expected deterministic budget error at root.b_second, got %v", err)
+	}
+	if _, err := renderI18nTemplateNodeWithOptions(canceledCtx, i18nTree, nil, nil, 100); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from renderI18nTemplateNodeWithOptions, got %v", err)
+	}
+
+	// readFSFile fails fast via Stat() on oversized fs.FS files.
+	memFS := fstest.MapFS{"big.txt": &fstest.MapFile{Data: []byte("0123456789")}}
+	if _, err := readFSFile(context.Background(), memFS, "big.txt", 4); !errors.Is(err, ErrLimitExceeded) {
+		t.Fatalf("expected LimitError from readFSFile, got %v", err)
+	} else if limitErr, ok := errors.AsType[*LimitError](err); !ok || limitErr.Actual != 10 {
+		t.Fatalf("expected LimitError.Actual=10 from Stat fast-fail, got %#v", err)
 	}
 }
