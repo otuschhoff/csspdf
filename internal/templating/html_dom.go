@@ -105,6 +105,9 @@ func ElemChildren(n *html.Node) []*html.Node {
 
 // CollectText concatenates and trims direct text children of n.
 func CollectText(n *html.Node) string {
+	if n == nil {
+		return ""
+	}
 	var b strings.Builder
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type == html.TextNode {
@@ -117,19 +120,31 @@ func CollectText(n *html.Node) string {
 // NormaliseInlineTextNode collapses internal runs of HTML whitespace while
 // preserving a single boundary space when raw begins or ends with whitespace.
 func NormaliseInlineTextNode(raw string) string {
-	replaced := strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(raw)
-	hasLeading := strings.HasPrefix(replaced, " ")
-	hasTrailing := strings.HasSuffix(replaced, " ")
-	parts := strings.Fields(replaced)
-	if len(parts) == 0 {
+	if raw == "" {
 		return ""
 	}
-	text := strings.Join(parts, " ")
-	if hasLeading {
-		text = " " + text
+	var b strings.Builder
+	b.Grow(len(raw))
+	hasNonSpace := false
+	inSpace := false
+	for i := range len(raw) {
+		ch := raw[i]
+		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' {
+			inSpace = true
+			continue
+		}
+		if inSpace {
+			b.WriteByte(' ')
+			inSpace = false
+		}
+		b.WriteByte(ch)
+		hasNonSpace = true
 	}
-	if hasTrailing {
-		text += " "
+	if !hasNonSpace {
+		return ""
 	}
-	return text
+	if inSpace {
+		b.WriteByte(' ')
+	}
+	return b.String()
 }

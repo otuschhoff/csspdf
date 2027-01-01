@@ -465,12 +465,114 @@ func TestElementLengthAttributesHonorCSSUnits(t *testing.T) {
 	if math.Abs(entry.size.Wd-180) > 1e-4 || math.Abs(entry.size.Ht-22) > 1e-4 {
 		t.Fatalf("running element size = %.2fx%.2f, want 180.00x22.00", entry.size.Wd, entry.size.Ht)
 	}
+}
 
-	// Verify htmlNormaliseTextAlign delegates identically to pdfdom.NormaliseTextAlign.
-	for _, raw := range []string{"left", "l", "center", "c", "right", "r", "custom"} {
-		if got, want := htmlNormaliseTextAlign(raw), pdfdom.NormaliseTextAlign(raw); got != want {
-			t.Errorf("htmlNormaliseTextAlign(%q) = %q, want %q", raw, got, want)
-		}
+func TestBorderShorthandWidthPresenceAndDashedDottedReset(t *testing.T) {
+	// Per-side shorthand omitting width must remain active with default 1pt width.
+	node := pdfdom.NewElemDiv()
+	node.SetAttribute("border-top", "solid #333")
+	node.SetAttribute("border-bottom", "0 solid #333")
+	borders := parseBoxBorders(node)
+	if !borders.Top.active() || borders.Top.resolvedWidth() != 1 {
+		t.Fatalf("border-top: solid #333 should be active with width 1, got %+v", borders.Top)
+	}
+	if borders.Bottom.active() {
+		t.Fatalf("border-bottom: 0 solid #333 should be inactive, got %+v", borders.Bottom)
+	}
+
+	// Full border shorthand with explicit 0 width must suppress border.
+	zeroNode := pdfdom.NewElemDiv()
+	zeroNode.SetAttribute("border", "0 solid #333")
+	if parseBoxBorders(zeroNode).anyActive() {
+		t.Fatal("border: 0 solid #333 should be inactive")
+	}
+
+	// Dashed & dotted strokes emit dash patterns and immediately reset to solid ("[] 0 d").
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.SetCompression(false)
+	pdf.AddPage()
+	drawBoxStroke(pdf, hexToRGB, 10, 10, 100, 40, boxBorders{
+		All: borderSide{Width: 1, WidthSet: true, Style: "dashed", Color: "#000"},
+	})
+	drawPerSideBorder(pdf, hexToRGB, 10, 60, 110, 60, borderSide{Width: 1, WidthSet: true, Style: "dotted", Color: "#000"})
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	raw := buf.String()
+	if !strings.Contains(raw, "[3.00 2.00] 0.00 d") {
+		t.Fatal("expected dashed border pattern in PDF stream")
+	}
+	if !strings.Contains(raw, "[1.00 1.50] 0.00 d") {
+		t.Fatal("expected dotted border pattern in PDF stream")
+	}
+	if strings.Count(raw, "[] 0.00 d") < 2 {
+		t.Fatalf("expected dash pattern reset after both dashed and dotted borders, got count=%d", strings.Count(raw, "[] 0.00 d"))
+	}
+}
+
+func TestAbsoluteZeroOffsetsHeadingMarginShorthandAndRunningFooterFiltering(t *testing.T) {
+	// position: absolute with explicit 0 offsets must place at page origin/edge, not flow cursor.
+	absNode := pdfdom.NewElemDiv()
+	absNode.SetAttribute("position", "absolute")
+	absNode.SetAttribute("top", "0")
+	absNode.SetAttribute("left", "0")
+	x, y, w, abs := resolveFlowPlacementWith(absNode, 55, 120, 400, 595)
+	if !abs || x != 0 || y != 0 || w != 400 {
+		t.Fatalf("absolute top:0 left:0 = (%v,%v,%v,%v), want (0,0,400,true)", x, y, w, abs)
+	}
+
+	rightNode := pdfdom.NewElemDiv()
+	rightNode.SetAttribute("position", "absolute")
+	rightNode.SetAttribute("right", "0")
+	rightNode.SetAttribute("width", "100pt")
+	x, y, w, abs = resolveFlowPlacementWith(rightNode, 55, 120, 400, 595)
+	if !abs || x != 495 || y != 120 || w != 100 {
+		t.Fatalf("absolute right:0 width:100pt = (%v,%v,%v,%v), want (495,120,100,true)", x, y, w, abs)
+	}
+
+	// h1 with margin: 0 shorthand must override default heading vertical margins.
+	h1Zero := pdfdom.NewElemH1()
+	h1Zero.SetAttribute("margin", "0")
+	spZero := elementSpacingFor(h1Zero, PDFTextStyle{FontSize: 20})
+	if spZero.marginTop != 0 || spZero.marginBottom != 0 {
+		t.Fatalf("h1 margin: 0 = top:%v bottom:%v, want 0/0", spZero.marginTop, spZero.marginBottom)
+	}
+	h1Default := pdfdom.NewElemH1()
+	spDefault := elementSpacingFor(h1Default, PDFTextStyle{FontSize: 20})
+	if spDefault.marginTop <= 0 || spDefault.marginBottom <= 0 {
+		t.Fatalf("h1 default margin = top:%v bottom:%v, want > 0", spDefault.marginTop, spDefault.marginBottom)
+	}
+
+	// Running footer must skip display:none children and honor canceled context.
+	layout := newFlowTestLayout(t)
+	footer := pdfdom.NewElemDiv()
+	hidden := textDiv(t, "HIDDEN_FOOTER_TEXT")
+	hidden.SetAttribute("display", "none")
+	visible := textDiv(t, "VISIBLE_FOOTER_TEXT")
+	if err := footer.Add(hidden); err != nil {
+		t.Fatalf("add hidden child: %v", err)
+	}
+	if err := footer.Add(visible); err != nil {
+		t.Fatalf("add visible child: %v", err)
+	}
+	if err := layout.SetRunningFooterTemplateFromElement(context.Background(), "filtered", footer); err != nil {
+		t.Fatalf("SetRunningFooterTemplateFromElement failed: %v", err)
+	}
+	layout.PDF.SetCompression(false)
+	var buf bytes.Buffer
+	if err := layout.PDF.Output(&buf); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	if strings.Contains(buf.String(), "HIDDEN_FOOTER_TEXT") {
+		t.Fatal("display:none child inside running footer was rendered")
+	}
+
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	layout2 := newFlowTestLayout(t)
+	if err := layout2.SetRunningFooterTemplateFromElement(canceledCtx, "canceled", footer); err == nil {
+		t.Fatal("expected canceled context error in SetRunningFooterTemplateFromElement")
 	}
 }
 

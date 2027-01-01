@@ -35,8 +35,8 @@ type childLayoutState struct {
 }
 
 func (state *childLayoutState) consumeBreak(box PDFTextBox, lineHeight float64) {
-	state.childY = pdfMax(state.childY, state.inlineY+lineHeight)
-	state.totalHeight = pdfMax(state.totalHeight, state.childY-box.Y)
+	state.childY = max(state.childY, state.inlineY+lineHeight)
+	state.totalHeight = max(state.totalHeight, state.childY-box.Y)
 	state.inlineY, state.inlineX = state.childY, box.X
 }
 
@@ -48,10 +48,10 @@ func (state *childLayoutState) inheritedBox(parent PDFTextBox, lineBreak bool) P
 		box.X, box.Y = state.inlineX, state.inlineY
 	}
 	if parent.Width > 0 {
-		box.Width = pdfMax(0, parent.Width-(box.X-parent.X))
+		box.Width = max(0, parent.Width-(box.X-parent.X))
 	}
 	if parent.Height > 0 {
-		box.Height = pdfMax(0, parent.Height-(box.Y-parent.Y))
+		box.Height = max(0, parent.Height-(box.Y-parent.Y))
 	}
 	return box
 }
@@ -63,11 +63,11 @@ func (state *childLayoutState) consumeMetrics(parent, childBox PDFTextBox, metri
 		state.inlineY, state.inlineX = state.childY, parent.X
 	} else {
 		state.inlineX += metrics.Width
-		state.totalHeight = pdfMax(state.totalHeight, childBox.Y+metrics.Height-parent.Y)
+		state.totalHeight = max(state.totalHeight, childBox.Y+metrics.Height-parent.Y)
 		state.childY = parent.Y + state.totalHeight
 	}
 	state.lineCount += metrics.LineCount
-	state.maxWidth = pdfMax(state.maxWidth, childBox.X-parent.X+metrics.Width)
+	state.maxWidth = max(state.maxWidth, childBox.X-parent.X+metrics.Width)
 	state.clipped = state.clipped || metrics.WasClipped
 }
 
@@ -93,14 +93,14 @@ func (e *PDFTextEngine) layoutTextLines(text string, style PDFTextStyle, box PDF
 	if box.Height > 0 && lineHeight > 0 {
 		maxLines := int(box.Height / lineHeight)
 		if maxLines < len(lines) {
-			lines = lines[:pdfMaxInt(0, maxLines)]
+			lines = lines[:max(0, maxLines)]
 			wasClipped = true
 		}
 	}
 
 	maxW := 0.0
 	for _, ln := range lines {
-		maxW = pdfMax(maxW, e.measureLineWidth(ln, style))
+		maxW = max(maxW, e.measureLineWidth(ln, style))
 	}
 	return lines, maxW, wasClipped
 }

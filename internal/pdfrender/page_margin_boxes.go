@@ -294,30 +294,44 @@ func (l *LayoutPDF) renderRunningFooterChildren(ctx context.Context, t *gofpdf.T
 	engine := l.newTextEngine(&t.Fpdf, translations)
 	currentY := 0.0
 	for _, child := range children {
-		element, ok := child.(pdfdom.PDFElementNode)
-		if !ok {
-			continue
-		}
-		x, y, childWidth, absolute := resolveFlowPlacementWith(element, 0, currentY, width, width)
-		if useTemplate, ok := element.(*pdfdom.ElemUseTemplate); ok {
-			height, err := l.renderRunningFooterUseTemplate(t, useTemplate, x, y, absolute, name)
-			if err != nil {
-				return err
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("running footer %q canceled: %w", name, err)
 			}
-			if !absolute {
-				currentY += height
-			}
-			continue
 		}
-		metrics, err := engine.RenderInBox(ctx, element, &pdfdom.PDFTextBox{X: x, Y: y, Width: childWidth, Fit: pdfdom.TextFitWrap})
+		nextY, err := l.renderRunningFooterChild(ctx, t, engine, child, currentY, width, name)
 		if err != nil {
-			return fmt.Errorf("running footer %q: failed to render child: %w", name, err)
+			return err
 		}
-		if !absolute {
-			currentY += metrics.Height
-		}
+		currentY = nextY
 	}
 	return nil
+}
+
+func (l *LayoutPDF) renderRunningFooterChild(ctx context.Context, t *gofpdf.Tpl, engine *PDFTextEngine, child pdfdom.PDFNode, currentY, width float64, name string) (float64, error) {
+	element, ok := child.(pdfdom.PDFElementNode)
+	if !ok || isDisplayNone(element) {
+		return currentY, nil
+	}
+	x, y, childWidth, absolute := resolveFlowPlacementWith(element, 0, currentY, width, width)
+	if useTemplate, ok := element.(*pdfdom.ElemUseTemplate); ok {
+		height, err := l.renderRunningFooterUseTemplate(t, useTemplate, x, y, absolute, name)
+		if err != nil {
+			return currentY, err
+		}
+		if !absolute {
+			return currentY + height, nil
+		}
+		return currentY, nil
+	}
+	metrics, err := engine.RenderInBox(ctx, element, &pdfdom.PDFTextBox{X: x, Y: y, Width: childWidth, Fit: pdfdom.TextFitWrap})
+	if err != nil {
+		return currentY, fmt.Errorf("running footer %q: failed to render child: %w", name, err)
+	}
+	if !absolute {
+		return currentY + metrics.Height, nil
+	}
+	return currentY, nil
 }
 
 func (l *LayoutPDF) renderRunningFooterUseTemplate(t *gofpdf.Tpl, element *pdfdom.ElemUseTemplate, x, y float64, absolute bool, footerName string) (float64, error) {

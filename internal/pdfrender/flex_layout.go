@@ -24,9 +24,9 @@ func (e *PDFTextEngine) layoutFlexContainer(
 		return plan, PDFTextMetrics{}, nil
 	}
 
-	gap := pdfMax(0, htmlLengthToFloat(node, "gap"))
+	gap := max(0, htmlLengthToFloat(node, "gap"))
 	totalGap := gap * float64(len(items)-1)
-	colWidths := resolveFlexWidths(items, pdfMax(0, box.Width-totalGap))
+	colWidths := resolveFlexWidths(items, max(0, box.Width-totalGap))
 
 	childPlans, childMetrics, maxH, totalItemW, err := e.measureFlexItems(items, colWidths, style, box)
 	if err != nil {
@@ -150,7 +150,7 @@ func positionFlexItems(
 	maxH, totalItemW, gap, totalGap float64,
 	justify, alignItems string,
 ) {
-	extraSpace := pdfMax(0, box.Width-totalItemW-totalGap)
+	extraSpace := max(0, box.Width-totalItemW-totalGap)
 	curX, stepGap := flexStartAndGap(justify, len(childPlans), box.X, gap, extraSpace)
 
 	for i := range childPlans {

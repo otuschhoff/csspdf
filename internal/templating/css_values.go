@@ -38,13 +38,27 @@ func ParseLengthValue(raw string) (float64, bool) {
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, false
 	}
-	return f * scale, true
+	scaled := f * scale
+	if math.IsNaN(scaled) || math.IsInf(scaled, 0) {
+		return 0, false
+	}
+	return scaled, true
 }
 
 // ParseBorderShorthand splits a CSS border shorthand (e.g. "0.8pt solid #333")
 // into its width in points, style keyword, and color token.
 func ParseBorderShorthand(value string) (float64, string, string) {
+	width, _, style, color := ParseBorderShorthandWithWidth(value)
+	return width, style, color
+}
+
+// ParseBorderShorthandWithWidth splits a CSS border shorthand and additionally
+// reports whether an explicit width token was present, allowing callers to
+// distinguish omitted width ("solid #333" -> default width) from explicit zero
+// width ("0 solid #333" -> no border).
+func ParseBorderShorthandWithWidth(value string) (float64, bool, string, string) {
 	var width float64
+	var widthSet bool
 	var style, color string
 	for part := range strings.FieldsSeq(strings.ToLower(strings.TrimSpace(value))) {
 		switch part {
@@ -53,10 +67,11 @@ func ParseBorderShorthand(value string) (float64, string, string) {
 		default:
 			if f, ok := ParseLengthValue(part); ok {
 				width = f
+				widthSet = true
 				continue
 			}
 			color = part
 		}
 	}
-	return width, style, color
+	return width, widthSet, style, color
 }

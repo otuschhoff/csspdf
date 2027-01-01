@@ -44,17 +44,21 @@ tree depth, `<style>` bytes, `<use>`/`<marker>` cycles and expansion count,
 and path/polygon/polyline command counts (`MaxPathCommands` bounds both
 `<path d="...">` and `<polygon>`/`<polyline>` `points` lists). Numeric template
 value elements (`<currency-value>`, `<duration-value>`, `<man-days-value>`),
-table/column/element widths and percentages, SVG color/opacity/gradient/marker
-parsers, and CSS length parsers reject non-finite values (`NaN`, `±Inf`).
+table/column/element widths and percentages, `@page` size declarations, SVG
+color/opacity/gradient/marker/transform/viewBox parsers (including singular
+`skewX`/`skewY` angles and overflowing matrix products), and CSS length parsers
+reject non-finite (`NaN`, `±Inf`) and post-scale overflowing values.
 
 ## PDF Inspection
 
 The canonical PDF dumper limits input bytes and per-stream Flate expansion
-(with overflow-safe `math.MaxInt64` guards), validates XRef `/W` widths and
-`/Index`/`/Size` entry counts against negative values and integer overflow, and
-writes to an injected `io.Writer` (emitting ANSI color only when targeting a
-TTY `os.Stdout`). Decompression errors are returned. Both Go commands delegate
-to this implementation.
+(with overflow-safe `math.MaxInt64` guards), extracts stream payloads per
+ISO 32000-1 §7.3.8.1 (honoring integer `/Length` and stripping at most a single
+framing EOL so binary streams ending in whitespace bytes never truncate),
+validates XRef `/W` widths and `/Index`/`/Size` entry counts against negative
+values and integer overflow, and writes to an injected `io.Writer` (emitting
+ANSI color only when targeting a TTY `os.Stdout`). Decompression errors are
+returned. Both Go commands delegate to this implementation.
 
 ## Service Deployment
 

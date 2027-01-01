@@ -91,9 +91,6 @@ func NewLayoutPDFWithOptions(ctx context.Context, defaultPage, firstPage templat
 	if options.MaxPages < 0 {
 		return nil, errors.New("maximum pages must not be negative")
 	}
-	if options.MaxPages > 0 && options.MaxPages < 1 {
-		return nil, errors.New("maximum pages must allow the first page")
-	}
 	if err := loadDefaultFontSet(pdf, options.FontRegistrations); err != nil {
 		return nil, err
 	}
@@ -387,28 +384,36 @@ func resolveFlowPlacementWith(node pdfdom.PDFElementNode, flowX, flowY, flowW, p
 
 	absolute := true
 
-	left := htmlLengthToFloat(node, "left")
-	right := htmlLengthToFloat(node, "right")
-	top := htmlLengthToFloat(node, "top")
+	left, hasLeft := parseOptionalLength(node, "left")
+	right, hasRight := parseOptionalLength(node, "right")
+	top, hasTop := parseOptionalLength(node, "top")
 	declaredWidth := htmlLengthToFloat(node, "width")
 
-	if top > 0 {
+	if hasTop && top >= 0 {
 		y = top
 	}
 
 	if declaredWidth > 0 {
 		width = declaredWidth
-	} else if left > 0 && right > 0 {
+	} else if hasLeft && left >= 0 && hasRight && right >= 0 {
 		width = max(1, pageW-left-right)
 	}
 
-	if left > 0 {
+	if hasLeft && left >= 0 {
 		x = left
-	} else if right > 0 {
+	} else if hasRight && right >= 0 {
 		x = pageW - right - width
 	}
 
 	return x, y, width, absolute
+}
+
+func parseOptionalLength(node pdfdom.PDFElementNode, key string) (float64, bool) {
+	raw, ok := node.Attribute(key)
+	if !ok {
+		return 0, false
+	}
+	return templateload.ParseLengthValue(raw)
 }
 
 // ResolveFlowPlacement determines the final position and width of a flow element,

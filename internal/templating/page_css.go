@@ -192,21 +192,28 @@ func applyPageRuleDeclaration(override *pageSettingsOverride, decl *css.Declarat
 }
 
 func applyIndividualPageMargin(override *pageSettingsOverride, property, value string, parseLength func(string) (float64, bool)) error {
-	setters := map[string]func(float64){
-		cssPropMarginTop:    func(value float64) { override.topSet, override.top = true, value },
-		cssPropMarginRight:  func(value float64) { override.rightSet, override.right = true, value },
-		cssPropMarginBottom: func(value float64) { override.bottomSet, override.bottom = true, value },
-		cssPropMarginLeft:   func(value float64) { override.leftSet, override.left = true, value },
-	}
-	setter, ok := setters[property]
-	if !ok {
+	var (
+		setDst *bool
+		valDst *float64
+	)
+	switch property {
+	case cssPropMarginTop:
+		setDst, valDst = &override.topSet, &override.top
+	case cssPropMarginRight:
+		setDst, valDst = &override.rightSet, &override.right
+	case cssPropMarginBottom:
+		setDst, valDst = &override.bottomSet, &override.bottom
+	case cssPropMarginLeft:
+		setDst, valDst = &override.leftSet, &override.left
+	default:
 		return nil
 	}
 	parsed, err := parseCSSPageLength(value, property, parseLength)
 	if err != nil {
 		return err
 	}
-	setter(parsed)
+	*setDst = true
+	*valDst = parsed
 	return nil
 }
 
@@ -256,6 +263,9 @@ func (value *pageSizeValue) resolve(raw string) (float64, float64, error) {
 			return 0, 0, fmt.Errorf("@page size %q must be a known page name or two lengths", raw)
 		}
 		value.width, value.height = value.lengths[0], value.lengths[1]
+	}
+	if value.width <= 0 || value.height <= 0 {
+		return 0, 0, fmt.Errorf("@page size %q dimensions must be positive", raw)
 	}
 	if value.orientation == "landscape" {
 		if value.height > value.width {

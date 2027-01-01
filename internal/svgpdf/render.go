@@ -381,6 +381,8 @@ func (r *renderer) renderShape(node *Node, style *renderStyle, refW, refH float6
 	return r.renderShapeMarkers(node.Tag, segs, style, depth)
 }
 
+const alphaMatchEpsilon = 0.001
+
 func (r *renderer) paintShape(segs []pathSegment, style *renderStyle, depth int) error {
 	fillCol, fillAlpha, hasSolidFill := resolveEffectivePaint(style.fill, style.color, style.opacity, style.fillOpacity)
 	strokeCol, strokeAlpha, hasStroke := resolveEffectivePaint(style.stroke, style.color, style.opacity, style.strokeOpacity)
@@ -397,7 +399,7 @@ func (r *renderer) paintShape(segs []pathSegment, style *renderStyle, depth int)
 		}
 		return nil
 	}
-	if hasSolidFill && hasStroke && math.Abs(fillAlpha-strokeAlpha) < 0.001 {
+	if hasSolidFill && hasStroke && math.Abs(fillAlpha-strokeAlpha) < alphaMatchEpsilon {
 		r.fillAndStroke(segs, fillCol, strokeCol, fillAlpha, style)
 		return nil
 	}

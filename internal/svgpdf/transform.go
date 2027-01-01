@@ -68,7 +68,17 @@ func scaleMatrix(sx, sy float64) Matrix {
 const (
 	matrixArgCount       = 6
 	rotateCenterArgCount = 3
+	maxSkewTangent       = 1e6
 )
+
+func (m Matrix) isFinite() bool {
+	return isFiniteFloat(m.A) && isFiniteFloat(m.B) && isFiniteFloat(m.C) &&
+		isFiniteFloat(m.D) && isFiniteFloat(m.E) && isFiniteFloat(m.F)
+}
+
+func isFiniteFloat(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
 
 func rotateMatrix(deg float64) Matrix {
 	rad := deg * math.Pi / degreesPerHalfTurn
@@ -76,12 +86,12 @@ func rotateMatrix(deg float64) Matrix {
 	return Matrix{A: cos, B: sin, C: -sin, D: cos}
 }
 
-func skewXMatrix(deg float64) Matrix {
-	return Matrix{A: 1, C: math.Tan(deg * math.Pi / degreesPerHalfTurn), D: 1}
-}
-
-func skewYMatrix(deg float64) Matrix {
-	return Matrix{A: 1, B: math.Tan(deg * math.Pi / degreesPerHalfTurn), D: 1}
+func skewTangent(deg float64) (float64, bool) {
+	t := math.Tan(deg * math.Pi / degreesPerHalfTurn)
+	if !isFiniteFloat(t) || math.Abs(t) > maxSkewTangent {
+		return 0, false
+	}
+	return t, true
 }
 
 // ParseTransform parses an SVG transform attribute (e.g. "translate(10 20) rotate(45)").
@@ -103,9 +113,11 @@ func ParseTransform(raw string) (Matrix, bool) {
 		}
 		name := strings.ToLower(strings.TrimSpace(s[:open]))
 		args := parseNumberList(s[open+1 : open+1+closeIdx])
-		if op, ok := buildTransformOp(name, args); ok {
-			result = result.Mul(op)
-			parsedAny = true
+		if op, ok := buildTransformOp(name, args); ok && op.isFinite() {
+			if next := result.Mul(op); next.isFinite() {
+				result = next
+				parsedAny = true
+			}
 		}
 		s = strings.TrimLeft(s[open+1+closeIdx+1:], " \t\r\n,")
 	}
@@ -160,14 +172,18 @@ func buildScaleOp(args []float64) (Matrix, bool) {
 
 func buildSkewXOp(args []float64) (Matrix, bool) {
 	if len(args) >= 1 {
-		return skewXMatrix(args[0]), true
+		if t, ok := skewTangent(args[0]); ok {
+			return Matrix{A: 1, C: t, D: 1}, true
+		}
 	}
 	return Matrix{}, false
 }
 
 func buildSkewYOp(args []float64) (Matrix, bool) {
 	if len(args) >= 1 {
-		return skewYMatrix(args[0]), true
+		if t, ok := skewTangent(args[0]); ok {
+			return Matrix{A: 1, B: t, D: 1}, true
+		}
 	}
 	return Matrix{}, false
 }

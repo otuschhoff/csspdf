@@ -188,6 +188,8 @@ func TestParseCSSPageSettingsRejectsInvalidDeclarations(t *testing.T) {
 		`@page { size:; }`,
 		`@page { size: gigantic; }`,
 		`@page { size: 100pt; }`,
+		`@page { size: -100pt -200pt; }`,
+		`@page { size: 0pt 200pt; }`,
 		`@page { margin:; }`,
 		`@page { margin: 1 2 3 4 5; }`,
 		`@page { margin-left: invalid; }`,

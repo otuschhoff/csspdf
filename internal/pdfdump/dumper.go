@@ -33,7 +33,6 @@ var pdfCommandComments = map[string]string{
 
 var (
 	objRe              = regexp.MustCompile(`(?s)(\d+)\s+0\s+obj\s*(.*?)\s*endobj`)
-	streamRe           = regexp.MustCompile(`(?s)stream\s*(.*?)\s*endstream`)
 	dictBoundaryRe     = regexp.MustCompile(`>>\s*<<`)
 	objStreamHeaderRe  = regexp.MustCompile(`(\d+\s+\d+)\s*(<<)`)
 	objStreamIndexRe   = regexp.MustCompile(`^\s*((?:\d+\s+\d+\s+)+)(.*)$`)

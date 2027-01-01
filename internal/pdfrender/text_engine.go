@@ -266,7 +266,7 @@ func (e *PDFTextEngine) layoutImageNode(node *ElemImg, parentStyle PDFTextStyle,
 
 	align := TextAlignLeft
 	if raw, ok := node.Attribute("align"); ok {
-		align = htmlNormaliseTextAlign(raw)
+		align = pdfdom.NormaliseTextAlign(raw)
 	}
 	x := alignedX(align, box.X, box.Width, width)
 	y := box.Y + marginTop
@@ -296,7 +296,7 @@ func (e *PDFTextEngine) layoutElementNode(node PDFElementNode, parentStyle PDFTe
 	outerBox := applyHorizontalSpacing(node, spacing, box)
 	outerBox.Y += spacing.marginTop
 	if outerBox.Height > 0 {
-		outerBox.Height = pdfMax(0, outerBox.Height-spacing.marginTop-spacing.marginBottom)
+		outerBox.Height = max(0, outerBox.Height-spacing.marginTop-spacing.marginBottom)
 	}
 	if maxH := htmlLengthToFloat(node, "maxHeight", "max-height"); maxH > 0 && (outerBox.Height <= 0 || outerBox.Height > maxH) {
 		outerBox.Height = maxH

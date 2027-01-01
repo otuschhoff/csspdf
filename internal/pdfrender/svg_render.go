@@ -85,7 +85,7 @@ func (e *PDFTextEngine) layoutSVGNode(node *pdfdom.ElemSVG, parentStyle PDFTextS
 
 	align := TextAlignLeft
 	if raw, ok := node.Attribute("align"); ok {
-		align = htmlNormaliseTextAlign(raw)
+		align = pdfdom.NormaliseTextAlign(raw)
 	}
 	x := alignedX(align, box.X, box.Width, width)
 	y := box.Y + marginTop

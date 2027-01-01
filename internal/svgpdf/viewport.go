@@ -25,20 +25,28 @@ func parseLength(raw string, ref float64) (float64, bool) {
 	lower := strings.ToLower(trimmed)
 	if strings.HasSuffix(lower, "%") {
 		v, err := strconv.ParseFloat(strings.TrimSpace(lower[:len(lower)-1]), 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		if err != nil || !isFiniteFloat(v) {
 			return 0, false
 		}
+		result := v / percentDivisor
 		if ref > 0 {
-			return v * ref / percentDivisor, true
+			result = v * ref / percentDivisor
 		}
-		return v / percentDivisor, true
+		if !isFiniteFloat(result) {
+			return 0, false
+		}
+		return result, true
 	}
 	factor, numPart := splitLengthUnit(lower)
 	v, err := strconv.ParseFloat(strings.TrimSpace(numPart), 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+	if err != nil || !isFiniteFloat(v) {
 		return 0, false
 	}
-	return v * factor, true
+	result := v * factor
+	if !isFiniteFloat(result) {
+		return 0, false
+	}
+	return result, true
 }
 
 func splitLengthUnit(lower string) (float64, string) {
@@ -77,14 +85,18 @@ func parseUserCoord(raw string, ref float64) (float64, bool) {
 	lower := strings.ToLower(trimmed)
 	if strings.HasSuffix(lower, "%") {
 		v, err := strconv.ParseFloat(strings.TrimSpace(lower[:len(lower)-1]), 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		if err != nil || !isFiniteFloat(v) {
 			return 0, false
 		}
-		return v * ref / percentDivisor, true
+		result := v * ref / percentDivisor
+		if !isFiniteFloat(result) {
+			return 0, false
+		}
+		return result, true
 	}
 	if strings.HasSuffix(lower, "px") {
 		v, err := strconv.ParseFloat(strings.TrimSpace(lower[:len(lower)-2]), 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		if err != nil || !isFiniteFloat(v) {
 			return 0, false
 		}
 		return v, true
@@ -135,19 +147,28 @@ func computeViewBoxTransform(vb ViewBox, par PreserveAspectRatio, targetW, targe
 	}
 	sx := targetW / vb.Width
 	sy := targetH / vb.Height
+	if !isFiniteFloat(sx) || !isFiniteFloat(sy) {
+		return IdentityMatrix()
+	}
+	var m Matrix
 	if strings.EqualFold(par.Align, "none") {
-		return translateMatrix(-vb.MinX*sx, -vb.MinY*sy).Mul(scaleMatrix(sx, sy))
+		m = translateMatrix(-vb.MinX*sx, -vb.MinY*sy).Mul(scaleMatrix(sx, sy))
+	} else {
+		scale := math.Min(sx, sy)
+		if par.Slice {
+			scale = math.Max(sx, sy)
+		}
+		extraX := targetW - vb.Width*scale
+		extraY := targetH - vb.Height*scale
+		alignX, alignY := aspectAlignFactors(par.Align)
+		tx := extraX*alignX - vb.MinX*scale
+		ty := extraY*alignY - vb.MinY*scale
+		m = translateMatrix(tx, ty).Mul(scaleMatrix(scale, scale))
 	}
-	scale := math.Min(sx, sy)
-	if par.Slice {
-		scale = math.Max(sx, sy)
+	if !m.isFinite() {
+		return IdentityMatrix()
 	}
-	extraX := targetW - vb.Width*scale
-	extraY := targetH - vb.Height*scale
-	alignX, alignY := aspectAlignFactors(par.Align)
-	tx := extraX*alignX - vb.MinX*scale
-	ty := extraY*alignY - vb.MinY*scale
-	return translateMatrix(tx, ty).Mul(scaleMatrix(scale, scale))
+	return m
 }
 
 func aspectAlignFactors(align string) (float64, float64) {

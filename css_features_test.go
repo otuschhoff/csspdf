@@ -3,6 +3,7 @@ package csspdf_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -286,27 +287,31 @@ table.sep td { border: 0.5pt solid #333333; padding: 3pt 6pt; line-height: 14pt;
 			results <- out
 		}(i)
 	}
-	var samplePDF []byte
+	outputs := make([][]byte, 0, workers)
 	for range workers {
 		select {
 		case rErr := <-errs:
 			t.Fatalf("concurrent RenderToBytesContext failed: %v", rErr)
 		case out := <-results:
-			if samplePDF == nil {
-				samplePDF = out
-			}
+			outputs = append(outputs, out)
 		}
 	}
 
-	tmpPDF := filepath.Join(t.TempDir(), "conformity.pdf")
-	if err := os.WriteFile(tmpPDF, samplePDF, 0o600); err != nil {
-		t.Fatalf("write temp pdf: %v", err)
+	tmpDir := t.TempDir()
+	var dumped string
+	for idx, out := range outputs {
+		tmpPDF := filepath.Join(tmpDir, fmt.Sprintf("conformity-%d.pdf", idx))
+		if err := os.WriteFile(tmpPDF, out, 0o600); err != nil {
+			t.Fatalf("write temp pdf %d: %v", idx, err)
+		}
+		var dumpOut bytes.Buffer
+		if err := pdfdump.DumpPDFTo(tmpPDF, &dumpOut, pdfdump.Limits{InputBytes: 4 << 20, DecompressedBytes: 4 << 20}); err != nil {
+			t.Fatalf("pdfdump failed for worker output %d: %v", idx, err)
+		}
+		if idx == 0 {
+			dumped = dumpOut.String()
+		}
 	}
-	var dumpOut bytes.Buffer
-	if err := pdfdump.DumpPDFTo(tmpPDF, &dumpOut, pdfdump.Limits{InputBytes: 4 << 20, DecompressedBytes: 4 << 20}); err != nil {
-		t.Fatalf("pdfdump failed: %v", err)
-	}
-	dumped := dumpOut.String()
 
 	if strings.Contains(dumped, "COMMENTED_OUT") || strings.Contains(dumped, "NAMED_PAGE_IGNORED") {
 		t.Errorf("commented or named @page margin box leaked into PDF")

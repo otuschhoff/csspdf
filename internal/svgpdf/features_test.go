@@ -343,4 +343,23 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if renderErr := RenderToBox(context.Background(), pdf5, tinyPatDoc, 0, 0, 100, 100, Options{}); renderErr != nil {
 		t.Fatalf("RenderToBox microscopic pattern failed: %v", renderErr)
 	}
+
+	// Singular skew angles, overflowing transforms, post-scale length overflows, and microscopic viewBox must stay finite.
+	for _, badTransform := range []string{"skewX(90)", "skewY(-90)", "skewX(270)"} {
+		if _, ok := ParseTransform(badTransform); ok {
+			t.Errorf("ParseTransform(%q) unexpectedly accepted singular skew", badTransform)
+		}
+	}
+	if m, ok := ParseTransform("scale(1e200) scale(1e200)"); ok && !m.isFinite() {
+		t.Fatalf("ParseTransform produced non-finite matrix: %+v", m)
+	}
+	if _, ok := parseLength("1e308in", 0); ok {
+		t.Fatal("parseLength(1e308in) accepted overflowing length")
+	}
+	if _, ok := parseUserCoord("1e308%", 100); ok {
+		t.Fatal("parseUserCoord(1e308%%, 100) accepted overflowing coordinate")
+	}
+	if vbM := computeViewBoxTransform(ViewBox{MinX: 0, MinY: 0, Width: 1e-308, Height: 1e-308, Valid: true}, PreserveAspectRatio{Align: "xMidYMid"}, 100, 100); !vbM.isFinite() {
+		t.Fatalf("computeViewBoxTransform produced non-finite matrix: %+v", vbM)
+	}
 }
