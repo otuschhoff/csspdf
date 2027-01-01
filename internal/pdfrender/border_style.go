@@ -102,12 +102,10 @@ func parseBoxBorders(node pdfdom.PDFElementNode) boxBorders {
 }
 
 func mergeBorderShorthand(base borderSide, raw string) borderSide {
-	width, style, color := templateload.ParseBorderShorthand(raw)
-	if !base.WidthSet && width >= 0 {
+	width, widthSet, style, color := templateload.ParseBorderShorthandWithWidth(raw)
+	if !base.WidthSet && widthSet {
 		base.Width = width
-		if strings.EqualFold(style, "none") || width > 0 {
-			base.WidthSet = true
-		}
+		base.WidthSet = true
 	}
 	if base.Style == "" {
 		base.Style = style
@@ -119,12 +117,29 @@ func mergeBorderShorthand(base borderSide, raw string) borderSide {
 }
 
 func parseBorderSideShorthand(raw string) borderSide {
-	width, style, color := templateload.ParseBorderShorthand(raw)
+	width, widthSet, style, color := templateload.ParseBorderShorthandWithWidth(raw)
 	return borderSide{
 		Width:    width,
-		WidthSet: strings.EqualFold(style, "none") || width >= 0,
+		WidthSet: widthSet || strings.EqualFold(style, "none"),
 		Style:    style,
 		Color:    color,
+	}
+}
+
+const (
+	borderDashOnFactor  = 3.0
+	borderDashOffFactor = 2.0
+	borderDotOffFactor  = 1.5
+)
+
+func borderDashPattern(style string, width float64) []float64 {
+	switch strings.ToLower(strings.TrimSpace(style)) {
+	case "dashed":
+		return []float64{width * borderDashOnFactor, width * borderDashOffFactor}
+	case "dotted":
+		return []float64{width, width * borderDotOffFactor}
+	default:
+		return nil
 	}
 }
 
@@ -160,8 +175,14 @@ func drawBoxStroke(pdf *gofpdf.Fpdf, colorFn func(string) (int, int, int), x, y,
 		return
 	}
 	r, g, b := colorFn(borders.All.resolvedColor())
+	lineW := borders.All.resolvedWidth()
 	pdf.SetDrawColor(r, g, b)
-	pdf.SetLineWidth(borders.All.resolvedWidth())
+	pdf.SetLineWidth(lineW)
+	dashes := borderDashPattern(borders.All.Style, lineW)
+	if len(dashes) > 0 {
+		pdf.SetDashPattern(dashes, 0)
+		defer pdf.SetDashPattern(nil, 0)
+	}
 	if clamped := clampBorderRadius(borders.Radius, width, height); clamped > 0 {
 		pdf.RoundedRect(x, y, width, height, clamped, "1234", "D")
 		return
@@ -178,8 +199,16 @@ func drawPerSideBorder(pdf *gofpdf.Fpdf, colorFn func(string) (int, int, int), x
 	// and subsequent vector strokes do not inherit projecting endpoints.
 	pdf.SetLineCapStyle("square")
 	r, g, b := colorFn(side.resolvedColor())
+	lineW := side.resolvedWidth()
 	pdf.SetDrawColor(r, g, b)
-	pdf.SetLineWidth(side.resolvedWidth())
+	pdf.SetLineWidth(lineW)
+	dashes := borderDashPattern(side.Style, lineW)
+	if len(dashes) > 0 {
+		pdf.SetDashPattern(dashes, 0)
+	}
 	pdf.Line(x1, y1, x2, y2)
+	if len(dashes) > 0 {
+		pdf.SetDashPattern(nil, 0)
+	}
 	pdf.SetLineCapStyle("butt")
 }

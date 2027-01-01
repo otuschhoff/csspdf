@@ -138,12 +138,12 @@ func readBoundedPDF(pdfPath string, limit int64) ([]byte, error) {
 
 func (d *boundedDumper) dumpObject(match [][]byte) error {
 	objNum, objBody := string(match[1]), match[2]
-	streamMatch := streamRe.FindSubmatch(objBody)
-	if streamMatch == nil {
+	dictPart, streamData, hasStream := extractPDFStream(objBody)
+	if !hasStream {
 		d.dumpObjectWithoutStream(objNum, objBody)
 		return nil
 	}
-	return d.dumpStreamObject(objNum, objBody, streamMatch[1])
+	return d.dumpStreamObject(objNum, dictPart, streamData)
 }
 
 func (d *boundedDumper) dumpObjectWithoutStream(objNum string, objBody []byte) {
@@ -159,13 +159,7 @@ func (d *boundedDumper) dumpObjectWithoutStream(objNum string, objBody []byte) {
 	}
 }
 
-func (d *boundedDumper) dumpStreamObject(objNum string, objBody, rawStream []byte) error {
-	streamData := trimPDFStream(rawStream)
-	streamIdx := bytes.Index(objBody, []byte("stream"))
-	if streamIdx < 0 {
-		streamIdx = len(objBody)
-	}
-	dictPart := objBody[:streamIdx]
+func (d *boundedDumper) dumpStreamObject(objNum string, dictPart, streamData []byte) error {
 	dictStr := strings.TrimSpace(string(dictPart))
 	isHint := isHintBinaryStream(dictStr)
 	d.dumpStreamHeader(objNum, dictStr, isHint)
@@ -180,11 +174,70 @@ func (d *boundedDumper) dumpStreamObject(objNum string, objBody, rawStream []byt
 	return nil
 }
 
-func trimPDFStream(data []byte) []byte {
-	data = bytes.TrimPrefix(data, []byte("\r\n"))
-	data = bytes.TrimPrefix(data, []byte("\n"))
-	data = bytes.TrimPrefix(data, []byte("\r"))
-	return bytes.TrimRight(data, "\r\n \t")
+// extractPDFStream locates a stream inside an object body per ISO 32000-1
+// §7.3.8.1: a single EOL follows "stream", direct integer /Length slices exact
+// binary bytes (preserving trailing whitespace bytes in Flate/Adler-32 data),
+// and fallback endstream scanning strips at most one framing EOL.
+func extractPDFStream(objBody []byte) ([]byte, []byte, bool) {
+	streamIdx := bytes.Index(objBody, []byte("stream"))
+	if streamIdx < 0 {
+		return nil, nil, false
+	}
+	dictPart := objBody[:streamIdx]
+	dataStart := advanceSingleStreamEOL(objBody, streamIdx+len("stream"))
+	if dataStart < 0 {
+		return nil, nil, false
+	}
+
+	dm := dictEntriesMap(strings.TrimSpace(string(dictPart)))
+	if declaredLen, ok := parseIntValue(dm["Length"]); ok && declaredLen >= 0 && dataStart+declaredLen <= len(objBody) {
+		after := trimLeadingSingleEOL(objBody[dataStart+declaredLen:])
+		if bytes.HasPrefix(after, []byte("endstream")) {
+			return dictPart, objBody[dataStart : dataStart+declaredLen], true
+		}
+	}
+
+	endRel := bytes.Index(objBody[dataStart:], []byte("endstream"))
+	if endRel < 0 {
+		return nil, nil, false
+	}
+	return dictPart, trimSingleTrailingEOL(objBody[dataStart : dataStart+endRel]), true
+}
+
+func trimLeadingSingleEOL(data []byte) []byte {
+	if bytes.HasPrefix(data, []byte("\r\n")) {
+		return data[2:]
+	}
+	if bytes.HasPrefix(data, []byte("\n")) || bytes.HasPrefix(data, []byte("\r")) {
+		return data[1:]
+	}
+	return data
+}
+
+func advanceSingleStreamEOL(data []byte, pos int) int {
+	if pos >= len(data) {
+		return -1
+	}
+	if data[pos] == '\r' {
+		if pos+1 < len(data) && data[pos+1] == '\n' {
+			return pos + 2
+		}
+		return pos + 1
+	}
+	if data[pos] == '\n' {
+		return pos + 1
+	}
+	return pos
+}
+
+func trimSingleTrailingEOL(data []byte) []byte {
+	if bytes.HasSuffix(data, []byte("\r\n")) {
+		return data[:len(data)-2]
+	}
+	if bytes.HasSuffix(data, []byte("\n")) || bytes.HasSuffix(data, []byte("\r")) {
+		return data[:len(data)-1]
+	}
+	return data
 }
 
 func (d *boundedDumper) dumpStreamHeader(objNum, dictStr string, isHint bool) {

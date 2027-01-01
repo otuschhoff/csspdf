@@ -168,7 +168,7 @@ func encodePDFTextLatin1(text string) string {
 func (e *PDFTextEngine) maximumTextWidth(lines []string) float64 {
 	width := 0.0
 	for _, line := range lines {
-		width = pdfMax(width, e.pdf.GetStringWidth(line))
+		width = max(width, e.pdf.GetStringWidth(line))
 	}
 	return width
 }

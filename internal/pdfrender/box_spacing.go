@@ -44,18 +44,6 @@ func floatAttributeOrDefault(elem pdfdom.PDFElementNode, name string, fallback f
 	return value
 }
 
-func htmlNormaliseTextAlign(value string) TextAlign {
-	return pdfdom.NormaliseTextAlign(value)
-}
-
-func htmlParseBorderShorthand(value string) (float64, string, string) {
-	return templateload.ParseBorderShorthand(value)
-}
-
-func hexToRGB(value string) (int, int, int) {
-	return tableHexToRGB(value)
-}
-
 // parsePositivePercent parses a CSS percentage token (e.g. "40%") into a
 // positive finite float64 percentage value.
 func parsePositivePercent(raw string) (float64, bool) {
@@ -94,7 +82,7 @@ func resolveElementWidth(node PDFElementNode, availableWidth float64) (float64, 
 func applyHorizontalSpacing(node PDFElementNode, spacing elementSpacing, box PDFTextBox) PDFTextBox {
 	avail := box.Width
 	if avail > 0 {
-		avail = pdfMax(0, avail-spacing.marginLeft-spacing.marginRight)
+		avail = max(0, avail-spacing.marginLeft-spacing.marginRight)
 	}
 	explicitW, hasExplicit := resolveElementWidth(node, avail)
 	width := avail
@@ -113,7 +101,7 @@ func applyHorizontalSpacing(node PDFElementNode, spacing elementSpacing, box PDF
 		case spacing.marginLeftAuto && spacing.marginRightAuto:
 			x = box.X + remaining/2
 		case spacing.marginLeftAuto:
-			x = box.X + pdfMax(0, remaining-spacing.marginRight)
+			x = box.X + max(0, remaining-spacing.marginRight)
 		}
 	}
 	box.X = x
@@ -133,8 +121,12 @@ func elementSpacingFor(node PDFElementNode, style PDFTextStyle) elementSpacing {
 		return divElementSpacing(node)
 	case "h1":
 		s := parseBlockMargins(node)
-		s.marginTop = elementMargin(node, "marginTop", "margin-top", style.FontSize*headingDefaultMarginRatio)
-		s.marginBottom = elementMargin(node, "marginBottom", "margin-bottom", style.FontSize*headingDefaultMarginRatio)
+		if !hasAnyAttribute(node, "margin", "marginTop", "margin-top") {
+			s.marginTop = style.FontSize * headingDefaultMarginRatio
+		}
+		if !hasAnyAttribute(node, "margin", "marginBottom", "margin-bottom") {
+			s.marginBottom = style.FontSize * headingDefaultMarginRatio
+		}
 		return s
 	default:
 		return parseBlockMargins(node)
@@ -273,37 +265,13 @@ func divElementSpacing(node PDFElementNode) elementSpacing {
 	return spacing
 }
 
-func elementMargin(node PDFElementNode, camel, kebab string, fallback float64) float64 {
-	if _, ok := node.Attribute(camel); ok {
-		return htmlLengthToFloat(node, camel, kebab)
-	}
-	if _, ok := node.Attribute(kebab); ok {
-		return htmlLengthToFloat(node, camel, kebab)
-	}
-	return fallback
-}
-
 func (spacing elementSpacing) inset(box PDFTextBox) PDFTextBox {
 	box.X, box.Y = box.X+spacing.paddingLeft, box.Y+spacing.paddingTop
 	if box.Width > 0 {
-		box.Width = pdfMax(0, box.Width-spacing.paddingLeft-spacing.paddingRight)
+		box.Width = max(0, box.Width-spacing.paddingLeft-spacing.paddingRight)
 	}
 	if box.Height > 0 {
-		box.Height = pdfMax(0, box.Height-spacing.paddingTop-spacing.paddingBottom)
+		box.Height = max(0, box.Height-spacing.paddingTop-spacing.paddingBottom)
 	}
 	return box
-}
-
-func pdfMax(left, right float64) float64 {
-	if left > right {
-		return left
-	}
-	return right
-}
-
-func pdfMaxInt(left, right int) int {
-	if left > right {
-		return left
-	}
-	return right
 }

@@ -69,7 +69,7 @@ func ParsePreparedStyledFragment(htmlStr string, stylesheet *PreparedStylesheet)
 // ApplyPreparedStylesheet applies pre-compiled CSS rules onto root without
 // overwriting attributes explicitly declared inline in HTML.
 func ApplyPreparedStylesheet(root *html.Node, stylesheet *PreparedStylesheet) error {
-	if stylesheet == nil || len(stylesheet.rules) == 0 {
+	if root == nil || stylesheet == nil || len(stylesheet.rules) == 0 {
 		return nil
 	}
 	inlineAttrs := CaptureAttrNames(root)

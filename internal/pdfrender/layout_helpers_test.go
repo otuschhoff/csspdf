@@ -39,9 +39,6 @@ func TestTextHelperGeometryAndDefaults(t *testing.T) {
 	if explicit.X != 3 || explicit.Fit != pdfdom.TextFitClip {
 		t.Fatalf("explicit box = %#v", explicit)
 	}
-	if pdfMax(2, 1) != 2 || pdfMax(1, 2) != 2 || pdfMaxInt(2, 1) != 2 || pdfMaxInt(1, 2) != 2 {
-		t.Fatal("maximum helpers returned incorrect values")
-	}
 }
 
 func TestTextEncodingAndAttributeHelpers(t *testing.T) {
@@ -67,11 +64,11 @@ func TestTextEncodingAndAttributeHelpers(t *testing.T) {
 		{input: "r", want: TextAlignRight},
 		{input: "justify", want: "justify"},
 	} {
-		if got := htmlNormaliseTextAlign(tc.input); got != tc.want {
-			t.Errorf("htmlNormaliseTextAlign(%q) = %q, want %q", tc.input, got, tc.want)
+		if got := pdfdom.NormaliseTextAlign(tc.input); got != tc.want {
+			t.Errorf("NormaliseTextAlign(%q) = %q, want %q", tc.input, got, tc.want)
 		}
 	}
-	width, style, color := htmlParseBorderShorthand("2pt DOTTED #ABC")
+	width, style, color := templateload.ParseBorderShorthand("2pt DOTTED #ABC")
 	if width != 2 || style != "dotted" || color != "#abc" {
 		t.Fatalf("border shorthand = %v %q %q", width, style, color)
 	}

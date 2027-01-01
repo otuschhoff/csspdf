@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"strings"
@@ -144,6 +145,59 @@ func TestFormatXRefStreamRejectsNegativeWidthsAndOverflowingIndex(t *testing.T) 
 	pos := 0
 	if _, ok := readBigEndianField([]byte{1, 2}, &pos, -1); ok || pos != 0 {
 		t.Fatalf("readBigEndianField with negative width succeeded or mutated pos=%d", pos)
+	}
+}
+
+func TestExtractPDFStreamPreservesTrailingWhitespaceInBinaryStreams(t *testing.T) {
+	// Verify FlateDecode streams whose compressed bytes (e.g. Adler-32 trailer)
+	// end in ASCII whitespace bytes (0x20, 0x09, 0x0a, 0x0d) are preserved intact
+	// both when /Length is declared and when falling back to endstream framing.
+	var payloadEndingWithSpace []byte
+	for i := range 2000 {
+		var compressed bytes.Buffer
+		w := zlib.NewWriter(&compressed)
+		_, _ = fmt.Fprintf(w, "BT /F1 10 Tf (item-%d) Tj ET", i)
+		_ = w.Close()
+		b := compressed.Bytes()
+		if last := b[len(b)-1]; last == ' ' || last == '\t' || last == '\n' || last == '\r' {
+			payloadEndingWithSpace = b
+			break
+		}
+	}
+	if len(payloadEndingWithSpace) == 0 {
+		t.Fatal("failed to construct zlib payload ending in ASCII whitespace byte")
+	}
+
+	pdfWithLength := append(
+		fmt.Appendf(nil, "%%PDF-1.4\n1 0 obj\n<</Filter /FlateDecode /Length %d>>\nstream\n", len(payloadEndingWithSpace)),
+		payloadEndingWithSpace...,
+	)
+	pdfWithLength = append(pdfWithLength, []byte("\nendstream\nendobj\n%%EOF")...)
+	p1 := t.TempDir() + "/with_length.pdf"
+	if err := os.WriteFile(p1, pdfWithLength, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out1 bytes.Buffer
+	if err := DumpPDFTo(p1, &out1, DefaultLimits()); err != nil {
+		t.Fatalf("DumpPDFTo with /Length failed on whitespace-terminated zlib stream: %v", err)
+	}
+	if !strings.Contains(out1.String(), "item-") {
+		t.Fatalf("expected decompressed text in dump output, got:\n%s", out1.String())
+	}
+
+	// Also verify fallback framing when /Length is absent and stream ends with space/tab/newline.
+	pdfNoLength := append([]byte("%PDF-1.4\n1 0 obj\n<</Filter /FlateDecode>>\nstream\n"), payloadEndingWithSpace...)
+	pdfNoLength = append(pdfNoLength, []byte("\nendstream\nendobj\n%%EOF")...)
+	p2 := t.TempDir() + "/no_length.pdf"
+	if err := os.WriteFile(p2, pdfNoLength, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out2 bytes.Buffer
+	if err := DumpPDFTo(p2, &out2, DefaultLimits()); err != nil {
+		t.Fatalf("DumpPDFTo without /Length failed on whitespace-terminated zlib stream: %v", err)
+	}
+	if !strings.Contains(out2.String(), "item-") {
+		t.Fatalf("expected decompressed text without /Length, got:\n%s", out2.String())
 	}
 }
 

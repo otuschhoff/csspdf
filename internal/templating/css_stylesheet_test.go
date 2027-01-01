@@ -143,11 +143,26 @@ func TestInlineTextAndBorderParsing(t *testing.T) {
 		"\n alpha\t beta \r": " alpha beta ",
 		"   ":                "",
 		"plain":              "plain",
+		"1\u00a0000\t€":      "1\u00a0000 €",
+		"a\fb":               "a b",
 	}
 	for input, want := range textTests {
 		if got := NormaliseInlineTextNode(input); got != want {
 			t.Errorf("NormaliseInlineTextNode(%q) = %q, want %q", input, got, want)
 		}
+	}
+	if got := CollectText(nil); got != "" {
+		t.Fatalf("CollectText(nil) = %q, want empty", got)
+	}
+	sheet, err := PrepareStylesheet(".a { color: red; }")
+	if err != nil {
+		t.Fatalf("PrepareStylesheet failed: %v", err)
+	}
+	if err := ApplyPreparedStylesheet(nil, sheet); err != nil {
+		t.Fatalf("ApplyPreparedStylesheet(nil, sheet) returned error: %v", err)
+	}
+	if _, ok := ParseLengthValue("1e308in"); ok {
+		t.Fatal("ParseLengthValue(1e308in) unexpectedly accepted overflowing scaled length")
 	}
 	width, style, color := ParseBorderShorthand("2pt DASHED #AABBCC")
 	if width != 2 || style != "dashed" || color != "#aabbcc" {
@@ -156,6 +171,14 @@ func TestInlineTextAndBorderParsing(t *testing.T) {
 	width, style, color = ParseBorderShorthand("none")
 	if width != 0 || style != "none" || color != "" {
 		t.Fatalf("ParseBorderShorthand(none) = %v %q %q", width, style, color)
+	}
+	w, wSet, st, col := ParseBorderShorthandWithWidth("solid #333")
+	if w != 0 || wSet || st != "solid" || col != "#333" {
+		t.Fatalf("ParseBorderShorthandWithWidth(solid #333) = %v %v %q %q", w, wSet, st, col)
+	}
+	w, wSet, st, col = ParseBorderShorthandWithWidth("0 solid #333")
+	if w != 0 || !wSet || st != "solid" || col != "#333" {
+		t.Fatalf("ParseBorderShorthandWithWidth(0 solid #333) = %v %v %q %q", w, wSet, st, col)
 	}
 }
 

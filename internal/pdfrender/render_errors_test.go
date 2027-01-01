@@ -27,10 +27,12 @@ func TestRecoverableRenderSitesHonorStrictAndLegacyModes(t *testing.T) {
 	cases := []recoverableCase{
 		{name: "block initial measure", wantMessage: "failed to measure doc flow element", failAt: 1, elements: blockWithImage(false)},
 		{name: "block final measure", wantMessage: "failed to measure doc flow element", failAt: 1, elements: blockWithImage(true)},
-		{name: "block render", wantMessage: "failed to render doc flow element", failAt: 3, elements: blockWithImage(false)},
+		// Load 1 measures placement; load 2 renders the element.
+		{name: "block render", wantMessage: "failed to render doc flow element", failAt: 2, elements: blockWithImage(false)},
 		{name: "image initial measure", wantMessage: "failed to measure doc image", failAt: 1, elements: imageElements(false)},
 		{name: "image final measure", wantMessage: "failed to measure doc image", failAt: 1, elements: imageElements(true)},
-		{name: "image render", wantMessage: "failed to render doc image", failAt: 3, elements: imageElements(false)},
+		// Load 1 measures placement; load 2 renders the image.
+		{name: "image render", wantMessage: "failed to render doc image", failAt: 2, elements: imageElements(false)},
 		{name: "running footer registration", wantMessage: "failed to register running footer", elements: runningFooterWithMissingTemplate},
 		{name: "use-template", wantMessage: "failed to render use-template element", elements: missingUseTemplate},
 		{name: "create-template", wantMessage: "failed to create template", elements: invalidCreateTemplate},

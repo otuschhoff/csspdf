@@ -227,26 +227,31 @@ func (state *docFlowState) renderElement(ctx context.Context, elem pdfdom.PDFEle
 	}
 }
 
+type flowPlacement struct {
+	x        float64
+	y        float64
+	width    float64
+	absolute bool
+	measured PDFTextMetrics
+	skip     bool
+}
+
 func (state *docFlowState) renderBlock(ctx context.Context, node pdfdom.PDFElementNode) (bool, error) {
 	topMargin, bottomMargin := flowBlockMargins(node, nil)
 	collapseMargins := isVerticalMarginCollapsible(node)
-	xPos, yPos, width, absolute, err := state.prepareBlockPlacement(ctx, node, topMargin, bottomMargin, collapseMargins)
+	placed, err := state.prepareFlowPlacement(ctx, node, topMargin, bottomMargin, collapseMargins, "failed to measure doc flow element")
 	if err != nil {
-		return false, err
+		return placed.skip, err
 	}
-	box := pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap}
-	measured, err := state.engine.MeasureInBox(node, &box)
-	if err != nil {
-		return true, state.layout.recoverableRenderError("failed to measure doc flow element", err)
-	}
-	if !absolute && measured.Height > state.layout.CurrentFlowBottom()-yPos {
+	box := pdfdom.PDFTextBox{X: placed.x, Y: placed.y, Width: placed.width, Fit: pdfdom.TextFitWrap}
+	if !placed.absolute && placed.measured.Height > state.layout.CurrentFlowBottom()-placed.y {
 		if !state.persistCursor {
-			return false, validateWholeBlockHeight("page-local overlay", measured.Height, state.layout.CurrentFlowBottom()-yPos)
+			return false, validateWholeBlockHeight("page-local overlay", placed.measured.Height, state.layout.CurrentFlowBottom()-placed.y)
 		}
 		return false, state.renderBlockContinuation(ctx, node, box, bottomMargin)
 	}
-	if absolute {
-		if err = validateAbsoluteElementBounds(node.ElementType(), xPos, yPos, measured.Width, measured.Height, state.layout.pageWidth, state.layout.pageHeight); err != nil {
+	if placed.absolute {
+		if err = validateAbsoluteElementBounds(node.ElementType(), placed.x, placed.y, placed.measured.Width, placed.measured.Height, state.layout.pageWidth, state.layout.pageHeight); err != nil {
 			return false, err
 		}
 	}
@@ -254,81 +259,66 @@ func (state *docFlowState) renderBlock(ctx context.Context, node pdfdom.PDFEleme
 	if err != nil {
 		return true, state.layout.recoverableRenderError("failed to render doc flow element", err)
 	}
-	if !absolute {
-		state.currentY = yPos + topMargin + max(0, metrics.Height-topMargin-bottomMargin)
+	if !placed.absolute {
+		state.currentY = placed.y + topMargin + max(0, metrics.Height-topMargin-bottomMargin)
 		state.pendingBottomMargin = bottomMargin
 	}
 	return false, nil
 }
 
-func (state *docFlowState) prepareBlockPlacement(ctx context.Context, node pdfdom.PDFElementNode, topMargin, bottomMargin float64, collapseMargins bool) (float64, float64, float64, bool, error) {
+func (state *docFlowState) renderReplaced(ctx context.Context, node pdfdom.PDFElementNode, kind string) (bool, error) {
+	topMargin, bottomMargin := flowBlockMargins(node, nil)
+	placed, err := state.prepareFlowPlacement(ctx, node, topMargin, bottomMargin, false, "failed to measure doc "+kind)
+	if err != nil || placed.skip {
+		return placed.skip, err
+	}
+	if err = state.validateReplacedBounds(kind, placed.absolute, placed.x, placed.y, placed.measured); err != nil {
+		return false, err
+	}
+	metrics, err := state.engine.RenderInBox(ctx, node, &pdfdom.PDFTextBox{X: placed.x, Y: placed.y, Width: placed.width, Fit: pdfdom.TextFitWrap})
+	if err != nil {
+		return true, state.layout.recoverableRenderError("failed to render doc "+kind, err)
+	}
+	if !placed.absolute {
+		state.currentY = placed.y + topMargin + max(0, metrics.Height-topMargin-bottomMargin)
+		state.pendingBottomMargin = bottomMargin
+	}
+	return false, nil
+}
+
+func (state *docFlowState) prepareFlowPlacement(ctx context.Context, node pdfdom.PDFElementNode, topMargin, bottomMargin float64, collapseMargins bool, measureErrMsg string) (flowPlacement, error) {
 	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
 	if absolute {
-		return xPos, yPos, width, true, nil
+		measured, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
+		if err != nil {
+			return flowPlacement{skip: true}, state.layout.recoverableRenderError(measureErrMsg, err)
+		}
+		return flowPlacement{x: xPos, y: yPos, width: width, absolute: true, measured: measured}, nil
 	}
 	contentTop := state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, collapseMargins)
 	yPos = contentTop - topMargin
 	metrics, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
 	if err != nil {
-		return 0, 0, 0, false, state.layout.recoverableRenderError("failed to measure doc flow element", err)
+		return flowPlacement{skip: true}, state.layout.recoverableRenderError(measureErrMsg, err)
 	}
 	contentHeight := max(0, metrics.Height-topMargin-bottomMargin)
 	if state.currentY <= state.y || contentTop+contentHeight+bottomMargin <= state.layout.CurrentFlowBottom() {
-		return xPos, yPos, width, false, nil
+		return flowPlacement{x: xPos, y: yPos, width: width, measured: metrics}, nil
 	}
-	if err := state.nextPage(ctx); err != nil {
-		return 0, 0, 0, false, err
+	if err = state.nextPage(ctx); err != nil {
+		return flowPlacement{}, err
 	}
+	prevWidth := width
 	xPos, _, width, absolute = state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
 	contentTop = state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, collapseMargins)
-	return xPos, contentTop - topMargin, width, absolute, nil
-}
-
-func (state *docFlowState) renderReplaced(ctx context.Context, node pdfdom.PDFElementNode, kind string) (bool, error) {
-	topMargin, bottomMargin := flowBlockMargins(node, nil)
-	xPos, yPos, width, absolute, skip, err := state.prepareReplacedPlacement(ctx, node, kind, topMargin, bottomMargin)
-	if err != nil || skip {
-		return skip, err
-	}
-	measured, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
-	if err != nil {
-		return true, state.layout.recoverableRenderError("failed to measure doc "+kind, err)
-	}
-	if err = state.validateReplacedBounds(kind, absolute, xPos, yPos, measured); err != nil {
-		return false, err
-	}
-	metrics, err := state.engine.RenderInBox(ctx, node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
-	if err != nil {
-		return true, state.layout.recoverableRenderError("failed to render doc "+kind, err)
-	}
-	if !absolute {
-		state.currentY = yPos + topMargin + max(0, metrics.Height-topMargin-bottomMargin)
-		state.pendingBottomMargin = bottomMargin
-	}
-	return false, nil
-}
-
-func (state *docFlowState) prepareReplacedPlacement(ctx context.Context, node pdfdom.PDFElementNode, kind string, topMargin, bottomMargin float64) (float64, float64, float64, bool, bool, error) {
-	xPos, yPos, width, absolute := state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
-	if absolute {
-		return xPos, yPos, width, true, false, nil
-	}
-	contentTop := state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, false)
 	yPos = contentTop - topMargin
-	metrics, err := state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
-	if err != nil {
-		return 0, 0, 0, false, true, state.layout.recoverableRenderError("failed to measure doc "+kind, err)
+	if width != prevWidth {
+		metrics, err = state.engine.MeasureInBox(node, &pdfdom.PDFTextBox{X: xPos, Y: yPos, Width: width, Fit: pdfdom.TextFitWrap})
+		if err != nil {
+			return flowPlacement{skip: true}, state.layout.recoverableRenderError(measureErrMsg, err)
+		}
 	}
-	contentHeight := max(0, metrics.Height-topMargin-bottomMargin)
-	if state.currentY <= state.y || contentTop+contentHeight+bottomMargin <= state.layout.CurrentFlowBottom() {
-		return xPos, yPos, width, false, false, nil
-	}
-	if err := state.nextPage(ctx); err != nil {
-		return 0, 0, 0, false, false, err
-	}
-	xPos, _, width, absolute = state.layout.ResolveFlowPlacement(node, state.x, state.currentY, state.maxWidth)
-	contentTop = state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, false)
-	return xPos, contentTop - topMargin, width, absolute, false, nil
+	return flowPlacement{x: xPos, y: yPos, width: width, absolute: absolute, measured: metrics}, nil
 }
 
 func (state *docFlowState) validateReplacedBounds(kind string, absolute bool, xPos, yPos float64, measured PDFTextMetrics) error {

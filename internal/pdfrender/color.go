@@ -8,8 +8,8 @@ const (
 	hexNibbleScale = 17
 )
 
-// tableHexToRGB parses a CSS hex color string and returns r, g, b in [0,255].
-func tableHexToRGB(hex string) (int, int, int) {
+// hexToRGB parses a CSS hex or named color string and returns r, g, b in [0,255].
+func hexToRGB(hex string) (int, int, int) {
 	hex = strings.ToLower(strings.TrimSpace(hex))
 	if hex == "" {
 		return 0, 0, 0
@@ -44,7 +44,7 @@ func (tr *TableRenderer) tableColor(color string) (int, int, int) {
 	if cached, ok := tr.colorCache[key]; ok {
 		return cached.red, cached.green, cached.blue
 	}
-	red, green, blue := tableHexToRGB(key)
+	red, green, blue := hexToRGB(key)
 	tr.colorCache[key] = tableRGB{red: red, green: green, blue: blue}
 	return red, green, blue
 }

@@ -25,12 +25,9 @@ func TestTableHexToRGB(t *testing.T) {
 		{color: "#12g", red: 0, green: 0, blue: 0},
 	}
 	for _, test := range tests {
-		red, green, blue := tableHexToRGB(test.color)
+		red, green, blue := hexToRGB(test.color)
 		if red != test.red || green != test.green || blue != test.blue {
-			t.Fatalf("tableHexToRGB(%q) = (%d,%d,%d), want (%d,%d,%d)", test.color, red, green, blue, test.red, test.green, test.blue)
-		}
-		if r, g, b := hexToRGB(test.color); r != red || g != green || b != blue {
-			t.Fatalf("hexToRGB(%q) = (%d,%d,%d), want table parser result (%d,%d,%d)", test.color, r, g, b, red, green, blue)
+			t.Fatalf("hexToRGB(%q) = (%d,%d,%d), want (%d,%d,%d)", test.color, red, green, blue, test.red, test.green, test.blue)
 		}
 	}
 }

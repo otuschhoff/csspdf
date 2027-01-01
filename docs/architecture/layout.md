@@ -50,8 +50,11 @@ taller than an empty page fails instead of looping or overflowing.
   Non-finite values (`NaN`, `±Inf`) are rejected.
 - **Spacing & visibility**: `margin` and `padding` support 1-, 2-, 3-, and
   4-value CSS shorthands as well as per-side overrides (including explicit `0`
-  overrides and horizontal `margin: auto` centering/right-alignment). Elements
-  with `display: none` are excluded from document flow, flex containers, and
+  overrides on headings such as `h1 { margin: 0 }` and horizontal `margin: auto`
+  centering/right-alignment). Explicit `0` offsets (`top: 0`, `left: 0`,
+  `right: 0`) on `position: absolute` elements anchor to the page edge rather
+  than falling back to the flow cursor. Elements with `display: none` are
+  excluded from document flow, flex containers, running headers/footers, and
   keep-with-next lookahead with zero height and zero margins.
 - **Typography**: `line-height` accepts unitless multipliers, percentages, and
   explicit length units (`pt`, `px`, `mm`, `cm`, `in`) on both flow blocks and
@@ -61,6 +64,8 @@ taller than an empty page fails instead of looping or overflowing.
   badges, multi-page continuation, and table cells. For built-in non-UTF8 PDF
   fonts (CP-1252 single-byte encoding), spacing and hard-breaking operate on
   single bytes rather than UTF-8 runes to preserve non-ASCII glyphs (`äöüß€`).
+  Inline HTML text normalization collapses ASCII whitespace while preserving
+  non-breaking spaces (`\u00a0`).
 - **Font families**: Comma-separated CSS `font-family` fallback lists (including
   quoted names and generic keywords `sans-serif`, `serif`, `monospace`) resolve
   to the primary PDF family before calling `gofpdf.SetFont`.
@@ -71,9 +76,12 @@ taller than an empty page fails instead of looping or overflowing.
   (`flex-start`, `center`, `flex-end`), and explicit child widths.
 - **Tables & borders**: `border-collapse: separate` with `border-spacing`
   accounts for inter-row and outer spacing identically during rendering,
-  `MeasureTableHeight`, and pagination. Per-side borders temporarily use square
-  (`"square"`) line caps so adjacent perpendicular hairlines meet cleanly at
-  corners and immediately restore `"butt"` caps to prevent state leakage.
+  `MeasureTableHeight`, and pagination. Box and per-side border shorthands
+  distinguish omitted width (`border-top: solid #333` → default `1pt`) from
+  explicit zero width (`border-top: 0 solid #333` → none), render `dashed` and
+  `dotted` stroke patterns with immediate dash-pattern reset, and temporarily
+  use `"square"` line caps on per-side borders (immediately restoring `"butt"`)
+  so adjacent perpendicular hairlines meet cleanly at corners.
 
 ## Paged Media Margin Boxes & Running Elements
 
