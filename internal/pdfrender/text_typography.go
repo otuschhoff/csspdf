@@ -196,10 +196,10 @@ func (e *PDFTextEngine) clipToWidth(text string, width, letterSpacing float64) (
 	return "", true
 }
 
-// wrapSpacedSegment wraps a single newline-free text segment honoring CSS
+// wrapSpacedTextSegment wraps a single newline-free text segment honoring CSS
 // letter-spacing, which gofpdf's built-in SplitText/SplitLines cannot measure.
-func (e *PDFTextEngine) wrapSpacedSegment(segment string, maxWidth, letterSpacing float64) []string {
-	if measureSpacedLineWidth(e.pdf, segment, letterSpacing) <= maxWidth {
+func wrapSpacedTextSegment(pdf *gofpdf.Fpdf, segment string, maxWidth, letterSpacing float64) []string {
+	if measureSpacedLineWidth(pdf, segment, letterSpacing) <= maxWidth {
 		return []string{segment}
 	}
 	words := strings.Fields(segment)
@@ -210,7 +210,7 @@ func (e *PDFTextEngine) wrapSpacedSegment(segment string, maxWidth, letterSpacin
 	current := words[0]
 	for _, word := range words[1:] {
 		candidate := current + " " + word
-		if measureSpacedLineWidth(e.pdf, candidate, letterSpacing) <= maxWidth {
+		if measureSpacedLineWidth(pdf, candidate, letterSpacing) <= maxWidth {
 			current = candidate
 			continue
 		}
@@ -219,6 +219,10 @@ func (e *PDFTextEngine) wrapSpacedSegment(segment string, maxWidth, letterSpacin
 	}
 	lines = append(lines, current)
 	return lines
+}
+
+func (e *PDFTextEngine) wrapSpacedSegment(segment string, maxWidth, letterSpacing float64) []string {
+	return wrapSpacedTextSegment(e.pdf, segment, maxWidth, letterSpacing)
 }
 
 func (e *PDFTextEngine) resolveText(node *PDFTextNode) string {

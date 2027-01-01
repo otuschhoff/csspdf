@@ -57,7 +57,7 @@ func TestLetterSpacingLatin1SingleByteEncodingPreservesNonASCII(t *testing.T) {
 	// Verify hardBreakLine on CP-1252 string with non-ASCII bytes does not corrupt.
 	tr := NewTableRenderer(pdf, nil)
 	longLatin1 := encodePDFTextLatin1(strings.Repeat("äöüß€", 10))
-	broken := tr.hardBreakLine(longLatin1, 40)
+	broken := tr.hardBreakLine(longLatin1, 40, 0)
 	if len(broken) < 2 {
 		t.Fatalf("expected long CP-1252 token to break into multiple lines, got %d", len(broken))
 	}

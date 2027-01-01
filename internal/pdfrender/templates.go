@@ -15,6 +15,9 @@ import (
 
 // RenderCreateTemplateElement captures an element's children in a named template.
 func (l *LayoutPDF) RenderCreateTemplateElement(ctx context.Context, elem *pdfdom.ElemCreateTemplate) error {
+	if l == nil || l.PDF == nil {
+		return errors.New("layout PDF is not initialized")
+	}
 	if elem == nil {
 		return errors.New("create-template element is nil")
 	}
@@ -53,8 +56,13 @@ func (l *LayoutPDF) renderTemplateChildren(ctx context.Context, template *gofpdf
 	engine := l.newTextEngine(&template.Fpdf, l.I18n)
 	currentY := y
 	for _, child := range children {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("create-template %q canceled: %w", name, err)
+			}
+		}
 		childElem, ok := child.(pdfdom.PDFElementNode)
-		if !ok {
+		if !ok || isDisplayNone(childElem) {
 			continue
 		}
 		metrics, err := engine.RenderInBox(ctx, childElem, &pdfdom.PDFTextBox{
@@ -70,6 +78,9 @@ func (l *LayoutPDF) renderTemplateChildren(ctx context.Context, template *gofpdf
 
 // TemplateByName returns the pre-built gofpdf.Template for a named slot.
 func (l *LayoutPDF) TemplateByName(name string) (gofpdf.Template, error) {
+	if l == nil || l.PDF == nil {
+		return nil, errors.New("layout PDF is not initialized")
+	}
 	// User-defined templates (created by <create-template> elements) take
 	// precedence over the built-in named slots.
 	if l.userTemplates != nil {
@@ -108,6 +119,9 @@ func normalizedTemplateFactories(factories map[string]TemplateFactory) map[strin
 // Returns the rendered height, whether an explicit position was given (absolute=true
 // means the caller should NOT advance the flow cursor), and any error.
 func (l *LayoutPDF) RenderUseTemplateElement(elem *pdfdom.ElemUseTemplate, fallbackX, fallbackY float64) (float64, bool, error) {
+	if l == nil || l.PDF == nil {
+		return 0, false, errors.New("layout PDF is not initialized")
+	}
 	if elem == nil {
 		return 0, false, errors.New("use-template element is nil")
 	}

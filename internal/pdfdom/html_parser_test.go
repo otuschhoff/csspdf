@@ -629,6 +629,30 @@ func TestNormaliseTextAlign(t *testing.T) {
 	}
 }
 
+func TestParseHTMLTableElem_PreservesTfootRows(t *testing.T) {
+	htmlStr := `
+<table>
+  <thead><tr><th>Item</th><th>Amount</th></tr></thead>
+  <tbody><tr><td>Consulting</td><td>100</td></tr></tbody>
+  <tfoot><tr><td>Total</td><td>100</td></tr></tfoot>
+</table>`
+	table, err := ParseHTMLTableElem(htmlStr, "")
+	if err != nil {
+		t.Fatalf("ParseHTMLTableElem failed: %v", err)
+	}
+	children := table.ElementChildren()
+	if len(children) != 3 {
+		t.Fatalf("expected 3 table sections (thead, tbody, tfoot), got %d", len(children))
+	}
+	tfootBody, ok := children[2].(*ElemTbody)
+	if !ok {
+		t.Fatalf("expected tfoot mapped to *ElemTbody, got %T", children[2])
+	}
+	if len(tfootBody.ElementChildren()) != 1 {
+		t.Fatalf("expected 1 row in tfoot, got %d", len(tfootBody.ElementChildren()))
+	}
+}
+
 func TestParseHTMLDocFlow_RejectsNonFiniteValueElements(t *testing.T) {
 	for _, htmlStr := range []string{
 		`<div><currency-value v="NaN"></currency-value></div>`,

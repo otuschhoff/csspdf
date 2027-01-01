@@ -2,6 +2,7 @@ package csspdf
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 )
@@ -63,9 +64,14 @@ func TestDefaultTemplateFuncMap_SumNumbersAcceptsJSONAndNativeNumbers(t *testing
 		map[string]any{"Amount": json.Number("1.25")},
 		map[string]any{"Amount": int64(2)},
 		map[string]any{"Amount": uint64(3)},
+		map[string]any{"Amount": int8(1)},
+		map[string]any{"Amount": uint16(2)},
+		map[string]any{"Amount": math.NaN()},
+		map[string]any{"Amount": math.Inf(1)},
+		map[string]any{"Amount": json.Number("NaN")},
 	}
-	if got := sumFn(rows, "Amount"); got != 6.25 {
-		t.Fatalf("sumNumbers returned %v, want 6.25", got)
+	if got := sumFn(rows, "Amount"); got != 9.25 {
+		t.Fatalf("sumNumbers returned %v, want 9.25", got)
 	}
 }
 

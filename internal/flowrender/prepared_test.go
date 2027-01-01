@@ -97,4 +97,12 @@ func TestPreparedFlowConcurrentBuildDoesNotCorruptCache(t *testing.T) {
 	if stats.TemplateParses != 2 || stats.StylesheetParses != 1 {
 		t.Fatalf("expected two function-map variants and one stylesheet parse, got %+v", stats)
 	}
+
+	var nilPrepared *PreparedFlow
+	if _, err := nilPrepared.Build(context.Background(), "doc", nil, nil, options); err == nil {
+		t.Fatal("expected error when calling Build on nil *PreparedFlow")
+	}
+	if s := nilPrepared.Stats(); s != (PreparationStats{}) {
+		t.Fatalf("nil *PreparedFlow.Stats() = %+v, want zero", s)
+	}
 }

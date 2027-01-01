@@ -26,13 +26,18 @@ pages.
 ## Tables
 
 Column traversal, row measurement, and rendering use the same logical colspan
-occupancy. A colspan that exceeds the remaining columns is invalid.
+occupancy. A colspan that exceeds the remaining columns is invalid. Standard
+HTML5 `<thead>`, `<tbody>`, and `<tfoot>` table sections are preserved in
+source order (`<tfoot>` rows append as trailing body rows).
 
-Normal-flow tables paginate between rows. Leading rows originating from
-`thead` repeat on every fragment, body-row order is preserved, and each row is
-rendered exactly once. A row that cannot fit on a fresh page together with its
-repeated headers returns an error; rows are not split internally. Table titles
-appear only on the first fragment.
+Normal-flow tables paginate between rows in `O(N)` work per distinct page width:
+table column layout and row heights are resolved once across the full table so
+column widths stay aligned across every page fragment and are rebuilt only when
+a subsequent page has a different content width (for example `@page :first` vs
+`@page`). Leading rows originating from `thead` repeat on every fragment,
+body-row order is preserved, and each row is rendered exactly once. A row that
+cannot fit on a fresh page together with its repeated headers returns an error;
+rows are not split internally. Table titles appear only on the first fragment.
 
 ## Text Continuation
 
@@ -76,12 +81,15 @@ taller than an empty page fails instead of looping or overflowing.
   (`flex-start`, `center`, `flex-end`), and explicit child widths.
 - **Tables & borders**: `border-collapse: separate` with `border-spacing`
   accounts for inter-row and outer spacing identically during rendering,
-  `MeasureTableHeight`, and pagination. Box and per-side border shorthands
-  distinguish omitted width (`border-top: solid #333` → default `1pt`) from
-  explicit zero width (`border-top: 0 solid #333` → none), render `dashed` and
-  `dotted` stroke patterns with immediate dash-pattern reset, and temporarily
-  use `"square"` line caps on per-side borders (immediately restoring `"butt"`)
-  so adjacent perpendicular hairlines meet cleanly at corners.
+  `MeasureTableHeight`, and pagination. Table cells honor named CSS colors
+  (in addition to hex) on both main text and subtext, wrap text honoring
+  `letter-spacing`, and share identical subtext font sizing across measurement
+  and rendering. Box and per-side border shorthands distinguish omitted width
+  (`border-top: solid #333` → default `1pt`) from explicit zero width
+  (`border-top: 0 solid #333` → none), render `dashed` and `dotted` stroke
+  patterns with immediate dash-pattern reset, and temporarily use `"square"`
+  line caps on per-side borders (immediately restoring `"butt"`) so adjacent
+  perpendicular hairlines meet cleanly at corners.
 
 ## Paged Media Margin Boxes & Running Elements
 

@@ -286,7 +286,7 @@ func (tr *TableRenderer) measureNoWrapCellRequiredWidth(cell *CellDef, padding f
 		return 0
 	}
 	_, right, _, left := tr.resolvedCellPadding(cell, padding)
-	tr.applyCellStyle(cell)
+	fontSize, _ := tr.applyCellStyle(cell)
 	text := cell.Text
 	if cell.Value != nil {
 		text = tr.formatCellValue(cell)
@@ -294,12 +294,8 @@ func (tr *TableRenderer) measureNoWrapCellRequiredWidth(cell *CellDef, padding f
 	text = applyTextTransform(text, cell.TextTransform)
 	maximum := tr.maxLineWidthNoWrap(text, cell.LetterSpacing)
 	if cell.SubText != "" {
-		face := firstNonEmpty(cell.SubFontFace, cell.FontFace, defaultTableFontFace)
-		size := cell.SubFontSize
-		if size <= 0 {
-			size = defaultSmallFontSize
-		}
-		tr.pdf.SetFont(normalizeTableFontFace(face), "", size)
+		face, style, size := resolveSubTextFont(cell, fontSize)
+		tr.pdf.SetFont(face, style, size)
 		maximum = math.Max(maximum, tr.maxLineWidthNoWrap(cell.SubText, 0))
 	}
 	return maximum + left + right
@@ -350,15 +346,12 @@ func (tr *TableRenderer) measureCellHeight(cell *CellDef, width, padding float64
 		text = tr.formatCellValue(cell)
 	}
 	text = applyTextTransform(text, cell.TextTransform)
-	lines := tr.wrapTextLines(text, contentWidth, cell.NoWrap)
+	lines := tr.wrapSpacedTextLines(text, contentWidth, cell.LetterSpacing, cell.NoWrap)
 	lineHeight := resolvedCellLineHeight(cell, fontSize, lineHeightMultiplier)
 	height := top + float64(len(lines))*lineHeight
 	if cell.SubText != "" {
-		size := cell.SubFontSize
-		if size <= 0 {
-			size = defaultSmallFontSize
-		}
-		tr.pdf.SetFont(normalizeTableFontFace(firstNonEmpty(cell.SubFontFace, defaultTableFontFace)), "", size)
+		face, style, size := resolveSubTextFont(cell, fontSize)
+		tr.pdf.SetFont(face, style, size)
 		subLines := tr.wrapTextLines(cell.SubText, contentWidth, cell.NoWrap)
 		if len(subLines) > 0 && len(lines) > 0 {
 			height += lineHeight

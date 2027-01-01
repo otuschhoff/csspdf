@@ -34,7 +34,7 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	text = applyTextTransform(text, cell.TextTransform)
 	topP, rightP, bottomP, leftP := tr.resolvedCellPadding(cell, padding)
 	contentWidth := math.Max(width-leftP-rightP, 1)
-	mainLines := tr.wrapTextLines(text, contentWidth, cell.NoWrap)
+	mainLines := tr.wrapSpacedTextLines(text, contentWidth, cell.LetterSpacing, cell.NoWrap)
 	mainHeight := float64(len(mainLines)) * lineHeight
 	subHeight := tr.measureSubTextHeight(cell, contentWidth, fontSize)
 	totalContentHeight := mainHeight + subHeight
@@ -81,16 +81,21 @@ func resolvedCellLineHeight(cell *CellDef, fontSize, lineHeightMul float64) floa
 	return fontSize * lineHeightMul
 }
 
-func (tr *TableRenderer) measureSubTextHeight(cell *CellDef, contentWidth, mainSize float64) float64 {
-	if cell.SubText == "" {
-		return 0
-	}
+func resolveSubTextFont(cell *CellDef, mainSize float64) (string, string, float64) {
+	face := firstNonEmpty(cell.SubFontFace, cell.FontFace, defaultTableFontFace)
 	size := cell.SubFontSize
 	if size <= 0 {
 		size = math.Max(minSubTextFontSize, mainSize-3)
 	}
-	face := firstNonEmpty(cell.SubFontFace, cell.FontFace, defaultTableFontFace)
-	tr.pdf.SetFont(normalizeTableFontFace(face), normalizeTableFontStyle(cell.SubFontStyle), size)
+	return normalizeCSSFontFamily(face), normalizeTableFontStyle(cell.SubFontStyle), size
+}
+
+func (tr *TableRenderer) measureSubTextHeight(cell *CellDef, contentWidth, mainSize float64) float64 {
+	if cell.SubText == "" {
+		return 0
+	}
+	face, style, size := resolveSubTextFont(cell, mainSize)
+	tr.pdf.SetFont(face, style, size)
 	lines := tr.wrapTextLines(cell.SubText, contentWidth, cell.NoWrap)
 	tr.applyCellStyle(cell)
 	return float64(len(lines)) * size * defaultSubTextLineHeight
@@ -171,17 +176,11 @@ func (tr *TableRenderer) alignedCellTextX(text, align string, x, width, left, ri
 }
 
 func (tr *TableRenderer) renderCellSubText(cell *CellDef, align string, x, width, left, right, contentWidth, baseline, mainSize float64) {
-	face := firstNonEmpty(cell.SubFontFace, cell.FontFace, defaultTableFontFace)
+	face, style, size := resolveSubTextFont(cell, mainSize)
 	color := firstNonEmpty(cell.SubFontColor, cell.FontColor, "#666")
-	size := cell.SubFontSize
-	if size <= 0 {
-		size = math.Max(minSubTextFontSize, mainSize-3)
-	}
-	tr.pdf.SetFont(normalizeTableFontFace(face), normalizeTableFontStyle(cell.SubFontStyle), size)
-	if len(color) >= 4 && color[0] == '#' {
-		red, green, blue := tr.tableColor(color)
-		tr.pdf.SetTextColor(red, green, blue)
-	}
+	tr.pdf.SetFont(face, style, size)
+	red, green, blue := tr.tableColor(color)
+	tr.pdf.SetTextColor(red, green, blue)
 	tr.renderCellTextLines(cell.SubText, align, cell.NoWrap, x, width, left, right, contentWidth, baseline, size*defaultSubTextLineHeight)
 }
 
@@ -196,13 +195,9 @@ func firstNonEmpty(values ...string) string {
 
 func (tr *TableRenderer) applyCellStyle(cell *CellDef) (float64, float64) {
 	resolved := resolveCellFontStyle(cell)
-	tr.pdf.SetFont(normalizeTableFontFace(resolved.face), normalizeTableFontStyle(resolved.style), resolved.size)
-	if len(resolved.color) >= 4 && resolved.color[0] == '#' {
-		r, g, b := tr.tableColor(resolved.color)
-		tr.pdf.SetTextColor(r, g, b)
-	} else {
-		tr.pdf.SetTextColor(0, 0, 0)
-	}
+	tr.pdf.SetFont(normalizeCSSFontFamily(resolved.face), normalizeTableFontStyle(resolved.style), resolved.size)
+	r, g, b := tr.tableColor(resolved.color)
+	tr.pdf.SetTextColor(r, g, b)
 	return resolved.size, resolved.lineHeightMul
 }
 
@@ -253,10 +248,6 @@ func mergeTableBoldFontStyle(style string) string {
 		return n
 	}
 	return n + "B"
-}
-
-func normalizeTableFontFace(face string) string {
-	return normalizeCSSFontFamily(face)
 }
 
 func normalizeTableFontStyle(style string) string {

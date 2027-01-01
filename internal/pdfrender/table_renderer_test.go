@@ -1,7 +1,9 @@
 package pdfrender
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/otuschhoff/gofpdf"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
+	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 func TestTableHexToRGB(t *testing.T) {
@@ -448,5 +451,148 @@ func TestTableWidthsColWidthsAndCellFontSizeHonorCSSUnitsAndRejectNonFinite(t *t
 	div.SetAttribute("width", "Inf%")
 	if _, ok := resolveElementWidth(div, 500); ok {
 		t.Error("expected resolveElementWidth to reject Inf%")
+	}
+}
+
+func TestTableCellNamedColorsSpacedWrappingAndSubTextMetrics(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.SetCompression(false)
+	pdf.AddPage()
+	r := NewTableRenderer(pdf, nil)
+
+	// Named CSS colors must apply to main text and subtext (not drop to black or leak).
+	table := &TableDef{
+		Width: 200,
+		Columns: []ColumnDef{
+			{Width: 100},
+			{Width: 100},
+		},
+		Rows: []RowDef{
+			{Cells: []CellDef{
+				{Text: "RedMain", FontColor: "red", SubText: "BlueSub", SubFontColor: "blue", FontSize: 16},
+				{Text: "WhiteMain", FontColor: "white", FontSize: 10},
+			}},
+		},
+	}
+	if err := r.RenderTable(context.Background(), table); err != nil {
+		t.Fatalf("RenderTable failed: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	raw := buf.String()
+	if !strings.Contains(raw, "q 1 0 0 rg") {
+		t.Fatalf("expected named color 'red' RGB operator in PDF stream:\n%s", raw)
+	}
+	if !strings.Contains(raw, "q 0 0 1 rg") {
+		t.Fatalf("expected named color 'blue' RGB operator for subtext in PDF stream:\n%s", raw)
+	}
+	if !strings.Contains(raw, "q 1 g") {
+		t.Fatalf("expected named color 'white' gray operator in PDF stream:\n%s", raw)
+	}
+
+	// Letter-spacing must wrap and increase measured height in narrow table cells.
+	narrowNormal := &CellDef{Text: "Alpha Beta Gamma", FontSize: 10}
+	narrowSpaced := &CellDef{Text: "Alpha Beta Gamma", FontSize: 10, LetterSpacing: 3.0}
+	hNormal := r.measureCellHeight(narrowNormal, 75, 4)
+	hSpaced := r.measureCellHeight(narrowSpaced, 75, 4)
+	if hSpaced <= hNormal {
+		t.Fatalf("expected letter-spaced cell height (%v) > unspaced height (%v)", hSpaced, hNormal)
+	}
+	if lines := r.wrapSpacedTextLines("ABCDEFGHIJ", 35, 3.0, false); len(lines) < 2 {
+		t.Fatalf("expected hard-broken spaced word across multiple lines, got %q", lines)
+	}
+
+	// Subtext height measurement must match renderCellSubText's mainSize-3 sizing.
+	subCell := &CellDef{Text: "Title", SubText: "Subtitle", FontSize: 16}
+	measuredH := r.measureCellHeight(subCell, 120, 5)
+	// Expected: top(5) + main(16*1.2=19.2) + gap(19.2) + sub(13*1.2=15.6) + bottom(5) = 64.0
+	if measuredH < 63.5 {
+		t.Fatalf("measureCellHeight for 16pt main + subtext = %.2f, expected >= 63.5 (matching 13pt subtext)", measuredH)
+	}
+}
+
+func TestPaginatedTableWidthChangeAndCreateTemplateGuards(t *testing.T) {
+	// First page has wider margins than subsequent pages, testing width-change rebuild
+	// on page 2 and cached reuse on page 3+.
+	firstPage := templateload.PageSettings{Width: 300, Height: 140, Margins: templateload.PageMargins{Top: 15, Right: 40, Bottom: 15, Left: 40}}
+	defaultPage := templateload.PageSettings{Width: 300, Height: 140, Margins: templateload.PageMargins{Top: 15, Right: 15, Bottom: 15, Left: 15}}
+	layout, err := NewLayoutPDF(defaultPage, firstPage, nil, nil)
+	if err != nil {
+		t.Fatalf("NewLayoutPDF failed: %v", err)
+	}
+	layout.StartFlow()
+	if err := layout.BeginPage(context.Background(), 1); err != nil {
+		t.Fatalf("BeginPage failed: %v", err)
+	}
+
+	table := pdfdom.NewElemTable()
+	table.SetAttribute("width", "100%")
+	thead := pdfdom.NewElemThead()
+	hRow := pdfdom.NewElemTr()
+	hCell := pdfdom.NewElemTh()
+	mustAddNode(t, hCell, &pdfdom.PDFTextNode{Text: "Header"})
+	mustAddNode(t, hRow, hCell)
+	mustAddNode(t, thead, hRow)
+	mustAddNode(t, table, thead)
+	tbody := pdfdom.NewElemTbody()
+	for i := range 12 {
+		row := pdfdom.NewElemTr()
+		cell := pdfdom.NewElemTd()
+		mustAddNode(t, cell, &pdfdom.PDFTextNode{Text: fmt.Sprintf("Row-%02d", i)})
+		mustAddNode(t, row, cell)
+		mustAddNode(t, tbody, row)
+	}
+	mustAddNode(t, table, tbody)
+
+	if err := RenderDocTemplateFlow(context.Background(), layout, []pdfdom.PDFElementNode{table}); err != nil {
+		t.Fatalf("RenderDocTemplateFlow paginated table failed: %v", err)
+	}
+	if layout.TotalPages() < 3 {
+		t.Fatalf("expected at least 3 pages for 12-row compact table, got %d", layout.TotalPages())
+	}
+
+	// Nil LayoutPDF guards on template APIs.
+	var nilLayout *LayoutPDF
+	if err := nilLayout.RenderCreateTemplateElement(context.Background(), pdfdom.NewElemCreateTemplate()); err == nil {
+		t.Fatal("expected error from nil LayoutPDF.RenderCreateTemplateElement")
+	}
+	if _, _, err := nilLayout.RenderUseTemplateElement(pdfdom.NewElemUseTemplate(), 0, 0); err == nil {
+		t.Fatal("expected error from nil LayoutPDF.RenderUseTemplateElement")
+	}
+	if _, err := nilLayout.TemplateByName("x"); err == nil {
+		t.Fatal("expected error from nil LayoutPDF.TemplateByName")
+	}
+
+	// <create-template> skips display:none children and honors canceled context.
+	tplElem := pdfdom.NewElemCreateTemplate()
+	tplElem.SetAttribute("name", "box-tpl")
+	tplElem.SetAttribute("width", "120")
+	tplElem.SetAttribute("height", "40")
+	hidden := pdfdom.NewElemDiv()
+	hidden.SetAttribute("display", "none")
+	mustAddNode(t, hidden, &pdfdom.PDFTextNode{Text: "HIDDEN_TPL_CHILD"})
+	visible := pdfdom.NewElemDiv()
+	mustAddNode(t, visible, &pdfdom.PDFTextNode{Text: "VISIBLE_TPL_CHILD"})
+	mustAddNode(t, tplElem, hidden)
+	mustAddNode(t, tplElem, visible)
+
+	tplLayout := newFlowTestLayout(t)
+	tplLayout.PDF.SetCompression(false)
+	if err := tplLayout.RenderCreateTemplateElement(context.Background(), tplElem); err != nil {
+		t.Fatalf("RenderCreateTemplateElement failed: %v", err)
+	}
+	var out bytes.Buffer
+	if err := tplLayout.PDF.Output(&out); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	if strings.Contains(out.String(), "HIDDEN_TPL_CHILD") {
+		t.Fatal("display:none child inside <create-template> was rendered")
+	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := tplLayout.RenderCreateTemplateElement(canceledCtx, tplElem); err == nil {
+		t.Fatal("expected canceled context error in RenderCreateTemplateElement")
 	}
 }
