@@ -110,7 +110,7 @@ func applySpanFontAttribute(style *PDFTextStyle, attribute html.Attribute) (bool
 	case "font-color":
 		style.FontColor = attribute.Val
 	case "align":
-		style.Align = htmlNormaliseTextAlign(attribute.Val)
+		style.Align = NormaliseTextAlign(attribute.Val)
 	default:
 		return applySpanTypographyAttribute(style, attribute)
 	}

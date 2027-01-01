@@ -1,5 +1,7 @@
 package pdfdom
 
+import "strings"
+
 const (
 	tagDiv         = "div"
 	tagSpan        = "span"
@@ -21,6 +23,21 @@ const (
 	TextAlignCenter TextAlign = "center"
 	TextAlignRight  TextAlign = "right"
 )
+
+// NormaliseTextAlign maps CSS/HTML alignment keywords and short codes
+// ("l", "c", "r") to a canonical TextAlign value.
+func NormaliseTextAlign(value string) TextAlign {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "left", "l":
+		return TextAlignLeft
+	case "center", "c":
+		return TextAlignCenter
+	case "right", "r":
+		return TextAlignRight
+	default:
+		return TextAlign(value)
+	}
+}
 
 // TextFitMode controls how text behaves inside a constrained width/height.
 type TextFitMode string

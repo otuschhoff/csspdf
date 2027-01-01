@@ -610,3 +610,21 @@ func TestPDFTextStyle_MergeTypographyAndBoxProperties(t *testing.T) {
 		t.Fatalf("unexpected merged style: %+v", merged)
 	}
 }
+
+func TestNormaliseTextAlign(t *testing.T) {
+	cases := map[string]TextAlign{
+		"left":     TextAlignLeft,
+		" L ":      TextAlignLeft,
+		"center":   TextAlignCenter,
+		"C":        TextAlignCenter,
+		"right":    TextAlignRight,
+		"r":        TextAlignRight,
+		"justify":  TextAlign("justify"),
+		"  LEFT  ": TextAlignLeft,
+	}
+	for raw, want := range cases {
+		if got := NormaliseTextAlign(raw); got != want {
+			t.Errorf("NormaliseTextAlign(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

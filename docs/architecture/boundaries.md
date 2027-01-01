@@ -55,10 +55,20 @@ that are enforced by `scripts/check-maintainability.sh`.
 
 ## Enforced Import Rules
 
-- `internal/templating` must not import `internal/pdfrender`
+Both `scripts/check-maintainability.sh` and `depguard` in `.golangci.yml`
+enforce package dependency direction:
+
+- `internal/templating` must not import `internal/pdfrender`,
+  `internal/flowrender`, or `internal/pdfdom`
+- `internal/pdfdom` must not import `internal/pdfrender` or
+  `internal/flowrender`
+- `internal/flowrender` must not import `internal/pdfrender`
 - `internal/fileout` must not import `github.com/otuschhoff/csspdf`
 - `internal/svgpdf` must not import `github.com/otuschhoff/csspdf`
 - `internal/limit` must not import `github.com/otuschhoff/csspdf`
+- `internal/i18n` must not import `github.com/otuschhoff/csspdf`
+- `internal/format` must not import `internal/pdfrender`, `internal/pdfdom`,
+  `internal/flowrender`, or `internal/templating`
 
 - `examples/` contains reference profile data and assets, not a Go package or
 	a dependency layer.
@@ -67,11 +77,32 @@ Go's `internal` package rule prevents external consumers from importing any
 internal package. The external-consumer fixture additionally compiles the
 supported `csspdf` API from a separate module at the minimum Go version.
 
+## Internal File Organization Conventions
+
+- `csspdf` (root package) groups files by responsibility prefix (`api_*`,
+  `assets_*`, `payload_*`, `render_*`, `template_*`) without single-function
+  micro-files.
+- `internal/templating` separates CSS tokenization/prelude validation
+  (`css_parser.go`), selector compilation & attribute mapping
+  (`css_stylesheet.go`), property support diagnostics (`css_support.go`),
+  CSS value parsers (`css_values.go`), HTML DOM traversal (`html_dom.go`),
+  `@page` rules (`page_css.go`, `page_margin_boxes.go`), and bounded template
+  execution (`execute.go`).
+- `internal/pdfrender` separates core layout/flow (`layout.go`,
+  `flow_renderer.go`, `flow_state.go`), page margin boxes & running elements
+  (`page_margin_boxes.go`), text engine & typography (`text_engine.go`,
+  `text_typography.go`, `text_plan_render.go`, `text_continuation.go`), box
+  model & flex layout (`box_spacing.go`, `border_style.go`, `flex_layout.go`),
+  color & image/SVG resolution (`color.go`, `image_resolve.go`,
+  `svg_render.go`), and table layout/rendering (`table_*.go`).
+
 ## Maintainability Budgets
 
 Default thresholds (can be overridden by env vars):
 
-- Cyclomatic complexity (`MAX_CYCLO`): `12`
+- Cyclomatic complexity (`MAX_CYCLO`): `16` (paired with `gocognit: 20` and
+  `nestif: 4` in `.golangci.yml` to discourage artificial micro-helpers while
+  keeping nesting shallow)
 - Function length in non-test Go files (`MAX_FUNC_LINES`): `80`
 - Go file length (`MAX_FILE_LINES`): `550`
 
