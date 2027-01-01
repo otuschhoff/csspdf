@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
+	"strconv"
 )
 
 func asJSONObject(data any) (map[string]any, error) {
@@ -21,6 +23,112 @@ func asJSONObjectWithLimit(data any, limit int64) (map[string]any, error) {
 	out := make(map[string]any)
 	if err := decodeJSON(buf, &out, false); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal data from JSON: %w", err)
+	}
+	return out, nil
+}
+
+// normalizeSectionPayload normalizes a section payload map into decodeJSON
+// representation while reusing already-normalized Source, i18n, and locale
+// entries in O(1) without re-marshaling or deep-cloning them.
+func normalizeSectionPayload(payload map[string]any) (map[string]any, error) {
+	out := make(map[string]any, len(payload))
+	for key, val := range payload {
+		switch key {
+		case "Source", "i18n", "locale":
+			out[key] = val
+		default:
+			norm, err := normalizeJSONValue(val)
+			if err != nil {
+				return nil, err
+			}
+			out[key] = norm
+		}
+	}
+	return out, nil
+}
+
+func jsonNumberFloat(v float64) (json.Number, error) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return "", fmt.Errorf("unsupported non-finite float value %v", v)
+	}
+	return json.Number(strconv.FormatFloat(v, 'g', -1, 64)), nil
+}
+
+// normalizeJSONValue converts common in-memory Go primitives, maps, and slices
+// into the exact representation produced by decodeJSON (with UseNumber) without
+// round-tripping through json.Marshal, falling back to JSON encoding only for
+// custom structs or typed containers.
+func normalizeJSONValue(value any) (any, error) {
+	switch typed := value.(type) {
+	case nil, bool, string, json.Number:
+		return typed, nil
+	case float64:
+		return jsonNumberFloat(typed)
+	case float32:
+		return jsonNumberFloat(float64(typed))
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for k, v := range typed {
+			nv, err := normalizeJSONValue(v)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = nv
+		}
+		return out, nil
+	case []any:
+		out := make([]any, len(typed))
+		for i, v := range typed {
+			nv, err := normalizeJSONValue(v)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = nv
+		}
+		return out, nil
+	default:
+		if num, ok := normalizeIntegerJSONNumber(value); ok {
+			return num, nil
+		}
+		return marshalDecodeJSONValue(value)
+	}
+}
+
+func normalizeIntegerJSONNumber(value any) (json.Number, bool) {
+	switch typed := value.(type) {
+	case int:
+		return json.Number(strconv.Itoa(typed)), true
+	case int8:
+		return json.Number(strconv.FormatInt(int64(typed), 10)), true
+	case int16:
+		return json.Number(strconv.FormatInt(int64(typed), 10)), true
+	case int32:
+		return json.Number(strconv.FormatInt(int64(typed), 10)), true
+	case int64:
+		return json.Number(strconv.FormatInt(typed, 10)), true
+	case uint:
+		return json.Number(strconv.FormatUint(uint64(typed), 10)), true
+	case uint8:
+		return json.Number(strconv.FormatUint(uint64(typed), 10)), true
+	case uint16:
+		return json.Number(strconv.FormatUint(uint64(typed), 10)), true
+	case uint32:
+		return json.Number(strconv.FormatUint(uint64(typed), 10)), true
+	case uint64:
+		return json.Number(strconv.FormatUint(typed, 10)), true
+	default:
+		return "", false
+	}
+}
+
+func marshalDecodeJSONValue(value any) (any, error) {
+	buf, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal static value to JSON: %w", err)
+	}
+	var out any
+	if err := decodeJSON(buf, &out, false); err != nil {
+		return nil, fmt.Errorf("failed to decode static value from JSON: %w", err)
 	}
 	return out, nil
 }

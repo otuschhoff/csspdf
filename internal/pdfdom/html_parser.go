@@ -95,6 +95,8 @@ func htmlBuildRootElement(node *html.Node, options ParseOptions) (PDFElementNode
 		element, err = htmlBuildParagraph(node, nil, options)
 	case "h1", "h2", "h3":
 		element, err = htmlBuildHeadingWithInherited(node, nil, options)
+	case "ul", "ol":
+		element, err = htmlBuildBlockList(node, nil, options)
 	case "table":
 		element, err = htmlBuildTable(node, options)
 	case tagImg:
@@ -176,13 +178,13 @@ func htmlAppendInlineSectionChild(div *ElemDiv, child *html.Node, style *PDFText
 		}
 		return true, div.Add(element)
 	}
-	switch child.Data {
-	case tagSpan:
-		span, err := htmlBuildSpanWithInherited(child, style, options)
+	if span, supported, err := htmlBuildSemanticInline(child, style, options); supported {
 		if err != nil {
-			return true, wrapHTMLNodeError(child, err)
+			return true, err
 		}
 		return true, div.Add(span)
+	}
+	switch child.Data {
 	case tagImg:
 		return true, div.Add(htmlBuildImage(child))
 	case tagSVG:
@@ -209,6 +211,8 @@ func htmlBuildNestedBlock(node *html.Node, style *PDFTextStyle, options ParseOpt
 		element, err = htmlBuildParagraph(node, style, options)
 	case "h1", "h2", "h3":
 		element, err = htmlBuildHeadingWithInherited(node, style, options)
+	case "ul", "ol":
+		element, err = htmlBuildBlockList(node, style, options)
 	default:
 		return nil, false, nil
 	}
@@ -304,13 +308,13 @@ func htmlAppendHeadingChild(heading PDFElementNode, child *html.Node, style *PDF
 		}
 		return addHeadingChild(heading, element)
 	}
-	switch child.Data {
-	case tagSpan:
-		span, err := htmlBuildSpanWithInherited(child, style, options)
+	if span, supported, err := htmlBuildSemanticInline(child, style, options); supported {
 		if err != nil {
-			return false, wrapHTMLNodeError(child, err)
+			return false, err
 		}
 		return addHeadingChild(heading, span)
+	}
+	switch child.Data {
 	case tagSVG:
 		svg, err := htmlBuildSVG(child)
 		if err != nil {
@@ -372,13 +376,13 @@ func htmlAppendParagraphElem(paragraph *ElemDiv, child *html.Node, style *PDFTex
 		}
 		return paragraph.Add(element)
 	}
-	switch child.Data {
-	case tagSpan:
-		span, err := htmlBuildSpanWithInherited(child, style, options)
+	if span, supported, err := htmlBuildSemanticInline(child, style, options); supported {
 		if err != nil {
-			return wrapHTMLNodeError(child, err)
+			return err
 		}
 		return paragraph.Add(span)
+	}
+	switch child.Data {
 	case tagImg:
 		return paragraph.Add(htmlBuildImage(child))
 	case tagSVG:
