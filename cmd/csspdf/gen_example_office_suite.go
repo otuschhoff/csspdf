@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/otuschhoff/csspdf"
+	"github.com/otuschhoff/csspdf/internal/fileout"
 )
 
 type officeSuiteCatalog struct {
@@ -307,14 +309,12 @@ func writeOfficeSuiteLogo(filename string) error {
 		height := logoChartBaseH + index*logoBarStepY
 		draw.Draw(canvas, image.Rect(x, logoBarBottomBase-height, x+logoChartWidth, logoBarBottomBase), &image.Uniform{C: colors[index%len(colors)]}, image.Point{}, draw.Src)
 	}
-	//nolint:gosec // CLI example generator writes generated logo to user-selected output directory
-	file, err := os.Create(filename)
-	if err != nil {
-		return fmt.Errorf("create logo file %q: %w", filename, err)
-	}
-	defer file.Close()
-	if err := png.Encode(file, canvas); err != nil {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, canvas); err != nil {
 		return fmt.Errorf("encode logo PNG %q: %w", filename, err)
+	}
+	if err := fileout.WriteAtomically(filename, buf.Bytes()); err != nil {
+		return fmt.Errorf("write logo PNG %q: %w", filename, err)
 	}
 	return nil
 }

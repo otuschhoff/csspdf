@@ -39,6 +39,13 @@ func warnStructured(ctx context.Context, input *RenderInput, warnf func(string, 
 	}
 }
 
+func buildSectionFuncMap(input *RenderInput, defaultLocale, payloadLocale string) (htmltmpl.FuncMap, bool) {
+	if input.FuncMapFactoryEx == nil && input.FuncMapFactory == nil {
+		return staticCompareFuncMap, true
+	}
+	return buildFuncMap(input, defaultLocale, payloadLocale), false
+}
+
 func buildFuncMap(input *RenderInput, defaultLocale, payloadLocale string) htmltmpl.FuncMap {
 	if defaultLocale == "" {
 		defaultLocale = DefaultLocale

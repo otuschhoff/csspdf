@@ -78,7 +78,14 @@ func mergeOptionalFloat(dst *float64, dstHas *bool, src float64, srcHas bool) {
 	}
 }
 
-func buildColorStops(stops []GradientStop) []gofpdf.ColorStop {
+func resolveStopColor(s GradientStop, currentColor Color) Color {
+	if s.CurrentColor {
+		return currentColor
+	}
+	return s.Color
+}
+
+func buildColorStops(stops []GradientStop, currentColor Color) []gofpdf.ColorStop {
 	if len(stops) == 0 {
 		return nil
 	}
@@ -88,20 +95,48 @@ func buildColorStops(stops []GradientStop) []gofpdf.ColorStop {
 	})
 	out := make([]gofpdf.ColorStop, 0, len(sorted)+2)
 	if sorted[0].Offset > 0 {
-		first := sorted[0]
-		out = append(out, gofpdf.ColorStop{Position: 0, R: int(first.Color.R), G: int(first.Color.G), B: int(first.Color.B)})
+		first := resolveStopColor(sorted[0], currentColor)
+		out = append(out, gofpdf.ColorStop{Position: 0, R: int(first.R), G: int(first.G), B: int(first.B)})
 	}
 	for _, s := range sorted {
-		out = append(out, gofpdf.ColorStop{Position: s.Offset, R: int(s.Color.R), G: int(s.Color.G), B: int(s.Color.B)})
+		col := resolveStopColor(s, currentColor)
+		out = append(out, gofpdf.ColorStop{Position: s.Offset, R: int(col.R), G: int(col.G), B: int(col.B)})
 	}
 	if sorted[len(sorted)-1].Offset < 1 {
-		last := sorted[len(sorted)-1]
-		out = append(out, gofpdf.ColorStop{Position: 1, R: int(last.Color.R), G: int(last.Color.G), B: int(last.Color.B)})
+		last := resolveStopColor(sorted[len(sorted)-1], currentColor)
+		out = append(out, gofpdf.ColorStop{Position: 1, R: int(last.R), G: int(last.G), B: int(last.B)})
 	}
 	if len(out) == 1 {
 		out = append(out, gofpdf.ColorStop{Position: 1, R: out[0].R, G: out[0].G, B: out[0].B})
 	}
 	return out
+}
+
+func effectiveGradientAlpha(stops []GradientStop, currentColor Color, baseAlpha float64) float64 {
+	if len(stops) == 0 || baseAlpha <= 0 {
+		return 0
+	}
+	firstCol := resolveStopColor(stops[0], currentColor)
+	firstAlpha := clampUnit(stops[0].Opacity * firstCol.A)
+	maxAlpha := firstAlpha
+	uniform := true
+	for _, s := range stops[1:] {
+		col := resolveStopColor(s, currentColor)
+		sa := clampUnit(s.Opacity * col.A)
+		if sa > maxAlpha {
+			maxAlpha = sa
+		}
+		if math.Abs(sa-firstAlpha) >= alphaMatchEpsilon {
+			uniform = false
+		}
+	}
+	if maxAlpha <= 0 {
+		return 0
+	}
+	if uniform {
+		return clampUnit(baseAlpha * firstAlpha)
+	}
+	return baseAlpha
 }
 
 func (r *renderer) fillWithGradient(segs []pathSegment, gradID string, style *renderStyle) {
@@ -113,12 +148,15 @@ func (r *renderer) fillWithGradient(segs []pathSegment, gradID string, style *re
 	if !bounds.Valid || bounds.width() <= 0 || bounds.height() <= 0 {
 		return
 	}
-	stops := buildColorStops(grad.Stops)
+	alpha := effectiveGradientAlpha(grad.Stops, style.color, clampUnit(style.opacity*style.fillOpacity))
+	if alpha <= 0 {
+		return
+	}
+	stops := buildColorStops(grad.Stops, style.color)
 	if len(stops) < 2 {
 		return
 	}
 
-	alpha := clampUnit(style.opacity * style.fillOpacity)
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
 

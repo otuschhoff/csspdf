@@ -450,4 +450,59 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 			t.Fatalf("large-radius arc produced non-finite segment: %+v", seg)
 		}
 	}
+
+	// Gradient stop-color="currentColor", uniform stop-opacity, zero-alpha gradient/pattern
+	// short-circuiting, and clipPathUnits="objectBoundingBox" (skipping display:none children).
+	svgConformity := `<svg viewBox="0 0 120 120">
+		<defs>
+			<linearGradient id="curColGrad">
+				<stop offset="0" stop-color="currentColor" stop-opacity="0.5"/>
+				<stop offset="1" stop-color="#0000ff" stop-opacity="0.5"/>
+			</linearGradient>
+			<linearGradient id="zeroStopGrad">
+				<stop offset="0" stop-color="#ff0000" stop-opacity="0"/>
+				<stop offset="1" stop-color="#00ff00" stop-opacity="0"/>
+			</linearGradient>
+			<pattern id="zeroPat" width="0.5" height="0.5"><rect width="5" height="5" fill="#111"/></pattern>
+			<clipPath id="obbClip" clipPathUnits="objectBoundingBox">
+				<rect x="0" y="0" width="1" height="1" display="none"/>
+				<circle cx="0.5" cy="0.5" r="0.4" visibility="hidden"/>
+				<rect x="0.1" y="0.1" width="0.8" height="0.8"/>
+			</clipPath>
+		</defs>
+		<g color="#ff0000" clip-path="url(#obbClip)">
+			<rect x="10" y="10" width="40" height="40" fill="url(#curColGrad)"/>
+		</g>
+		<rect x="60" y="10" width="40" height="40" fill="url(#zeroStopGrad)"/>
+		<rect x="10" y="60" width="40" height="40" fill="url(#zeroPat)" fill-opacity="0"/>
+	</svg>`
+	confDoc, err := ParseString(svgConformity, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString svgConformity failed: %v", err)
+	}
+	pdfConf := newTestPDF()
+	pdfConf.SetCompression(false)
+	if renderErr := RenderToBox(context.Background(), pdfConf, confDoc, 0, 0, 120, 120, Options{}); renderErr != nil {
+		t.Fatalf("RenderToBox svgConformity failed: %v", renderErr)
+	}
+	var confOut bytes.Buffer
+	if outErr := pdfConf.Output(&confOut); outErr != nil {
+		t.Fatalf("pdfConf.Output failed: %v", outErr)
+	}
+	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(confOut.Bytes()), nil, nil); err != nil {
+		t.Fatalf("pdfcpu Validate failed on svgConformity PDF: %v", err)
+	}
+	stops := buildColorStops([]GradientStop{{Offset: 0, CurrentColor: true, Opacity: 0.5}}, Color{R: 0xAA, G: 0xBB, B: 0xCC, A: 1})
+	if len(stops) != 2 || stops[0].R != 0xAA || stops[0].G != 0xBB || stops[0].B != 0xCC {
+		t.Fatalf("currentColor stop did not resolve to style.color: %+v", stops)
+	}
+	if alpha := effectiveGradientAlpha([]GradientStop{{Offset: 0, Opacity: 0, Color: Color{A: 1}}}, Color{A: 1}, 1); alpha != 0 {
+		t.Fatalf("effectiveGradientAlpha for stop-opacity=0 = %v, want 0", alpha)
+	}
+	if alpha := effectiveGradientAlpha([]GradientStop{
+		{Offset: 0, Opacity: 0.4, Color: Color{A: 1}},
+		{Offset: 1, Opacity: 0.4, Color: Color{A: 1}},
+	}, Color{A: 1}, 0.5); math.Abs(alpha-0.2) > 1e-6 {
+		t.Fatalf("effectiveGradientAlpha uniform 0.4 * 0.5 = %v, want 0.2", alpha)
+	}
 }

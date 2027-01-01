@@ -29,16 +29,19 @@ func parseIntArray(value string) ([]int, bool) {
 }
 
 const (
-	bitsPerByte      = 8
-	pngFilterNone    = 0
-	pngFilterSub     = 1
-	pngFilterUp      = 2
-	pngFilterAverage = 3
-	pngFilterPaeth   = 4
+	bitsPerByte       = 8
+	maxXRefFieldBytes = 8
+	xrefWidthFields   = 3
+	minPNGPredictor   = 10
+	pngFilterNone     = 0
+	pngFilterSub      = 1
+	pngFilterUp       = 2
+	pngFilterAverage  = 3
+	pngFilterPaeth    = 4
 )
 
 func readBigEndianField(data []byte, position *int, width int) (uint64, bool) {
-	if width < 0 || *position < 0 {
+	if width < 0 || width > maxXRefFieldBytes || *position < 0 {
 		return 0, false
 	}
 	if width == 0 {
@@ -78,7 +81,7 @@ func paethPredictor(left, upper, upperLeft byte) byte {
 }
 
 func decodePNGPredictor(data []byte, columns int) ([]byte, error) {
-	if columns <= 0 {
+	if columns <= 0 || columns >= math.MaxInt {
 		return nil, fmt.Errorf("invalid columns: %d", columns)
 	}
 	if len(data) == 0 {
@@ -177,8 +180,8 @@ func formatXRefStream(decoded []byte, dictionary string) string {
 	if err != nil {
 		return fmt.Sprintf("XRef decode: predictor decode failed: %v\n", err)
 	}
-	widths, ok := parseIntArray(entries["W"])
-	if !ok || len(widths) != 3 || widths[0] < 0 || widths[1] < 0 || widths[2] < 0 {
+	widths, ok := parseXRefWidths(entries["W"])
+	if !ok {
 		return "XRef decode: missing or invalid /W array\n"
 	}
 	entryWidth := widths[0] + widths[1] + widths[2]
@@ -202,7 +205,12 @@ func formatXRefStream(decoded []byte, dictionary string) string {
 	fmt.Fprintf(&builder, "- W: [%d %d %d]\n", widths[0], widths[1], widths[2])
 	builder.WriteString("- Index ranges:\n")
 	for position := 0; position < len(index); position += 2 {
-		fmt.Fprintf(&builder, "  - [%d .. %d] (%d entries)\n", index[position], index[position]+index[position+1]-1, index[position+1])
+		firstObj, count := index[position], index[position+1]
+		if count == 0 {
+			fmt.Fprintf(&builder, "  - [empty @ %d] (0 entries)\n", firstObj)
+			continue
+		}
+		fmt.Fprintf(&builder, "  - [%d .. %d] (%d entries)\n", firstObj, firstObj+count-1, count)
 	}
 	builder.WriteString("- Entries:\n")
 	if !writeXRefEntries(&builder, decoded, index, widths) {
@@ -214,13 +222,28 @@ func formatXRefStream(decoded []byte, dictionary string) string {
 	return builder.String()
 }
 
+func parseXRefWidths(raw string) ([xrefWidthFields]int, bool) {
+	var out [xrefWidthFields]int
+	widths, ok := parseIntArray(raw)
+	if !ok || len(widths) != xrefWidthFields {
+		return out, false
+	}
+	for i, w := range widths {
+		if w < 0 || w > maxXRefFieldBytes {
+			return out, false
+		}
+		out[i] = w
+	}
+	return out, true
+}
+
 func decodeXRefPredictor(decoded []byte, raw string) ([]byte, error) {
 	if raw == "" {
 		return decoded, nil
 	}
 	parameters := dictEntriesMap(raw)
 	predictor, _ := strconv.Atoi(parameters["Predictor"])
-	if predictor < 10 {
+	if predictor < minPNGPredictor {
 		return decoded, nil
 	}
 	columns, _ := strconv.Atoi(parameters["Columns"])
@@ -231,23 +254,31 @@ func decodeXRefPredictor(decoded []byte, raw string) ([]byte, error) {
 }
 
 func parseXRefIndex(dictionary map[string]string) ([]int, error) {
-	if raw, ok := dictionary["Index"]; ok {
-		index, valid := parseIntArray(raw)
-		if !valid || len(index)%2 != 0 {
-			return nil, errors.New("invalid /Index array")
+	raw, ok := dictionary["Index"]
+	if !ok {
+		size, err := strconv.Atoi(dictionary["Size"])
+		if err != nil || size < 0 {
+			return nil, errors.New("missing /Index and invalid /Size")
 		}
-		for pos := 1; pos < len(index); pos += 2 {
-			if index[pos] < 0 {
-				return nil, errors.New("invalid negative count in /Index array")
-			}
+		return []int{0, size}, nil
+	}
+	index, valid := parseIntArray(raw)
+	if !valid || len(index)%2 != 0 {
+		return nil, errors.New("invalid /Index array")
+	}
+	for pos := 0; pos < len(index); pos += 2 {
+		firstObj, count := index[pos], index[pos+1]
+		if firstObj < 0 {
+			return nil, errors.New("invalid negative start in /Index array")
 		}
-		return index, nil
+		if count < 0 {
+			return nil, errors.New("invalid negative count in /Index array")
+		}
+		if count > math.MaxInt-firstObj {
+			return nil, errors.New("object range in /Index array overflows bounds")
+		}
 	}
-	size, err := strconv.Atoi(dictionary["Size"])
-	if err != nil || size < 0 {
-		return nil, errors.New("missing /Index and invalid /Size")
-	}
-	return []int{0, size}, nil
+	return index, nil
 }
 
 func countXRefEntries(index []int) (int, bool) {
@@ -262,7 +293,7 @@ func countXRefEntries(index []int) (int, bool) {
 	return total, true
 }
 
-func writeXRefEntries(builder *strings.Builder, decoded []byte, index, widths []int) bool {
+func writeXRefEntries(builder *strings.Builder, decoded []byte, index []int, widths [xrefWidthFields]int) bool {
 	position := 0
 	for rangeIndex := 0; rangeIndex < len(index); rangeIndex += 2 {
 		for offset := range index[rangeIndex+1] {

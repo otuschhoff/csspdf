@@ -83,8 +83,9 @@ taller than an empty page fails instead of looping or overflowing.
   accounts for inter-row and outer spacing identically during rendering,
   `MeasureTableHeight`, and pagination. Table cells honor named CSS colors
   (in addition to hex) on both main text and subtext, wrap text honoring
-  `letter-spacing`, and share identical subtext font sizing across measurement
-  and rendering. Box and per-side border shorthands distinguish omitted width
+  `letter-spacing`, share identical subtext font sizing across measurement and
+  rendering, and fall back safely when `CellFormatter` is `nil`. Box and
+  per-side border shorthands distinguish omitted width
   (`border-top: solid #333` → default `1pt`) from explicit zero width
   (`border-top: 0 solid #333` → none), render `dashed` and `dotted` stroke
   patterns with immediate dash-pattern reset, and temporarily use `"square"`

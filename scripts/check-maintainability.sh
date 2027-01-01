@@ -149,6 +149,41 @@ fi
 echo "[maintainability] Checking function length budget (max=${MAX_FUNC_LINES})..."
 if (( non_test_go_file_count > 0 )); then
   function_length_program='
+function sanitize_go_line(s,    i, n, ch, nx, out) {
+  out = ""
+  n = length(s)
+  i = 1
+  while (i <= n) {
+    ch = substr(s, i, 1)
+    nx = (i < n) ? substr(s, i + 1, 1) : ""
+    if (in_comment) {
+      if (ch == "*" && nx == "/") { in_comment = 0; i += 2 } else { i++ }
+      continue
+    }
+    if (in_raw) {
+      if (ch == "`") { in_raw = 0 }
+      i++
+      continue
+    }
+    if (ch == "/" && nx == "/") { break }
+    if (ch == "/" && nx == "*") { in_comment = 1; i += 2; continue }
+    if (ch == "`") { in_raw = 1; i++; continue }
+    if (ch == "\"" || ch == "\x27") {
+      quote = ch
+      i++
+      while (i <= n) {
+        c2 = substr(s, i, 1)
+        if (c2 == "\\") { i += 2; continue }
+        if (c2 == quote) { i++; break }
+        i++
+      }
+      continue
+    }
+    out = out ch
+    i++
+  }
+  return out
+}
 function count_char(s, c,    i, n) {
   n = 0
   for (i = 1; i <= length(s); i++) {
@@ -156,8 +191,17 @@ function count_char(s, c,    i, n) {
   }
   return n
 }
+FNR == 1 {
+  infunc = 0
+  depth = 0
+  started = 0
+  lines = 0
+  in_raw = 0
+  in_comment = 0
+}
 {
-  if (!infunc && $0 ~ /^func[[:space:]]/) {
+  clean = sanitize_go_line($0)
+  if (!infunc && !in_raw && !in_comment && $0 ~ /^func[[:space:]]/) {
     infunc = 1
     start_line = FNR
     signature = $0
@@ -168,14 +212,14 @@ function count_char(s, c,    i, n) {
 
   if (infunc) {
     lines++
-    opens = count_char($0, "{")
-    closes = count_char($0, "}")
+    opens = count_char(clean, "{")
+    closes = count_char(clean, "}")
     if (opens > 0) started = 1
     depth += opens - closes
 
     if (started && depth <= 0) {
       if (lines > max) {
-    printf "%s\t%d\t%s:%d\n", signature, lines, FILENAME, start_line
+        printf "%s\t%d\t%s:%d\n", signature, lines, FILENAME, start_line
       }
       infunc = 0
       depth = 0

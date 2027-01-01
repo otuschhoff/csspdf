@@ -16,6 +16,7 @@ type BuildOptions struct {
 	MaxDepth               int
 	Complexity             *ComplexityBudget
 	AllowInvalidAttributes bool
+	StaticFuncs            bool
 	Warnf                  func(string, ...any)
 }
 

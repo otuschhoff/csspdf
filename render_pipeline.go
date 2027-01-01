@@ -74,11 +74,11 @@ func renderMainFlowSection(renderCtx context.Context, env *flowRenderEnv, sectio
 	if err != nil {
 		return err
 	}
-	funcs := buildFuncMap(&env.input, strings.TrimSpace(env.input.DefaultLocale), requiredString(jsonData, "locale"))
+	funcs, staticFuncs := buildSectionFuncMap(&env.input, strings.TrimSpace(env.input.DefaultLocale), requiredString(jsonData, "locale"))
 
 	elements, err := env.prepared.Build(renderCtx, section.Template, jsonData, funcs, flowrender.BuildOptions{
 		MaxTemplateOutputBytes: env.limits.TemplateOutputBytes, MaxNodes: env.limits.Nodes, MaxDepth: env.limits.Depth, MaxRows: env.limits.Rows, Complexity: env.complexity,
-		AllowInvalidAttributes: env.input.AllowPartialRender, Warnf: warningFunc(&env.input),
+		AllowInvalidAttributes: env.input.AllowPartialRender, StaticFuncs: staticFuncs, Warnf: warningFunc(&env.input),
 	})
 	if err != nil {
 		return classifySectionBuildError(section.Template, err)
@@ -145,11 +145,11 @@ func pageNumberTemplateFlowElementsPrepared(renderCtx context.Context, env *flow
 	if err != nil {
 		return nil, err
 	}
-	funcs := buildFuncMap(&env.input, env.layout.I18n.Locale(), requiredString(data, "locale"))
+	funcs, staticFuncs := buildSectionFuncMap(&env.input, env.layout.I18n.Locale(), requiredString(data, "locale"))
 
 	elements, err := env.prepared.Build(renderCtx, env.assets.Flow.PageNumber.Template, data, funcs, flowrender.BuildOptions{
 		MaxTemplateOutputBytes: env.limits.TemplateOutputBytes, MaxNodes: env.limits.Nodes, MaxDepth: env.limits.Depth, MaxRows: env.limits.Rows, Complexity: env.complexity,
-		AllowInvalidAttributes: env.input.AllowPartialRender, Warnf: warningFunc(&env.input),
+		AllowInvalidAttributes: env.input.AllowPartialRender, StaticFuncs: staticFuncs, Warnf: warningFunc(&env.input),
 	})
 	if err != nil {
 		if outputLimit, ok := errors.AsType[*templateload.OutputLimitError](err); ok {

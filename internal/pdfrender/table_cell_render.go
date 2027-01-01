@@ -308,6 +308,9 @@ func parseTableFloat(raw string) float64 {
 }
 
 func (tr *TableRenderer) formatCellValue(cell *CellDef) string {
+	if tr.formatter == nil {
+		return formatCellValueFallback(cell)
+	}
 	switch cell.Type {
 	case "currency":
 		if v, ok := cell.Value.(float64); ok {
@@ -328,6 +331,26 @@ func (tr *TableRenderer) formatCellValue(cell *CellDef) string {
 	case "duration":
 		if v, ok := cell.Value.(float64); ok {
 			return tr.formatter.FormatDuration(v)
+		}
+	}
+	return fmt.Sprintf("%v", cell.Value)
+}
+
+func formatCellValueFallback(cell *CellDef) string {
+	switch cell.Type {
+	case "currency", "float":
+		if v, ok := cell.Value.(float64); ok {
+			return fmt.Sprintf("%.2f", v)
+		}
+	case "date":
+		if v, ok := cell.Value.(string); ok {
+			return v
+		}
+	case "workweek":
+		return ""
+	case "duration":
+		if v, ok := cell.Value.(float64); ok {
+			return fmt.Sprintf("%g", v)
 		}
 	}
 	return fmt.Sprintf("%v", cell.Value)

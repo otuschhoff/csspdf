@@ -64,8 +64,9 @@ ISO 32000-1 §7.3.8.1 (matching token-bounded `stream` keywords, honoring
 integer `/Length` when `endstream` immediately follows, and stripping at most a
 single framing EOL on fallback so binary streams ending in whitespace bytes
 never truncate), respects PDF literal strings inside nested dictionaries and
-arrays, validates XRef `/W` widths and `/Index`/`/Size` entry counts against
-negative values and integer overflow, and writes to an injected `io.Writer`
+arrays, validates XRef `/W` widths (`0..8` bytes per field), PNG predictor
+`/Columns`, and `/Index`/`/Size` object IDs and entry counts against negative
+values and signed integer overflow, and writes to an injected `io.Writer`
 (emitting ANSI color only when targeting a TTY `os.Stdout`). Decompression
 errors are returned. Both Go commands delegate to this implementation.
 

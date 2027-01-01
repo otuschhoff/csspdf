@@ -701,4 +701,23 @@ func TestTableColspanDoSCapSpanOverflowRowHeightUnitsAndPlainErrors(t *testing.T
 	if strings.Contains(colErr.Error(), "\x1b[") {
 		t.Fatalf("invalid col width error leaked ANSI escape codes: %q", colErr.Error())
 	}
+
+	// TableRenderer with nil CellFormatter must never panic when formatting typed CellDef values.
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	nilFmtRenderer := NewTableRenderer(pdf, nil)
+	typedTable := &TableDef{
+		Width:   300,
+		Columns: []ColumnDef{{Width: 60}, {Width: 60}, {Width: 60}, {Width: 60}, {Width: 60}},
+		Rows: []RowDef{{Cells: []CellDef{
+			{Type: "currency", Value: 12.5},
+			{Type: "float", Value: 3.14159},
+			{Type: "date", Value: "2027-01-01"},
+			{Type: "workweek", Value: "2027-01-01"},
+			{Type: "duration", Value: 2.5},
+		}}},
+	}
+	if renderErr := nilFmtRenderer.RenderTable(context.Background(), typedTable); renderErr != nil {
+		t.Fatalf("RenderTable with nil CellFormatter failed: %v", renderErr)
+	}
 }
