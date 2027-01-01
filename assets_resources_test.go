@@ -383,8 +383,9 @@ func (r *countingMockResolver) ReadFile(_ context.Context, path string, _ int64)
 	if r.reads == nil {
 		r.reads = make(map[string]int)
 	}
-	r.reads[filepath.Clean(path)]++
-	if data, ok := r.files[filepath.Clean(path)]; ok {
+	key := filepath.ToSlash(filepath.Clean(path))
+	r.reads[key]++
+	if data, ok := r.files[key]; ok {
 		return data, nil
 	}
 	return nil, os.ErrNotExist
