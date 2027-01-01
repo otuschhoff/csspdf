@@ -101,9 +101,15 @@ func parseTableColumns(tableDef *TableDef, table *pdfdom.ElemTable) (bool, error
 	return defined, nil
 }
 
+const maxTableColumns = 1000 // matches HTML5 §4.9.11 colspan cap to prevent OOM DoS
+
 func parseColgroupColumns(group *pdfdom.ElemColgroup) ([]ColumnDef, error) {
-	columns := make([]ColumnDef, 0, len(group.ElementChildren()))
-	for _, node := range group.ElementChildren() {
+	children := group.ElementChildren()
+	if len(children) > maxTableColumns {
+		return nil, fmt.Errorf("table colgroup defines %d columns, exceeding maximum %d", len(children), maxTableColumns)
+	}
+	columns := make([]ColumnDef, 0, len(children))
+	for _, node := range children {
 		column, ok := node.(*pdfdom.ElemCol)
 		if !ok {
 			return nil, errors.New("colgroup contains non-col child")
@@ -186,7 +192,9 @@ func (l *LayoutPDF) appendTableRow(tableDef *TableDef, row *pdfdom.ElemTr, isHea
 		rowDef.Stroke = &value
 	}
 	if height, ok := row.Attribute("height"); ok {
-		scanFloatAttribute(height, &rowDef.Height)
+		if parsed, valid := templateload.ParseLengthValue(height); valid && parsed > 0 {
+			rowDef.Height = parsed
+		}
 	}
 	for _, child := range cells {
 		cell, err := tableCellFromNode(child)
@@ -200,7 +208,7 @@ func (l *LayoutPDF) appendTableRow(tableDef *TableDef, row *pdfdom.ElemTr, isHea
 }
 
 func columnsFromCells(cells []pdfdom.PDFNode) ([]ColumnDef, error) {
-	columns := make([]ColumnDef, 0, len(cells))
+	columns := make([]ColumnDef, 0, min(len(cells), maxTableColumns))
 	for _, child := range cells {
 		cell, err := tableCellFromNode(child)
 		if err != nil {
@@ -212,6 +220,9 @@ func columnsFromCells(cells []pdfdom.PDFNode) ([]ColumnDef, error) {
 			scanIntAttribute(raw, &span)
 		}
 		span = normalizedColspan(span)
+		if span > maxTableColumns-len(columns) {
+			return nil, fmt.Errorf("table column count exceeds maximum %d (colspan %d)", maxTableColumns, span)
+		}
 		if span > 1 {
 			column.Width /= float64(span)
 			column.WidthPct /= float64(span)

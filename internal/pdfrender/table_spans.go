@@ -43,7 +43,7 @@ func validateTableSpans(table *TableDef, columnCount int) error {
 		occupied := 0
 		for cellIndex := range row.Cells {
 			span := normalizedColspan(row.Cells[cellIndex].Colspan)
-			if occupied+span > columnCount {
+			if span > columnCount-occupied {
 				return fmt.Errorf("table row %d cell %d colspan %d exceeds %d remaining columns", rowIndex, cellIndex, span, columnCount-occupied)
 			}
 			occupied += span

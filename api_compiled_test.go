@@ -152,3 +152,45 @@ footer.shared { position: running(shared-footer); width: 240pt; height: 18pt; fo
 		t.Fatalf("expected shared SVGDocCache to hold 1 cached SVG AST across %d workers, got %d", workers, got)
 	}
 }
+
+func TestCompiledAssetsConcurrentSharedWarningWriterIsRaceFree(t *testing.T) {
+	t.Parallel()
+
+	var sharedWarnBuf bytes.Buffer
+	compiled, err := CompileAssets(RenderInput{
+		Assets: Assets{
+			HTML: `{{define "doc"}}<div>Hi {{.Source.ID}}</div><svg viewBox="0 0 10 10"><unknown-tag/></svg>{{end}}`,
+			CSS:  `@page { size: A4; margin: 20pt; }`,
+			Flow: Flow{MainFlow: []Section{{
+				Template:    "doc",
+				Transformer: "generic",
+				Payload:     PayloadConfig{IncludeSource: true},
+			}}},
+		},
+		WarningWriter: &sharedWarnBuf,
+	})
+	if err != nil {
+		t.Fatalf("CompileAssets failed: %v", err)
+	}
+
+	const workers = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := range workers {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			if _, rErr := compiled.RenderToBytesContext(context.Background(), map[string]any{"ID": id}); rErr != nil {
+				errs <- rErr
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for rErr := range errs {
+		t.Fatalf("concurrent render with shared WarningWriter failed: %v", rErr)
+	}
+	if sharedWarnBuf.Len() == 0 {
+		t.Fatal("expected SVG warnings in shared WarningWriter")
+	}
+}
