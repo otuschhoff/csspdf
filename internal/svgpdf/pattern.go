@@ -122,11 +122,32 @@ func resolvePatternTile(pat *Pattern, bounds Rect) (float64, float64, float64, f
 		pat.Height * bounds.height()
 }
 
+func computePatternTileRange(minCoord, maxCoord, tileOrigin, tileSize float64, maxTiles int) (int, int, bool) {
+	if tileSize <= 0 {
+		return 0, 0, false
+	}
+	startF := math.Floor((minCoord - tileOrigin) / tileSize)
+	endF := math.Ceil((maxCoord - tileOrigin) / tileSize)
+	if math.IsNaN(startF) || math.IsInf(startF, 0) || math.IsNaN(endF) || math.IsInf(endF, 0) || startF >= endF {
+		return 0, 0, false
+	}
+	const maxSafeInt = float64(1 << 50)
+	if math.Abs(startF) > maxSafeInt || math.Abs(endF) > maxSafeInt {
+		return 0, 0, false
+	}
+	start, end := int(startF), int(endF)
+	if maxTiles > 0 && end-start > maxTiles {
+		end = start + maxTiles
+	}
+	return start, end, true
+}
+
 func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, tileW, tileH float64, style *renderStyle, depth int) error {
-	startCol := int(math.Floor((bounds.MinX - tileX) / tileW))
-	endCol := int(math.Ceil((bounds.MaxX - tileX) / tileW))
-	startRow := int(math.Floor((bounds.MinY - tileY) / tileH))
-	endRow := int(math.Ceil((bounds.MaxY - tileY) / tileH))
+	startCol, endCol, okCol := computePatternTileRange(bounds.MinX, bounds.MaxX, tileX, tileW, r.limits.MaxPatternTiles)
+	startRow, endRow, okRow := computePatternTileRange(bounds.MinY, bounds.MaxY, tileY, tileH, r.limits.MaxPatternTiles)
+	if !okCol || !okRow {
+		return nil
+	}
 
 	tileStyle := defaultRenderStyle()
 	tileStyle.color = style.color

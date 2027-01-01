@@ -1,6 +1,7 @@
 package pdfrender
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -55,6 +56,20 @@ func hexToRGB(value string) (int, int, int) {
 	return tableHexToRGB(value)
 }
 
+// parsePositivePercent parses a CSS percentage token (e.g. "40%") into a
+// positive finite float64 percentage value.
+func parsePositivePercent(raw string) (float64, bool) {
+	pctRaw, isPct := strings.CutSuffix(strings.TrimSpace(raw), "%")
+	if !isPct {
+		return 0, false
+	}
+	pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64)
+	if err != nil || math.IsNaN(pct) || math.IsInf(pct, 0) || pct <= 0 {
+		return 0, false
+	}
+	return pct, true
+}
+
 func resolveElementWidth(node PDFElementNode, availableWidth float64) (float64, bool) {
 	raw, ok := node.Attribute("width")
 	if !ok {
@@ -64,8 +79,8 @@ func resolveElementWidth(node PDFElementNode, availableWidth float64) (float64, 
 	if trimmed == "" || strings.EqualFold(trimmed, "auto") {
 		return 0, false
 	}
-	if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
-		if pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64); err == nil && pct > 0 && availableWidth > 0 {
+	if strings.HasSuffix(trimmed, "%") {
+		if pct, valid := parsePositivePercent(trimmed); valid && availableWidth > 0 {
 			return availableWidth * pct / percentScale, true
 		}
 		return 0, false

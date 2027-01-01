@@ -3,8 +3,9 @@ package pdfrender
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
+
+	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 const (
@@ -308,8 +309,8 @@ func orderedTableFontStyle(markers string) string {
 }
 
 func parseTableFloat(raw string) float64 {
-	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
-	if err != nil {
+	v, ok := templateload.ParseLengthValue(raw)
+	if !ok || v <= 0 {
 		return 0
 	}
 	return v
