@@ -620,3 +620,85 @@ func TestPaginatedTableWidthChangeAndCreateTemplateGuards(t *testing.T) {
 		t.Fatalf("expected border-spacing keep height (%v) > plain table keep height (%v)", hSep, hPlain)
 	}
 }
+
+func TestTableColspanDoSCapSpanOverflowRowHeightUnitsAndPlainErrors(t *testing.T) {
+	layout := newFlowTestLayout(t)
+
+	// Huge colspan without <colgroup> must fail fast instead of OOMing.
+	dosTable := pdfdom.NewElemTable()
+	dosTable.SetAttribute("width", "100%")
+	dosRow := pdfdom.NewElemTr()
+	dosCell := pdfdom.NewElemTd()
+	dosCell.SetAttribute("colspan", "100000000")
+	mustAddNode(t, dosCell, &pdfdom.PDFTextNode{Text: "x"})
+	mustAddNode(t, dosRow, dosCell)
+	mustAddNode(t, dosTable, dosRow)
+	if _, err := layout.TableDefFromElement(dosTable, 400); err == nil || !strings.Contains(err.Error(), "exceeds maximum") {
+		t.Fatalf("expected maxTableColumns error for huge colspan, got %v", err)
+	}
+
+	// Huge <colgroup> exceeding maxTableColumns must fail fast.
+	wideTable := pdfdom.NewElemTable()
+	wideTable.SetAttribute("width", "100%")
+	wideCG := pdfdom.NewElemColgroup()
+	for range maxTableColumns + 1 {
+		mustAddNode(t, wideCG, pdfdom.NewElemCol())
+	}
+	mustAddNode(t, wideTable, wideCG)
+	if _, err := layout.TableDefFromElement(wideTable, 400); err == nil || !strings.Contains(err.Error(), "exceeding maximum") {
+		t.Fatalf("expected colgroup column cap error, got %v", err)
+	}
+
+	// validateTableSpans must reject math.MaxInt colspan without signed overflow bypass.
+	overflowTable := &TableDef{
+		Columns: []ColumnDef{{Width: 100}, {Width: 100}},
+		Rows: []RowDef{{Cells: []CellDef{
+			{Text: "a", Colspan: 1},
+			{Text: "b", Colspan: math.MaxInt},
+		}}},
+	}
+	if err := validateTableSpans(overflowTable, 2); err == nil {
+		t.Fatal("validateTableSpans allowed math.MaxInt colspan via signed overflow")
+	}
+
+	// Non-positive table width must be rejected; <tr height> honors CSS length units and ignores invalid values.
+	for _, badW := range []string{"0", "-50pt"} {
+		badT := pdfdom.NewElemTable()
+		badT.SetAttribute("width", badW)
+		if _, err := layout.TableDefFromElement(badT, 400); err == nil {
+			t.Errorf("expected rejection of table width=%q", badW)
+		}
+	}
+	unitTable := pdfdom.NewElemTable()
+	unitTable.SetAttribute("width", "200pt")
+	r1 := pdfdom.NewElemTr()
+	r1.SetAttribute("height", "10mm")
+	c1 := pdfdom.NewElemTd()
+	mustAddNode(t, c1, &pdfdom.PDFTextNode{Text: "ok"})
+	mustAddNode(t, r1, c1)
+	r2 := pdfdom.NewElemTr()
+	r2.SetAttribute("height", "-10pt")
+	c2 := pdfdom.NewElemTd()
+	mustAddNode(t, c2, &pdfdom.PDFTextNode{Text: "neg"})
+	mustAddNode(t, r2, c2)
+	mustAddNode(t, unitTable, r1)
+	mustAddNode(t, unitTable, r2)
+	def, err := layout.TableDefFromElement(unitTable, 400)
+	if err != nil {
+		t.Fatalf("TableDefFromElement(unitTable) failed: %v", err)
+	}
+	if math.Abs(def.Rows[0].Height-(10*72.0/25.4)) > 1e-3 {
+		t.Fatalf("row[0].Height = %v, want 10mm ≈ 28.346pt", def.Rows[0].Height)
+	}
+	if def.Rows[1].Height != 0 {
+		t.Fatalf("row[1].Height for -10pt = %v, want 0", def.Rows[1].Height)
+	}
+
+	// Invalid <col> width error must not embed raw ANSI escape codes.
+	badCol := pdfdom.NewElemCol()
+	badCol.SetAttribute("width", "bogus")
+	colErr := newInvalidColWidthError(badCol, 1, "bogus")
+	if strings.Contains(colErr.Error(), "\x1b[") {
+		t.Fatalf("invalid col width error leaked ANSI escape codes: %q", colErr.Error())
+	}
+}

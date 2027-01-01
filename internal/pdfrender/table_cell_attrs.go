@@ -34,7 +34,7 @@ func parseTableWidthAttr(node pdfdom.PDFElementNode, availableWidth float64) (fl
 		return availableWidth * percentage / percentScale, nil
 	}
 	parsed, valid := templateload.ParseLengthValue(raw)
-	if !valid {
+	if !valid || parsed <= 0 {
 		return 0, fmt.Errorf("invalid width attribute on %s: %q", node.ElementType(), value)
 	}
 	return parsed, nil
@@ -49,7 +49,6 @@ func newInvalidColWidthError(column *pdfdom.ElemCol, columnIndex int, widthValue
 }
 
 func highlightHTMLAttribute(node pdfdom.PDFElementNode, attributeName string) (string, string) {
-	const reset, red = "\x1b[0m", "\x1b[31;1m"
 	base := renderElementOpenTag(node)
 	if strings.TrimSpace(attributeName) == "" {
 		return "  " + base, ""
@@ -65,13 +64,9 @@ func highlightHTMLAttribute(node pdfdom.PDFElementNode, attributeName string) (s
 		return "  " + base, ""
 	}
 	end := start + endOffset
-	value := base[start:end]
-	length := len(value)
-	if length == 0 {
-		length = 1
-	}
-	line := "  " + base[:start] + red + value + reset + base[end:]
-	marker := "  " + strings.Repeat(" ", start) + red + strings.Repeat("^", length) + reset
+	length := max(end-start, 1)
+	line := "  " + base
+	marker := "  " + strings.Repeat(" ", start) + strings.Repeat("^", length)
 	return line, marker
 }
 

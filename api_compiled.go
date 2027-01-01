@@ -29,6 +29,7 @@ type CompiledAssets struct {
 	marginBoxes       []templateload.PageMarginBoxRule
 	pageNumberDefined bool
 	svgDocCache       *pdfrender.SVGDocCache
+	warnf             func(string, ...any)
 }
 
 // CompileAssets compiles HTML templates, CSS rules, @page settings, i18n, and
@@ -62,7 +63,8 @@ func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAsse
 }
 
 func compileAssetsInternal(ctx context.Context, input *RenderInput, limits RenderLimits) (*CompiledAssets, error) {
-	builder := &artifactBuilder{input: *input, limits: limits, warnf: warningFunc(input)}
+	warnf := warningFunc(input)
+	builder := &artifactBuilder{input: *input, limits: limits, warnf: warnf}
 	assets, err := builder.prepareAssets(ctx)
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
@@ -105,6 +107,7 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 		marginBoxes:       templateload.ParsePageMarginBoxes(assets.CSS),
 		pageNumberDefined: isPageNumberTemplateDefined(assets),
 		svgDocCache:       pdfrender.NewSVGDocCache(0),
+		warnf:             warnf,
 	}, nil
 }
 
@@ -153,7 +156,11 @@ func (c *CompiledAssets) RenderToBytesContext(ctx context.Context, sourceData an
 func (c *CompiledAssets) buildArtifact(ctx context.Context, sourceData any) (*renderArtifact, error) {
 	input := c.input
 	input.SourceData = sourceData
-	builder := &artifactBuilder{input: input, limits: c.limits, warnf: warningFunc(&input)}
+	warnf := c.warnf
+	if warnf == nil {
+		warnf = warningFunc(&input)
+	}
+	builder := &artifactBuilder{input: input, limits: c.limits, warnf: warnf}
 
 	layout, err := newRenderLayout(ctx, &input, c.limits, c.defaultPage, c.firstPage, c.i18n, c.fonts, c.svgDocCache)
 	if err != nil {
