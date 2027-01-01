@@ -16,7 +16,7 @@ func runPDFDump(program string, args []string, stdout, stderr io.Writer) int {
 		printPDFDumpUsage(stdout, program)
 		return exitOK
 	}
-	if err := pdfdump.DumpPDF(args[0]); err != nil {
+	if err := pdfdump.DumpPDFTo(args[0], stdout, pdfdump.DefaultLimits()); err != nil {
 		fmt.Fprintf(stderr, "Error dumping PDF: %v\n", err)
 		return exitError
 	}

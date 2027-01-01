@@ -180,13 +180,13 @@ func parseRGBChannel(token string) (uint8, bool) {
 	token = strings.TrimSpace(token)
 	if strings.HasSuffix(token, "%") {
 		v, err := strconv.ParseFloat(strings.TrimSpace(token[:len(token)-1]), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 			return 0, false
 		}
 		return clampByte(v * maxRGBChannelF / percentDivisor), true
 	}
 	v, err := strconv.ParseFloat(token, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	return clampByte(v), true
@@ -196,20 +196,20 @@ func parseAlphaValue(token string) (float64, bool) {
 	token = strings.TrimSpace(token)
 	if strings.HasSuffix(token, "%") {
 		v, err := strconv.ParseFloat(strings.TrimSpace(token[:len(token)-1]), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 			return 0, false
 		}
 		return clampUnit(v / percentDivisor), true
 	}
 	v, err := strconv.ParseFloat(token, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	return clampUnit(v), true
 }
 
 func clampByte(v float64) uint8 {
-	if v <= 0 {
+	if math.IsNaN(v) || v <= 0 {
 		return 0
 	}
 	if v >= maxRGBChannel {
@@ -219,7 +219,7 @@ func clampByte(v float64) uint8 {
 }
 
 func clampUnit(v float64) float64 {
-	if v < 0 {
+	if math.IsNaN(v) || v < 0 {
 		return 0
 	}
 	if v > 1 {

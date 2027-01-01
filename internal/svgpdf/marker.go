@@ -212,7 +212,7 @@ func resolveMarkerAngle(orient string, v markerVertex, isStart bool) float64 {
 		return 0
 	}
 	clean := strings.TrimSuffix(lower, "deg")
-	if deg, err := strconv.ParseFloat(strings.TrimSpace(clean), 64); err == nil {
+	if deg, err := strconv.ParseFloat(strings.TrimSpace(clean), 64); err == nil && !math.IsNaN(deg) && !math.IsInf(deg, 0) {
 		return deg
 	}
 	return 0

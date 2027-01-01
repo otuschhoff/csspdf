@@ -48,9 +48,12 @@ parsers reject non-finite values (`NaN`, `±Inf`).
 
 ## PDF Inspection
 
-The canonical PDF dumper limits input bytes and per-stream Flate expansion and
-writes to an injected `io.Writer`. Decompression errors are returned. Both Go
-commands delegate to this implementation.
+The canonical PDF dumper limits input bytes and per-stream Flate expansion
+(with overflow-safe `math.MaxInt64` guards), validates XRef `/W` widths and
+`/Index`/`/Size` entry counts against negative values and integer overflow, and
+writes to an injected `io.Writer` (emitting ANSI color only when targeting a
+TTY `os.Stdout`). Decompression errors are returned. Both Go commands delegate
+to this implementation.
 
 ## Service Deployment
 

@@ -42,13 +42,18 @@ const (
 	maxPrintedDictBytes           = 2000
 )
 
-func defaultLimits() Limits {
+// DefaultLimits returns conservative input and decompression byte ceilings.
+func DefaultLimits() Limits {
 	return Limits{InputBytes: defaultInputLimitBytes, DecompressedBytes: defaultDecompressedLimitBytes}
+}
+
+func defaultLimits() Limits {
+	return DefaultLimits()
 }
 
 // DumpPDF reads a PDF file and prints its structure with bounded parsing.
 func DumpPDF(pdfPath string) error {
-	return DumpPDFTo(pdfPath, os.Stdout, defaultLimits())
+	return DumpPDFTo(pdfPath, os.Stdout, DefaultLimits())
 }
 
 type errorWriter struct {

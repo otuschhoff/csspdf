@@ -3,6 +3,7 @@ package pdfdump
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -37,10 +38,13 @@ const (
 )
 
 func readBigEndianField(data []byte, position *int, width int) (uint64, bool) {
+	if width < 0 || *position < 0 {
+		return 0, false
+	}
 	if width == 0 {
 		return 0, true
 	}
-	if *position+width > len(data) {
+	if width > len(data)-*position {
 		return 0, false
 	}
 	var value uint64
@@ -174,7 +178,7 @@ func formatXRefStream(decoded []byte, dictionary string) string {
 		return fmt.Sprintf("XRef decode: predictor decode failed: %v\n", err)
 	}
 	widths, ok := parseIntArray(entries["W"])
-	if !ok || len(widths) != 3 {
+	if !ok || len(widths) != 3 || widths[0] < 0 || widths[1] < 0 || widths[2] < 0 {
 		return "XRef decode: missing or invalid /W array\n"
 	}
 	entryWidth := widths[0] + widths[1] + widths[2]
@@ -185,7 +189,11 @@ func formatXRefStream(decoded []byte, dictionary string) string {
 	if err != nil {
 		return "XRef decode: " + err.Error() + "\n"
 	}
-	required := countXRefEntries(index) * entryWidth
+	totalEntries, ok := countXRefEntries(index)
+	if !ok || totalEntries > math.MaxInt/entryWidth {
+		return "XRef decode: entry count overflows bounds\n"
+	}
+	required := totalEntries * entryWidth
 	if len(decoded) < required {
 		return fmt.Sprintf("XRef decode: stream too short (%d < %d)\n", len(decoded), required)
 	}
@@ -228,21 +236,30 @@ func parseXRefIndex(dictionary map[string]string) ([]int, error) {
 		if !valid || len(index)%2 != 0 {
 			return nil, errors.New("invalid /Index array")
 		}
+		for pos := 1; pos < len(index); pos += 2 {
+			if index[pos] < 0 {
+				return nil, errors.New("invalid negative count in /Index array")
+			}
+		}
 		return index, nil
 	}
 	size, err := strconv.Atoi(dictionary["Size"])
-	if err != nil {
+	if err != nil || size < 0 {
 		return nil, errors.New("missing /Index and invalid /Size")
 	}
 	return []int{0, size}, nil
 }
 
-func countXRefEntries(index []int) int {
+func countXRefEntries(index []int) (int, bool) {
 	total := 0
 	for position := 1; position < len(index); position += 2 {
-		total += index[position]
+		count := index[position]
+		if count < 0 || count > math.MaxInt-total {
+			return 0, false
+		}
+		total += count
 	}
-	return total
+	return total, true
 }
 
 func writeXRefEntries(builder *strings.Builder, decoded []byte, index, widths []int) bool {
