@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"strings"
 	"testing"
 
@@ -299,5 +300,27 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	pdf4 := newTestPDF()
 	if renderErr := RenderToBox(context.Background(), pdf4, rgDoc, 0, 0, 100, 100, Options{}); renderErr != nil {
 		t.Fatalf("RenderToBox radialGradient with gradientTransform failed: %v", renderErr)
+	}
+
+	// Non-finite values (NaN/Inf) must be rejected across SVG color, opacity, gradient, and marker parsers.
+	for _, bad := range []string{"NaN", "Inf", "-Inf", "NaN%", "Inf%"} {
+		if _, ok := parseRGBChannel(bad); ok {
+			t.Errorf("parseRGBChannel(%q) unexpectedly accepted non-finite input", bad)
+		}
+		if _, ok := parseAlphaValue(bad); ok {
+			t.Errorf("parseAlphaValue(%q) unexpectedly accepted non-finite input", bad)
+		}
+		if _, ok := parseGradientCoord(bad); ok {
+			t.Errorf("parseGradientCoord(%q) unexpectedly accepted non-finite input", bad)
+		}
+	}
+	if clampUnit(math.NaN()) != 0 || clampByte(math.NaN()) != 0 {
+		t.Fatal("clampUnit/clampByte failed to clamp NaN to 0")
+	}
+	if got := resolveMarkerAngle("NaNdeg", markerVertex{}, false); got != 0 {
+		t.Fatalf("resolveMarkerAngle(NaNdeg) = %v, want 0", got)
+	}
+	if got := resolveMarkerAngle("Inf", markerVertex{}, false); got != 0 {
+		t.Fatalf("resolveMarkerAngle(Inf) = %v, want 0", got)
 	}
 }

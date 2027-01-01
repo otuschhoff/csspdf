@@ -17,10 +17,10 @@ func parsePatternNode(node *Node) *Pattern {
 		Children:     node.Children,
 	}
 	if p.Units == "" {
-		p.Units = "objectBoundingBox"
+		p.Units = unitsObjectBoundingBox
 	}
 	if p.ContentUnits == "" {
-		p.ContentUnits = "userSpaceOnUse"
+		p.ContentUnits = unitsUserSpaceOnUse
 	}
 	if rawT := node.Attrs["patterntransform"]; rawT != "" {
 		if m, ok := ParseTransform(rawT); ok {

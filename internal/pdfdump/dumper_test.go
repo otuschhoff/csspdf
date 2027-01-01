@@ -122,6 +122,31 @@ func TestDumpPDFToHandlesMaxInt64LimitsAndOmitsANSIForBuffers(t *testing.T) {
 	}
 }
 
+func TestFormatXRefStreamRejectsNegativeWidthsAndOverflowingIndex(t *testing.T) {
+	cases := []struct {
+		name string
+		dict string
+		want string
+	}{
+		{name: "negative width", dict: `<< /Type /XRef /W [-1 5 -2] /Size 1 >>`, want: "invalid /W"},
+		{name: "negative size", dict: `<< /Type /XRef /W [1 2 1] /Size -5 >>`, want: "invalid /Size"},
+		{name: "negative index count", dict: `<< /Type /XRef /W [1 2 1] /Index [0 -3] >>`, want: "negative count"},
+		{name: "overflowing index count", dict: `<< /Type /XRef /W [1 2 1] /Index [0 9223372036854775807] >>`, want: "overflows bounds"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := formatXRefStream([]byte{1, 0, 1, 0}, tc.dict)
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("formatXRefStream(%s) = %q, want containing %q", tc.dict, got, tc.want)
+			}
+		})
+	}
+	pos := 0
+	if _, ok := readBigEndianField([]byte{1, 2}, &pos, -1); ok || pos != 0 {
+		t.Fatalf("readBigEndianField with negative width succeeded or mutated pos=%d", pos)
+	}
+}
+
 type failingWriter struct{ err error }
 
 func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }

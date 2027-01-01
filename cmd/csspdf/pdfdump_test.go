@@ -23,9 +23,12 @@ func TestPDFDumpCLISmoke(t *testing.T) {
 	if err := os.WriteFile(path, []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var stderr bytes.Buffer
-	if code := runPDFDump("csspdf pdfdump", []string{path}, &bytes.Buffer{}, &stderr); code != 0 {
+	var stdout, stderr bytes.Buffer
+	if code := runPDFDump("csspdf pdfdump", []string{path}, &stdout, &stderr); code != 0 {
 		t.Fatalf("expected success, got exit code %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "PDF Stream Dump:") || !strings.Contains(stdout.String(), "Total objects processed: 1") {
+		t.Fatalf("expected dump output on injected stdout, got %q", stdout.String())
 	}
 }
 

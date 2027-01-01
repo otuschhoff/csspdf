@@ -3,6 +3,7 @@ package svgpdf
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -195,7 +196,7 @@ func indexDefinitionNode(doc *Document, node *Node) {
 	case "clippath":
 		units := strings.TrimSpace(node.Attrs["clippathunits"])
 		if units == "" {
-			units = "userSpaceOnUse"
+			units = unitsUserSpaceOnUse
 		}
 		doc.ClipPaths[node.ID] = &ClipPath{
 			ID:       node.ID,
@@ -219,7 +220,7 @@ func parseGradientNode(node *Node, kind GradientKind) *Gradient {
 		Units: strings.TrimSpace(node.Attrs["gradientunits"]),
 	}
 	if g.Units == "" {
-		g.Units = "objectBoundingBox"
+		g.Units = unitsObjectBoundingBox
 	}
 	if rawT := node.Attrs["gradienttransform"]; rawT != "" {
 		if m, ok := ParseTransform(rawT); ok {
@@ -258,13 +259,13 @@ func parseGradientCoord(raw string) (float64, bool) {
 	}
 	if strings.HasSuffix(trimmed, "%") {
 		v, err := strconv.ParseFloat(strings.TrimSpace(trimmed[:len(trimmed)-1]), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 			return 0, false
 		}
 		return v / percentDivisor, true
 	}
 	v, err := strconv.ParseFloat(trimmed, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	return v, true
