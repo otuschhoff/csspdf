@@ -56,12 +56,14 @@ and post-scale overflowing values.
 
 The canonical PDF dumper limits input bytes and per-stream Flate expansion
 (with overflow-safe `math.MaxInt64` guards), extracts stream payloads per
-ISO 32000-1 §7.3.8.1 (honoring integer `/Length` and stripping at most a single
-framing EOL so binary streams ending in whitespace bytes never truncate),
-validates XRef `/W` widths and `/Index`/`/Size` entry counts against negative
-values and integer overflow, and writes to an injected `io.Writer` (emitting
-ANSI color only when targeting a TTY `os.Stdout`). Decompression errors are
-returned. Both Go commands delegate to this implementation.
+ISO 32000-1 §7.3.8.1 (matching token-bounded `stream` keywords, honoring
+integer `/Length` when `endstream` immediately follows, and stripping at most a
+single framing EOL on fallback so binary streams ending in whitespace bytes
+never truncate), respects PDF literal strings inside nested dictionaries and
+arrays, validates XRef `/W` widths and `/Index`/`/Size` entry counts against
+negative values and integer overflow, and writes to an injected `io.Writer`
+(emitting ANSI color only when targeting a TTY `os.Stdout`). Decompression
+errors are returned. Both Go commands delegate to this implementation.
 
 ## Service Deployment
 

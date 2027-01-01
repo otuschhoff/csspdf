@@ -199,6 +199,73 @@ func TestExtractPDFStreamPreservesTrailingWhitespaceInBinaryStreams(t *testing.T
 	if !strings.Contains(out2.String(), "item-") {
 		t.Fatalf("expected decompressed text without /Length, got:\n%s", out2.String())
 	}
+
+	// Verify keyword boundary ignores "stream" inside dictionary string/name and
+	// handles CRLF, CR, missing endstream, and unframed endings.
+	bodyWithString := []byte("<< /Title (my stream) /Upstream 1 /Length 3 >>\r\nstream\r\nABC\r\nendstream")
+	dict, data, ok := extractPDFStream(bodyWithString)
+	if !ok || !bytes.Contains(dict, []byte("/Upstream")) || string(data) != "ABC" {
+		t.Fatalf("extractPDFStream with dictionary string = (%q, %q, %v), want data=ABC", dict, data, ok)
+	}
+	if _, crData, crOK := extractPDFStream([]byte("<<>>\rstream\rXYZ\rendstream")); !crOK || string(crData) != "XYZ" {
+		t.Fatalf("extractPDFStream with CR = (%q, %v), want XYZ", crData, crOK)
+	}
+	if _, _, missingEndOK := extractPDFStream([]byte("<<>>\nstream\nXYZ")); missingEndOK {
+		t.Fatal("extractPDFStream accepted stream missing endstream")
+	}
+	if got := string(trimSingleTrailingEOL([]byte("ABC\r\n"))); got != "ABC" {
+		t.Fatalf("trimSingleTrailingEOL(CRLF) = %q, want ABC", got)
+	}
+	if got := string(trimSingleTrailingEOL([]byte("ABC"))); got != "ABC" {
+		t.Fatalf("trimSingleTrailingEOL(no EOL) = %q, want ABC", got)
+	}
+	if got := string(trimLeadingSingleEOL([]byte("ABC"))); got != "ABC" {
+		t.Fatalf("trimLeadingSingleEOL(no EOL) = %q, want ABC", got)
+	}
+}
+
+func TestNestedDictionaryLiteralStringsAndColorAndStreamDispatch(t *testing.T) {
+	// Nested dictionary/array tokens must not terminate on ">>" or "]" inside PDF literal strings.
+	entries := dictEntriesMap(`<< /Info << /Title (a >> b \(c\)) >> /Arr [(x ] y) 1] /Length 5 >>`)
+	if entries["Info"] != `<< /Title (a >> b \(c\)) >>` {
+		t.Fatalf("nested dict with literal >> = %q", entries["Info"])
+	}
+	if entries["Arr"] != `[(x ] y) 1]` {
+		t.Fatalf("nested array with literal ] = %q", entries["Arr"])
+	}
+
+	// Cover formatDecodedStream dispatch for /ObjStm, /Type /XRef, hint, and content streams.
+	if got := formatDecodedStream([]byte("1 0 << /Type /Font >>"), []byte("<< /Type /ObjStm >>"), "<< /Type /ObjStm >>", false, false); !strings.Contains(got, "Object stream index") {
+		t.Fatalf("ObjStm dispatch = %q", got)
+	}
+	if got := formatDecodedStream([]byte{1, 0, 1, 0}, []byte("<< /Type /XRef /W [1 2 1] /Size 1 >>"), "<< /Type /XRef /W [1 2 1] /Size 1 >>", false, false); !strings.Contains(got, "XRef") {
+		t.Fatalf("XRef dispatch = %q", got)
+	}
+	if got := formatDecodedStream([]byte{1, 2, 3}, []byte("<< /S 1 /I 2 /Filter /FlateDecode >>"), "<< /S 1 /I 2 /Filter /FlateDecode >>", true, false); !strings.Contains(got, "hint stream") {
+		t.Fatalf("hint dispatch = %q", got)
+	}
+
+	// Cover ANSI styling helpers and stdoutSupportsColor environment branches deterministically.
+	if got := styleANSI("hi", "31", true); got != "\x1b[31mhi\x1b[0m" {
+		t.Fatalf("styleANSI(true) = %q", got)
+	}
+	if got := objectHeaderWithColor("1", true, true); !strings.Contains(got, "(optional)") || !strings.Contains(got, "\x1b[") {
+		t.Fatalf("objectHeaderWithColor(optional, color) = %q", got)
+	}
+	if got := objectHeaderWithColor("2", false, true); !strings.Contains(got, "OBJECT: 2") || !strings.Contains(got, "\x1b[") {
+		t.Fatalf("objectHeaderWithColor(required, color) = %q", got)
+	}
+	t.Setenv("NO_COLOR", "1")
+	if stdoutSupportsColor() {
+		t.Fatal("stdoutSupportsColor returned true with NO_COLOR=1")
+	}
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "dumb")
+	if stdoutSupportsColor() {
+		t.Fatal("stdoutSupportsColor returned true with TERM=dumb")
+	}
+	t.Setenv("TERM", "xterm-256color")
+	_ = stdoutSupportsColor()
 }
 
 type failingWriter struct{ err error }

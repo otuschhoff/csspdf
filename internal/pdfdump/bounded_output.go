@@ -175,33 +175,54 @@ func (d *boundedDumper) dumpStreamObject(objNum string, dictPart, streamData []b
 }
 
 // extractPDFStream locates a stream inside an object body per ISO 32000-1
-// §7.3.8.1: a single EOL follows "stream", direct integer /Length slices exact
-// binary bytes (preserving trailing whitespace bytes in Flate/Adler-32 data),
-// and fallback endstream scanning strips at most one framing EOL.
+// §7.3.8.1: the "stream" keyword must appear at a token boundary followed by an
+// EOL, direct integer /Length slices exact binary bytes when "endstream"
+// immediately follows (preserving trailing whitespace bytes in Flate/Adler-32
+// data), and fallback endstream scanning strips at most one framing EOL.
 func extractPDFStream(objBody []byte) ([]byte, []byte, bool) {
-	streamIdx := bytes.Index(objBody, []byte("stream"))
+	streamIdx := findStreamKeyword(objBody)
 	if streamIdx < 0 {
 		return nil, nil, false
 	}
 	dictPart := objBody[:streamIdx]
-	dataStart := advanceSingleStreamEOL(objBody, streamIdx+len("stream"))
-	if dataStart < 0 {
-		return nil, nil, false
-	}
+	afterKeyword := trimLeadingSingleEOL(objBody[streamIdx+len("stream"):])
 
 	dm := dictEntriesMap(strings.TrimSpace(string(dictPart)))
-	if declaredLen, ok := parseIntValue(dm["Length"]); ok && declaredLen >= 0 && dataStart+declaredLen <= len(objBody) {
-		after := trimLeadingSingleEOL(objBody[dataStart+declaredLen:])
+	if declaredLen, ok := parseIntValue(dm["Length"]); ok && declaredLen >= 0 && declaredLen <= len(afterKeyword) {
+		after := trimLeadingSingleEOL(afterKeyword[declaredLen:])
 		if bytes.HasPrefix(after, []byte("endstream")) {
-			return dictPart, objBody[dataStart : dataStart+declaredLen], true
+			return dictPart, afterKeyword[:declaredLen], true
 		}
 	}
 
-	endRel := bytes.Index(objBody[dataStart:], []byte("endstream"))
-	if endRel < 0 {
+	beforeEnd, _, found := bytes.Cut(afterKeyword, []byte("endstream"))
+	if !found {
 		return nil, nil, false
 	}
-	return dictPart, trimSingleTrailingEOL(objBody[dataStart : dataStart+endRel]), true
+	return dictPart, trimSingleTrailingEOL(beforeEnd), true
+}
+
+func findStreamKeyword(objBody []byte) int {
+	const kw = "stream"
+	for offset := 0; offset < len(objBody); {
+		rel := bytes.Index(objBody[offset:], []byte(kw))
+		if rel < 0 {
+			return -1
+		}
+		idx := offset + rel
+		afterIdx := idx + len(kw)
+		prevOK := idx == 0 || isStreamKeywordBoundary(objBody[idx-1])
+		nextOK := afterIdx < len(objBody) && (objBody[afterIdx] == '\r' || objBody[afterIdx] == '\n')
+		if prevOK && nextOK {
+			return idx
+		}
+		offset = idx + len(kw)
+	}
+	return -1
+}
+
+func isStreamKeywordBoundary(b byte) bool {
+	return b == '>' || b == ' ' || b == '\t' || b == '\r' || b == '\n'
 }
 
 func trimLeadingSingleEOL(data []byte) []byte {
@@ -212,22 +233,6 @@ func trimLeadingSingleEOL(data []byte) []byte {
 		return data[1:]
 	}
 	return data
-}
-
-func advanceSingleStreamEOL(data []byte, pos int) int {
-	if pos >= len(data) {
-		return -1
-	}
-	if data[pos] == '\r' {
-		if pos+1 < len(data) && data[pos+1] == '\n' {
-			return pos + 2
-		}
-		return pos + 1
-	}
-	if data[pos] == '\n' {
-		return pos + 1
-	}
-	return pos
 }
 
 func trimSingleTrailingEOL(data []byte) []byte {
