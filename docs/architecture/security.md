@@ -42,12 +42,14 @@ Inline `<svg>` parsing and rendering enforce `svgpdf.Limits` for element nodes,
 tree depth, `<style>` bytes, `<use>`/`<marker>` cycles and expansion count,
 `<pattern>` tile count and overflow-safe tile ranges, `<image>` bytes/pixels,
 and path/polygon/polyline command counts (`MaxPathCommands` bounds both
-`<path d="...">` and `<polygon>`/`<polyline>` `points` lists). Numeric template
+`<path d="...">` and `<polygon>`/`<polyline>` `points` lists), with context
+cancellation propagated through node and `<textPath>` loops. Numeric template
 value elements (`<currency-value>`, `<duration-value>`, `<man-days-value>`),
 table/column/element widths and percentages, `@page` size declarations, SVG
 color/opacity/gradient/marker/transform/viewBox parsers (including singular
-`skewX`/`skewY` angles and overflowing matrix products), and CSS length parsers
-reject non-finite (`NaN`, `±Inf`) and post-scale overflowing values.
+`skewX`/`skewY` angles, zero/negative radial radii, and overflowing matrix or
+gradient coordinates), and CSS length parsers reject non-finite (`NaN`, `±Inf`)
+and post-scale overflowing values.
 
 ## PDF Inspection
 

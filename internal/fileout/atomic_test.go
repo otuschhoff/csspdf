@@ -2,6 +2,7 @@ package fileout
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ func (f fakeFileInfo) Sys() any           { return nil }
 type fakeOutputFile struct {
 	name       string
 	writeErr   error
+	shortWrite bool
 	chmodErr   error
 	closeErr   error
 	mode       os.FileMode
@@ -35,6 +37,10 @@ type fakeOutputFile struct {
 func (f *fakeOutputFile) Write(data []byte) (int, error) {
 	if f.writeErr != nil {
 		return 0, f.writeErr
+	}
+	if f.shortWrite && len(data) > 0 {
+		f.data = append(f.data, data[:len(data)-1]...)
+		return len(data) - 1, nil
 	}
 	f.data = append(f.data, data...)
 	return len(data), nil
@@ -185,21 +191,52 @@ func TestWriteAtomically_ReportsOperationFailuresAndCleansUp(t *testing.T) {
 func TestWriteAtomically_MissingDestinationSkipsChmod(t *testing.T) {
 	outputPath := filepath.Join(t.TempDir(), "document.pdf")
 	temp := &fakeOutputFile{name: filepath.Join(filepath.Dir(outputPath), ".document.pdf.tmp-test")}
+	removeCalled := false
 
 	err := writeAtomically(outputPath, []byte("new output"), operations{
 		createTemp: func(string, string) (outputFile, error) { return temp, nil },
 		stat:       func(string) (os.FileInfo, error) { return nil, fs.ErrNotExist },
 		rename:     func(string, string) error { return nil },
-		remove:     func(string) error { return nil },
+		remove: func(string) error {
+			removeCalled = true
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("writeAtomically returned error: %v", err)
+	}
+	if removeCalled {
+		t.Fatal("remove should not be called after successful rename")
 	}
 	if temp.mode != 0 {
 		t.Fatalf("chmod mode = %o, want no chmod", temp.mode)
 	}
 	if string(temp.data) != "new output" {
 		t.Fatalf("temporary data = %q, want new output", temp.data)
+	}
+}
+
+func TestWriteAtomically_ShortWriteReturnsErrShortWrite(t *testing.T) {
+	outputPath := filepath.Join(t.TempDir(), "document.pdf")
+	temp := &fakeOutputFile{
+		name:       filepath.Join(filepath.Dir(outputPath), ".document.pdf.tmp-short"),
+		shortWrite: true,
+	}
+	removed := false
+	err := writeAtomically(outputPath, []byte("new output"), operations{
+		createTemp: func(string, string) (outputFile, error) { return temp, nil },
+		stat:       func(string) (os.FileInfo, error) { return nil, fs.ErrNotExist },
+		rename:     func(string, string) error { return nil },
+		remove: func(string) error {
+			removed = true
+			return nil
+		},
+	})
+	if !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("short write error = %v, want io.ErrShortWrite", err)
+	}
+	if !removed {
+		t.Fatal("expected temp file cleanup after short write")
 	}
 }
 

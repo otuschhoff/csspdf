@@ -3,7 +3,6 @@
 package fileout
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -46,11 +45,14 @@ func writeAtomically(outputPath string, data []byte, ops operations) error {
 	}
 	tempPath := temp.Name()
 	closed := false
+	renamed := false
 	defer func() {
 		if !closed {
 			_ = temp.Close()
 		}
-		_ = ops.remove(tempPath)
+		if !renamed {
+			_ = ops.remove(tempPath)
+		}
 	}()
 
 	if info, statErr := ops.stat(outputPath); statErr == nil {
@@ -61,8 +63,10 @@ func writeAtomically(outputPath string, data []byte, ops operations) error {
 		return fmt.Errorf("failed to inspect output file %q: %w", outputPath, statErr)
 	}
 
-	if _, err := io.Copy(temp, bytes.NewReader(data)); err != nil {
+	if written, err := temp.Write(data); err != nil {
 		return fmt.Errorf("failed to write temporary PDF for %q: %w", outputPath, err)
+	} else if written != len(data) {
+		return fmt.Errorf("failed to write temporary PDF for %q: %w", outputPath, io.ErrShortWrite)
 	}
 	if err := temp.Close(); err != nil {
 		closed = true
@@ -72,5 +76,6 @@ func writeAtomically(outputPath string, data []byte, ops operations) error {
 	if err := ops.rename(tempPath, outputPath); err != nil {
 		return fmt.Errorf("failed to replace output file %q: %w", outputPath, err)
 	}
+	renamed = true
 	return nil
 }

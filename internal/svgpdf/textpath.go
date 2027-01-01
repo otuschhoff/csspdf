@@ -2,6 +2,7 @@ package svgpdf
 
 import (
 	"math"
+	"sort"
 	"strings"
 )
 
@@ -10,27 +11,27 @@ type pathSample struct {
 	dist float64
 }
 
-func (r *renderer) renderTextPath(node *Node, style *renderStyle, refW, refH float64) {
+func (r *renderer) renderTextPath(node *Node, style *renderStyle, refW, refH float64) error {
 	samples, ok := r.resolveTextPathSamples(node, refW, refH)
 	if !ok {
-		return
+		return nil
 	}
 	totalLen := samples[len(samples)-1].dist
 	text := collectTextPathContent(node)
-	if text == "" || totalLen <= 0 {
-		return
+	if text == "" || totalLen <= 0 || !isFiniteFloat(totalLen) {
+		return nil
 	}
 
 	fillCol, alpha, hasFill := resolveEffectivePaint(style.fill, style.color, style.opacity, style.fillOpacity)
 	if !hasFill {
-		return
+		return nil
 	}
 
 	r.selectFont(style)
 	r.tpl.SetTextColor(int(fillCol.R), int(fillCol.G), int(fillCol.B))
 
 	offset := resolveTextPathOffset(node.Attrs["startoffset"], totalLen, r.tpl.GetStringWidth(text), style.textAnchor)
-	r.drawRunesAlongPath(text, samples, totalLen, offset, alpha)
+	return r.drawRunesAlongPath(text, samples, totalLen, offset, alpha)
 }
 
 func (r *renderer) resolveTextPathSamples(node *Node, refW, refH float64) ([]pathSample, bool) {
@@ -81,11 +82,16 @@ func resolveTextPathOffset(rawOffset string, totalLen, textWidth float64, textAn
 	return offset
 }
 
-func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLen, offset, alpha float64) {
+func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLen, offset, alpha float64) error {
+	if alpha < opaqueAlphaThreshold {
+		r.tpl.TransformBegin()
+		r.tpl.SetAlpha(alpha, blendModeNormal)
+		defer r.tpl.TransformEnd()
+	}
 	pos := offset
 	for _, ch := range text {
-		if r.checkCancel != nil && r.checkCancel() != nil {
-			return
+		if err := r.ctxErr(); err != nil {
+			return err
 		}
 		glyph := string(ch)
 		w := r.tpl.GetStringWidth(glyph)
@@ -96,14 +102,15 @@ func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLe
 		}
 		px, py, angleDeg := samplePathAt(samples, mid)
 		m := translateMatrix(px, py).Mul(rotateMatrix(angleDeg))
-		r.tpl.TransformBegin()
-		if alpha < opaqueAlphaThreshold {
-			r.tpl.SetAlpha(alpha, blendModeNormal)
+		if !m.isFinite() {
+			continue
 		}
+		r.tpl.TransformBegin()
 		r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
 		r.tpl.Text(-w/2, 0, glyph)
 		r.tpl.TransformEnd()
 	}
+	return nil
 }
 
 func flattenSegments(segs []pathSegment) []pathSample {
@@ -161,20 +168,24 @@ func evalCubicBezier(x0, y0, x1, y1, x2, y2, x3, y3, t float64) (float64, float6
 }
 
 func samplePathAt(samples []pathSample, d float64) (float64, float64, float64) {
-	for i := 1; i < len(samples); i++ {
-		a, b := samples[i-1], samples[i]
-		if d <= b.dist || i == len(samples)-1 {
-			segLen := b.dist - a.dist
-			if segLen <= textPathSegmentEpsilon {
-				return b.x, b.y, 0
-			}
-			t := clampUnit((d - a.dist) / segLen)
-			x := a.x + (b.x-a.x)*t
-			y := a.y + (b.y-a.y)*t
-			angle := math.Atan2(b.y-a.y, b.x-a.x) * degreesPerHalfTurn / math.Pi
-			return x, y, angle
-		}
+	if len(samples) < 2 {
+		last := samples[len(samples)-1]
+		return last.x, last.y, 0
 	}
-	last := samples[len(samples)-1]
-	return last.x, last.y, 0
+	idx := sort.Search(len(samples)-1, func(i int) bool {
+		return d <= samples[i+1].dist
+	}) + 1
+	if idx >= len(samples) {
+		idx = len(samples) - 1
+	}
+	a, b := samples[idx-1], samples[idx]
+	segLen := b.dist - a.dist
+	if segLen <= textPathSegmentEpsilon {
+		return b.x, b.y, 0
+	}
+	t := clampUnit((d - a.dist) / segLen)
+	x := a.x + (b.x-a.x)*t
+	y := a.y + (b.y-a.y)*t
+	angle := math.Atan2(b.y-a.y, b.x-a.x) * degreesPerHalfTurn / math.Pi
+	return x, y, angle
 }

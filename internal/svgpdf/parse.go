@@ -219,9 +219,6 @@ func parseGradientNode(node *Node, kind GradientKind) *Gradient {
 		Href:  fragmentID(node.href()),
 		Units: strings.TrimSpace(node.Attrs["gradientunits"]),
 	}
-	if g.Units == "" {
-		g.Units = unitsObjectBoundingBox
-	}
 	if rawT := node.Attrs["gradienttransform"]; rawT != "" {
 		if m, ok := ParseTransform(rawT); ok {
 			g.Transform = m

@@ -595,4 +595,28 @@ func TestPaginatedTableWidthChangeAndCreateTemplateGuards(t *testing.T) {
 	if err := tplLayout.RenderCreateTemplateElement(canceledCtx, tplElem); err == nil {
 		t.Fatal("expected canceled context error in RenderCreateTemplateElement")
 	}
+
+	// estimateTableKeepHeight accounts for border-spacing on separate-border tables.
+	sepTable := pdfdom.NewElemTable()
+	sepTable.SetAttribute("width", "100%")
+	sepTable.SetAttribute("border-collapse", "separate")
+	sepTable.SetAttribute("border-spacing", "8pt")
+	sepBody := pdfdom.NewElemTbody()
+	for range 2 {
+		r := pdfdom.NewElemTr()
+		c := pdfdom.NewElemTd()
+		mustAddNode(t, c, &pdfdom.PDFTextNode{Text: "X"})
+		mustAddNode(t, r, c)
+		mustAddNode(t, sepBody, r)
+	}
+	mustAddNode(t, sepTable, sepBody)
+	plainTable := pdfdom.NewElemTable()
+	plainTable.SetAttribute("width", "100%")
+	mustAddNode(t, plainTable, sepBody)
+	st := newDocFlowState(tplLayout, true)
+	hSep := st.estimateTableKeepHeight(sepTable)
+	hPlain := st.estimateTableKeepHeight(plainTable)
+	if hSep <= hPlain {
+		t.Fatalf("expected border-spacing keep height (%v) > plain table keep height (%v)", hSep, hPlain)
+	}
 }

@@ -62,9 +62,9 @@ func (state *docFlowState) estimateTableKeepHeight(table *pdfdom.ElemTable) floa
 		}
 	}
 	keepRows := min(leadingHeaderRowCount(tableDef.Rows)+1, len(heights))
-	total := tableCursorGap
-	for i := range keepRows {
-		total += heights[i]
+	total := tableCursorGap + tableRowsHeightWithSpacing(heights[:keepRows], tableCellSpacing(tableDef))
+	if tableDef.Title != "" {
+		total += defaultTableFontSize + defaultTableFontSize
 	}
 	return total
 }
