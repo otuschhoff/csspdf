@@ -152,7 +152,7 @@ func TestRenderTier2FeaturesToValidPDF(t *testing.T) {
 		t.Fatalf("pdf.Output failed: %v", err)
 	}
 	pdfBytes := out.Bytes()
-	if err := pdfcpuapi.Validate(bytes.NewReader(pdfBytes), nil); err != nil {
+	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), nil, nil); err != nil {
 		t.Fatalf("pdfcpu validation failed: %v", err)
 	}
 	if !bytes.Contains(pdfBytes, []byte("/Subtype /Form")) {
