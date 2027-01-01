@@ -128,6 +128,11 @@ func parsePDFObjectToken(value string, start int) (string, int) {
 func parseNestedDelimitedToken(value string, start int, openDelim, closeDelim string) (string, int) {
 	depth, index := 1, start+len(openDelim)
 	for index < len(value) {
+		if value[index] == '(' {
+			_, next := parseLiteralStringToken(value, index)
+			index = next
+			continue
+		}
 		if strings.HasPrefix(value[index:], openDelim) {
 			depth++
 			index += len(openDelim)
