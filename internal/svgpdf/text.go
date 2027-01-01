@@ -7,7 +7,7 @@ import (
 	"github.com/otuschhoff/gofpdf"
 )
 
-func (r *renderer) renderText(node *Node, style *renderStyle, refW, refH float64) {
+func (r *renderer) renderText(node *Node, style *renderStyle, refW, refH float64) error {
 	x, _ := parseUserCoord(node.Attrs["x"], refW)
 	y, _ := parseUserCoord(node.Attrs["y"], refH)
 	dx, _ := parseUserCoord(node.Attrs["dx"], refW)
@@ -24,7 +24,9 @@ func (r *renderer) renderText(node *Node, style *renderStyle, refW, refH float64
 			continue
 		}
 		if child.Tag == "textpath" {
-			r.renderTextPath(child, &spanStyle, refW, refH)
+			if err := r.renderTextPath(child, &spanStyle, refW, refH); err != nil {
+				return err
+			}
 			continue
 		}
 		if child.Tag != "tspan" {
@@ -44,6 +46,7 @@ func (r *renderer) renderText(node *Node, style *renderStyle, refW, refH float64
 			curX = r.drawTextRun(text, curX, curY, &spanStyle)
 		}
 	}
+	return nil
 }
 
 func (r *renderer) drawTextRun(text string, x, y float64, style *renderStyle) float64 {

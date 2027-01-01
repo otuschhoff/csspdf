@@ -41,6 +41,9 @@ func mergeGradientChain(chain []*Gradient) *Gradient {
 	base := *chain[0]
 	for i := 1; i < len(chain); i++ {
 		parent := chain[i]
+		if base.Units == "" && parent.Units != "" {
+			base.Units = parent.Units
+		}
 		if len(base.Stops) == 0 && len(parent.Stops) > 0 {
 			base.Stops = parent.Stops
 		}
@@ -49,6 +52,9 @@ func mergeGradientChain(chain []*Gradient) *Gradient {
 			base.HasTransform = true
 		}
 		mergeGradientCoords(&base, parent)
+	}
+	if base.Units == "" {
+		base.Units = unitsObjectBoundingBox
 	}
 	return &base
 }
@@ -156,6 +162,9 @@ func (r *renderer) emitLinearGradient(grad *Gradient, bounds Rect, stops []gofpd
 		x2, y2 = grad.Transform.Apply(x2, y2)
 	}
 	// gofpdf gradient normalized coordinates have (0,0) at lower-left and (1,1) at upper-right.
+	if !allFiniteFloats(x1, y1, x2, y2) {
+		return
+	}
 	if len(stops) == 2 {
 		r.tpl.LinearGradient(
 			bounds.MinX, bounds.MinY, bounds.width(), bounds.height(),
@@ -183,6 +192,16 @@ func (r *renderer) emitRadialGradient(grad *Gradient, bounds Rect, stops []gofpd
 	if grad.HasR {
 		rad = grad.R
 	}
+	if rad < 0 {
+		return
+	}
+	if rad == 0 {
+		// Per SVG 1.1 §13.2.3, r="0" fills the area with the final stop color.
+		last := stops[len(stops)-1]
+		r.tpl.SetFillColor(last.R, last.G, last.B)
+		r.tpl.Rect(bounds.MinX, bounds.MinY, bounds.width(), bounds.height(), "F")
+		return
+	}
 	fx, fy := cx, cy
 	if grad.HasFX {
 		fx = grad.FX
@@ -207,6 +226,9 @@ func (r *renderer) emitRadialGradient(grad *Gradient, bounds Rect, stops []gofpd
 			rad /= maxDim
 		}
 	}
+	if !allFiniteFloats(cx, cy, fx, fy, rad) || rad <= 0 {
+		return
+	}
 	if len(stops) == 2 {
 		r.tpl.RadialGradient(
 			bounds.MinX, bounds.MinY, bounds.width(), bounds.height(),
@@ -221,4 +243,13 @@ func (r *renderer) emitRadialGradient(grad *Gradient, bounds Rect, stops []gofpd
 		stops,
 		fx, 1.0-fy, cx, 1.0-cy, rad,
 	)
+}
+
+func allFiniteFloats(values ...float64) bool {
+	for _, v := range values {
+		if !isFiniteFloat(v) {
+			return false
+		}
+	}
+	return true
 }

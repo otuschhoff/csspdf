@@ -98,6 +98,11 @@ func parseTemplateTime(value any) (time.Time, bool) {
 	switch typed := value.(type) {
 	case time.Time:
 		return typed, true
+	case *time.Time:
+		if typed == nil {
+			return time.Time{}, false
+		}
+		return *typed, true
 	case string:
 		value := strings.TrimSpace(typed)
 		if value == "" {
@@ -119,20 +124,21 @@ func parseTemplateTime(value any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+func isGermanLocale(locale string) bool {
+	lower := strings.ToLower(strings.TrimSpace(locale))
+	return lower == "de" || strings.HasPrefix(lower, "de-") || strings.HasPrefix(lower, "de_")
+}
+
 func mondayLocale(locale string) monday.Locale {
-	switch locale {
-	case "de":
+	if isGermanLocale(locale) {
 		return monday.LocaleDeDE
-	case "en":
-		return monday.LocaleEnUS
-	default:
-		return monday.LocaleEnUS
 	}
+	return monday.LocaleEnUS
 }
 
 func formatTemplateDate(value time.Time, locale string) string {
 	loc := mondayLocale(locale)
-	if locale == "de" {
+	if isGermanLocale(locale) {
 		return monday.Format(value, "2. January 2006", loc)
 	}
 	return monday.Format(value, "01/02/2006", loc)
@@ -140,7 +146,7 @@ func formatTemplateDate(value time.Time, locale string) string {
 
 func formatTemplateDateTime(value time.Time, locale string) string {
 	loc := mondayLocale(locale)
-	if locale == "de" {
+	if isGermanLocale(locale) {
 		return monday.Format(value, "02. January 2006 15:04", loc)
 	}
 	return monday.Format(value, "01/02/2006 15:04", loc)

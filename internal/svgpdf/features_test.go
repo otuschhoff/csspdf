@@ -362,4 +362,44 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if vbM := computeViewBoxTransform(ViewBox{MinX: 0, MinY: 0, Width: 1e-308, Height: 1e-308, Valid: true}, PreserveAspectRatio{Align: "xMidYMid"}, 100, 100); !vbM.isFinite() {
 		t.Fatalf("computeViewBoxTransform produced non-finite matrix: %+v", vbM)
 	}
+
+	// Gradient href inheritance must preserve parent gradientUnits, r="0" fills with final stop, and negative r is skipped safely.
+	gradInheritSVG := `<svg viewBox="0 0 100 100"><defs>
+		<linearGradient id="baseG" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>
+		<linearGradient id="childG" href="#baseG"/>
+		<radialGradient id="zeroR" r="0"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#0f0"/></radialGradient>
+		<radialGradient id="negR" r="-5"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></radialGradient>
+	</defs><rect width="100" height="30" fill="url(#childG)"/><rect y="35" width="100" height="30" fill="url(#zeroR)"/><rect y="70" width="100" height="30" fill="url(#negR)"/></svg>`
+	gradDoc, err := ParseString(gradInheritSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString gradInheritSVG failed: %v", err)
+	}
+	resolvedG, ok := gradDoc.resolveGradient("childG")
+	if !ok || !strings.EqualFold(resolvedG.Units, unitsUserSpaceOnUse) {
+		t.Fatalf("childG inherited Units = %q (ok=%v), want userSpaceOnUse", resolvedG.Units, ok)
+	}
+	pdf6 := newTestPDF()
+	if renderErr := RenderToBox(context.Background(), pdf6, gradDoc, 0, 0, 100, 100, Options{}); renderErr != nil {
+		t.Fatalf("RenderToBox gradient inheritance/zero-r/neg-r failed: %v", renderErr)
+	}
+
+	// Binary search samplePathAt edge cases and <textPath> alpha + context cancellation propagation.
+	if x, y, a := samplePathAt([]pathSample{{x: 3, y: 4, dist: 0}}, 5); x != 3 || y != 4 || a != 0 {
+		t.Fatalf("single-sample samplePathAt = (%v,%v,%v), want (3,4,0)", x, y, a)
+	}
+	tpSVG := `<svg viewBox="0 0 200 100"><defs><path id="tp" d="M 10 50 C 60 10, 140 90, 190 50"/></defs><text opacity="0.5"><textPath href="#tp">Hello World</textPath></text></svg>`
+	tpDoc, err := ParseString(tpSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString tpSVG failed: %v", err)
+	}
+	pdf7 := newTestPDF()
+	if renderErr := RenderToBox(context.Background(), pdf7, tpDoc, 0, 0, 200, 100, Options{}); renderErr != nil {
+		t.Fatalf("RenderToBox semi-transparent textPath failed: %v", renderErr)
+	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	pdf8 := newTestPDF()
+	if renderErr := RenderToBox(canceledCtx, pdf8, tpDoc, 0, 0, 200, 100, Options{}); !errors.Is(renderErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled from canceled textPath render, got %v", renderErr)
+	}
 }

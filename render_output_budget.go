@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 )
 
 type budgetWriter struct {
@@ -21,7 +22,12 @@ func (w *budgetWriter) Write(data []byte) (int, error) {
 		}
 	}
 	if int64(len(data)) > w.remaining {
-		return 0, &BudgetError{Stage: w.stage, Limit: w.limit, Actual: w.limit + int64(len(data)) - w.remaining}
+		writtenSoFar := w.limit - w.remaining
+		actual := int64(math.MaxInt64)
+		if int64(len(data)) <= math.MaxInt64-writtenSoFar {
+			actual = writtenSoFar + int64(len(data))
+		}
+		return 0, &BudgetError{Stage: w.stage, Limit: w.limit, Actual: actual}
 	}
 	written, err := w.writer.Write(data)
 	w.remaining -= int64(written)

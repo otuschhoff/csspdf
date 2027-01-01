@@ -2,6 +2,7 @@ package csspdf
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"testing"
 	"time"
@@ -215,5 +216,34 @@ body { font-family: Helvetica; font-size: 9pt; }
 	}
 	if len(pdfBytes) == 0 {
 		t.Fatalf("expected non-empty PDF")
+	}
+}
+
+func TestDateHelpersSupportBCP47LocalesAndTimePointersAndBudgetWriterOverflow(t *testing.T) {
+	funcs := DefaultTemplateFuncMap("de-DE", "de-DE")
+	formatDate := funcs["formatDate"].(func(any, ...string) string)
+	formatDateTime := funcs["formatDateTime"].(func(any, ...string) string)
+	sample := time.Date(2026, time.March, 5, 14, 30, 0, 0, time.UTC)
+
+	if got := formatDate(&sample); got != "5. März 2026" {
+		t.Fatalf("formatDate(*time.Time, de-DE) = %q, want %q", got, "5. März 2026")
+	}
+	if got := formatDateTime(&sample, "DE_AT"); got != "05. März 2026 14:30" {
+		t.Fatalf("formatDateTime(*time.Time, DE_AT) = %q, want %q", got, "05. März 2026 14:30")
+	}
+	var nilTime *time.Time
+	if got := formatDate(nilTime); got != "" {
+		t.Fatalf("formatDate(nil *time.Time) = %q, want empty", got)
+	}
+
+	// budgetWriter must not overflow int64 when limit is math.MaxInt64.
+	bw := &budgetWriter{limit: math.MaxInt64, remaining: 2, stage: "test"}
+	_, err := bw.Write([]byte("12345"))
+	if err == nil {
+		t.Fatal("expected BudgetError when write exceeds remaining budget")
+	}
+	budgetErr, ok := errors.AsType[*BudgetError](err)
+	if !ok || budgetErr.Actual != math.MaxInt64 {
+		t.Fatalf("BudgetError = %#v, want Actual == math.MaxInt64", err)
 	}
 }

@@ -211,7 +211,7 @@ func (r *renderer) dispatchNode(node *Node, style *renderStyle, refW, refH float
 		return r.renderImage(node, style, refW, refH)
 	case "text":
 		if !style.hidden {
-			r.renderText(node, style, refW, refH)
+			return r.renderText(node, style, refW, refH)
 		}
 		return nil
 	case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
