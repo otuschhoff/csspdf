@@ -9,8 +9,9 @@ turn Go templates or in-process rendering into a hostile-code sandbox.
 and fonts beneath one authorized root. Absolute paths, parent traversal,
 symlink escape, leading/trailing whitespace, NUL bytes, directories, and
 unsupported image/font files fail. Authorized files are read once (with
-overflow-safe `math.MaxInt64` read guards) and images/fonts are passed to gofpdf
-as bytes.
+overflow-safe `math.MaxInt64` read guards, normalized font deduplication, and
+deduplicated image candidate lookups) and images/fonts are passed to gofpdf as
+bytes.
 
 Legacy APIs use trusted host-file access for compatibility. Applications should
 use `WithTrustedFileAccess()` when that unrestricted policy is intentional.

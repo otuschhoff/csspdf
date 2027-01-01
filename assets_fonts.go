@@ -49,8 +49,7 @@ func fontRegistrationsFromEntries(entries []os.DirEntry, fontDir string) []FontR
 			continue
 		}
 		name := strings.TrimSpace(entry.Name())
-		extension := strings.ToLower(filepath.Ext(name))
-		if extension != ".ttf" && extension != ".otf" && extension != ".ttc" {
+		if !isFontExtension(name) {
 			continue
 		}
 		family := strings.TrimSpace(strings.TrimSuffix(name, filepath.Ext(name)))
@@ -89,46 +88,52 @@ func dedupeFontRegistrations(registrations []FontRegistration) []FontRegistratio
 	return result
 }
 
+type fontStyleSuffix struct{ suffix, style string }
+
+//nolint:gochecknoglobals // read-only font filename style suffix lookup table
+var fontStyleSuffixes = []fontStyleSuffix{
+	{"-bold-italic", "BI"},
+	{"_bold_italic", "BI"},
+	{" bold italic", "BI"},
+	{"-bold-oblique", "BI"},
+	{"_bold_oblique", "BI"},
+	{" bold oblique", "BI"},
+	{"-bolditalic", "BI"},
+	{"_bolditalic", "BI"},
+	{" bolditalic", "BI"},
+	{"-boldoblique", "BI"},
+	{"_boldoblique", "BI"},
+	{" boldoblique", "BI"},
+	{"-italic", "I"},
+	{"_italic", "I"},
+	{" italic", "I"},
+	{"-oblique", "I"},
+	{"_oblique", "I"},
+	{" oblique", "I"},
+	{"-bold", "B"},
+	{"_bold", "B"},
+	{" bold", "B"},
+	{"-regular", ""},
+	{"_regular", ""},
+	{" regular", ""},
+	{"-normal", ""},
+	{"_normal", ""},
+	{" normal", ""},
+	{"-roman", ""},
+	{"_roman", ""},
+	{" roman", ""},
+}
+
+//nolint:gochecknoglobals // read-only replacer shared across font style normalizations
+var fontStyleTokenReplacer = strings.NewReplacer("-", "", "_", "", " ", "")
+
 func splitFamilyAndStyleSuffix(family string) (string, string) {
 	family = strings.TrimSpace(family)
 	if family == "" {
 		return "", ""
 	}
 	lower := strings.ToLower(family)
-	type suffixStyle struct{ suffix, style string }
-	replacements := []suffixStyle{
-		{"-bold-italic", "BI"},
-		{"_bold_italic", "BI"},
-		{" bold italic", "BI"},
-		{"-bold-oblique", "BI"},
-		{"_bold_oblique", "BI"},
-		{" bold oblique", "BI"},
-		{"-bolditalic", "BI"},
-		{"_bolditalic", "BI"},
-		{" bolditalic", "BI"},
-		{"-boldoblique", "BI"},
-		{"_boldoblique", "BI"},
-		{" boldoblique", "BI"},
-		{"-italic", "I"},
-		{"_italic", "I"},
-		{" italic", "I"},
-		{"-oblique", "I"},
-		{"_oblique", "I"},
-		{" oblique", "I"},
-		{"-bold", "B"},
-		{"_bold", "B"},
-		{" bold", "B"},
-		{"-regular", ""},
-		{"_regular", ""},
-		{" regular", ""},
-		{"-normal", ""},
-		{"_normal", ""},
-		{" normal", ""},
-		{"-roman", ""},
-		{"_roman", ""},
-		{" roman", ""},
-	}
-	for _, replacement := range replacements {
+	for _, replacement := range fontStyleSuffixes {
 		if strings.HasSuffix(lower, replacement.suffix) {
 			base := strings.TrimSpace(family[:len(family)-len(replacement.suffix)])
 			if base == "" {
@@ -142,7 +147,7 @@ func splitFamilyAndStyleSuffix(family string) (string, string) {
 
 func normalizeFontStyleCode(style string) string {
 	style = strings.ToUpper(strings.TrimSpace(style))
-	style = strings.NewReplacer("-", "", "_", "", " ", "").Replace(style)
+	style = fontStyleTokenReplacer.Replace(style)
 	switch style {
 	case "IB":
 		return "BI"

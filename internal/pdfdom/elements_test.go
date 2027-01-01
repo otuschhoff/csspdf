@@ -41,3 +41,13 @@ func TestElemCurrencyValue_FormatEmitsRoundedMonetaryText(t *testing.T) {
 		t.Fatalf("formatted monetary text = %q, want %q", got, "CHF 1,000.00")
 	}
 }
+
+func TestValueElementFormatNilReceiverSafety(t *testing.T) {
+	var nilCurrency *ElemCurrencyValue
+	var nilDate *ElemDateValue
+	var nilDuration *ElemDurationValue
+	var nilManDays *ElemManDaysValue
+	if nilCurrency.Format(nil) != "" || nilDate.Format(nil) != "" || nilDuration.Format(nil) != "" || nilManDays.Format(nil) != "" {
+		t.Fatal("expected nil value elements to format as empty string without panicking")
+	}
+}
