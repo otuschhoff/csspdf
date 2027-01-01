@@ -6,6 +6,7 @@ import (
 	"errors"
 	htmltmpl "html/template"
 	"io"
+	"log/slog"
 	"reflect"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ func TestRenderOptionsSetExpectedFields(t *testing.T) {
 	}
 	contextFactory := func(FuncContext) htmltmpl.FuncMap { return htmltmpl.FuncMap{"context": func() string { return "ok" }} }
 	logger := &optionTestLogger{}
+	slogLogger := slog.New(slog.DiscardHandler)
 	warningWriter := &bytes.Buffer{}
 	assets := Assets{HTML: "html"}
 	assetInput := AssetInput{HTML: TextSource{Text: "html"}}
@@ -144,6 +146,10 @@ func TestRenderOptionsSetExpectedFields(t *testing.T) {
 			if _, ok := input.FuncMapFactory("en", "de")["legacy"]; !ok {
 				t.Fatal("legacy function factory was not retained")
 			}
+		}},
+		{"slog logger", WithSlogLogger(slogLogger), func(t *testing.T, input RenderInput) {
+			t.Helper()
+			assertEqual(t, input.SlogLogger, slogLogger)
 		}},
 		{"logger", WithLogger(logger), func(t *testing.T, input RenderInput) {
 			t.Helper()

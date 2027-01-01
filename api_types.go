@@ -2,6 +2,7 @@ package csspdf
 
 import (
 	"io"
+	"log/slog"
 	"time"
 )
 
@@ -87,6 +88,9 @@ type RenderInput struct {
 	Now              func() time.Time
 	FuncMapFactoryEx FuncMapFactoryWithContext
 	FuncMapFactory   FuncMapFactory
+	// SlogLogger receives structured slog warnings during rendering. When set,
+	// it takes precedence over Logger and WarningWriter.
+	SlogLogger       *slog.Logger
 	Logger           Logger
 	ResourceResolver ResourceResolver
 	Limits           RenderLimits

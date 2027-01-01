@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"log/slog"
 	"strings"
 
 	"github.com/otuschhoff/gofpdf"
@@ -109,7 +109,7 @@ func NewLayoutPDFWithOptions(ctx context.Context, defaultPage, firstPage templat
 		strictRenderErrors: options.StrictRenderErrors,
 		tableRenderer:      tableRenderer,
 		warningf: func(format string, args ...any) {
-			fmt.Fprintf(os.Stderr, "Warning: "+format+"\n", args...)
+			slog.Default().Warn(fmt.Sprintf(format, args...))
 		},
 		pageWidth:         firstPage.Width,
 		pageHeight:        firstPage.Height,
@@ -132,6 +132,7 @@ func (l *LayoutPDF) newTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEng
 	engine.SetValueFormatter(l.Formatter)
 	engine.SetImageSearchDirs(l.imageSearchDirs)
 	engine.SetImageLoader(l.imageLoader)
+	engine.SetWarningFunc(l.warnf)
 	return engine
 }
 

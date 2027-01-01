@@ -64,6 +64,7 @@ type PDFTextEngine struct {
 	sharedSVGDocs   *SVGDocCache
 	svgTplCache     map[svgTemplateKey]gofpdf.Template
 	imageLoader     ImageLoader
+	warningf        func(format string, args ...any)
 }
 
 func NewPDFTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
@@ -106,6 +107,13 @@ func (e *PDFTextEngine) SetImageSearchDirs(paths []string) {
 
 func (e *PDFTextEngine) SetImageLoader(loader ImageLoader) {
 	e.imageLoader = loader
+}
+
+func (e *PDFTextEngine) SetWarningFunc(fn func(format string, args ...any)) {
+	if e == nil {
+		return
+	}
+	e.warningf = fn
 }
 
 func (e *PDFTextEngine) SetDefaultStyle(style PDFTextStyle) {

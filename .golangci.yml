@@ -200,6 +200,8 @@ linters:
           deny:
             - pkg: "io/ioutil"
               desc: "Deprecated; use io and os packages"
+            - pkg: "log$"
+              desc: "Use log/slog for structured logging"
             - pkg: "math/rand$"
               desc: "Use math/rand/v2 or crypto/rand"
             - pkg: "net/http"

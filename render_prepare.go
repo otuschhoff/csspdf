@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -68,42 +69,60 @@ func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, error) {
 	if err := validateSourceSize("template CSS source bytes", effectiveCSS, b.limits.SourceBytes); err != nil {
 		return Assets{}, err
 	}
-	b.warnResolvedCSS(assets)
-	if err := b.warnUnsupportedCSS(assets); err != nil {
+	b.warnResolvedCSS(ctx, assets)
+	if err := b.warnUnsupportedCSS(ctx, assets); err != nil {
 		return Assets{}, err
 	}
 	assets.CSS = effectiveCSS
 	return assets, nil
 }
 
-func (b *artifactBuilder) warnUnsupportedCSS(assets Assets) error {
+func (b *artifactBuilder) warnUnsupportedCSS(ctx context.Context, assets Assets) error {
 	for _, layer := range assets.CSSLayers {
-		if err := b.warnUnsupportedCSSSource(layer.CSS, layer.Name); err != nil {
+		if err := b.warnUnsupportedCSSSource(ctx, layer.CSS, layer.Name); err != nil {
 			return err
 		}
 	}
-	return b.warnUnsupportedCSSSource(assets.CSS, "legacy")
+	return b.warnUnsupportedCSSSource(ctx, assets.CSS, "legacy")
 }
 
-func (b *artifactBuilder) warnUnsupportedCSSSource(cssText, layer string) error {
+func (b *artifactBuilder) warnUnsupportedCSSSource(ctx context.Context, cssText, layer string) error {
 	diagnostics, err := AnalyzeCSSSupport(cssText)
 	if err != nil {
 		return &DiagnosticError{Code: DiagnosticTemplate, Stage: "css-analysis", Layer: layer, Err: err}
 	}
 	for _, diagnostic := range diagnostics {
-		b.warnf("%s layer=%s property=%s selector=%s", diagnostic.Code, layer, diagnostic.Property, diagnostic.Selector)
+		warnStructured(
+			ctx, &b.input, b.warnf, "unsupported CSS property ignored",
+			[]slog.Attr{
+				slog.String("code", diagnostic.Code),
+				slog.String("layer", layer),
+				slog.String("property", diagnostic.Property),
+				slog.String("selector", diagnostic.Selector),
+			},
+			"%s layer=%s property=%s selector=%s", diagnostic.Code, layer, diagnostic.Property, diagnostic.Selector,
+		)
 	}
 	return nil
 }
 
-func (b *artifactBuilder) warnResolvedCSS(assets Assets) {
+func (b *artifactBuilder) warnResolvedCSS(ctx context.Context, assets Assets) {
 	hasLayers := len(assets.CSSLayers) > 0
 	hasLegacy := strings.TrimSpace(assets.CSS) != ""
 	if hasLayers {
-		b.warnf("resolved CSS layer order (low->high): %s", formatResolvedCSSLayers(assets.CSSLayers, hasLegacy))
+		order := formatResolvedCSSLayers(assets.CSSLayers, hasLegacy)
+		warnStructured(
+			ctx, &b.input, b.warnf, "resolved CSS layer order",
+			[]slog.Attr{slog.String("order", order)},
+			"resolved CSS layer order (low->high): %s", order,
+		)
 	}
 	if hasLayers && hasLegacy {
-		b.warnf("both CSSLayers and legacy CSS are set; legacy CSS is applied as the final implicit layer")
+		warnStructured(
+			ctx, &b.input, b.warnf, "CSSLayers and legacy CSS both set",
+			[]slog.Attr{slog.Bool("legacy_final_layer", true)},
+			"both CSSLayers and legacy CSS are set; legacy CSS is applied as the final implicit layer",
+		)
 	}
 }
 
@@ -219,7 +238,7 @@ func (b *artifactBuilder) renderArtifactWithPrepared(ctx context.Context, layout
 		return nil, fmt.Errorf("begin first PDF page: %w", err)
 	}
 	if err := renderMainFlowPrepared(ctx, env); err != nil {
-		if policyErr := handleMainFlowError(err, &b.input, b.warnf); policyErr != nil {
+		if policyErr := handleMainFlowError(ctx, err, &b.input, b.warnf); policyErr != nil {
 			return nil, policyErr
 		}
 	}

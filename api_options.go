@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -254,6 +255,15 @@ func WithFuncMapFactoryEx(factory FuncMapFactoryWithContext) RenderOption {
 func WithFuncMapFactory(factory FuncMapFactory) RenderOption {
 	return func(input *RenderInput) error {
 		input.FuncMapFactory = factory
+		return nil
+	}
+}
+
+// WithSlogLogger sets a structured log/slog warning sink. When configured, it
+// takes precedence over WithLogger and WithWarningWriter.
+func WithSlogLogger(logger *slog.Logger) RenderOption {
+	return func(input *RenderInput) error {
+		input.SlogLogger = logger
 		return nil
 	}
 }
