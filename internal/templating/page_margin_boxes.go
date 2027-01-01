@@ -29,8 +29,9 @@ const (
 
 // MarginContentToken is one segment of a parsed CSS `content:` value.
 type MarginContentToken struct {
-	Kind MarginContentKind
-	Text string
+	Kind  MarginContentKind
+	Text  string
+	Style string // optional CSS counter style: decimal, lower-roman, upper-roman, lower-alpha, upper-alpha
 }
 
 // PageMarginBoxRule holds a parsed @top-* or @bottom-* margin-box rule from @page.
@@ -63,19 +64,98 @@ func (r PageMarginBoxRule) EvaluateContent(page, total int) string {
 		case MarginContentText:
 			b.WriteString(tok.Text)
 		case MarginContentPageCounter:
-			b.WriteString(strconv.Itoa(page))
+			b.WriteString(formatCounterValue(page, tok.Style))
 		case MarginContentPagesCounter:
-			b.WriteString(strconv.Itoa(total))
+			b.WriteString(formatCounterValue(total, tok.Style))
 		}
 	}
 	return b.String()
+}
+
+const (
+	maxRomanCounterValue = 3999
+	alphaAlphabetLen     = 26
+)
+
+func formatCounterValue(n int, style string) string {
+	switch strings.ToLower(strings.TrimSpace(style)) {
+	case "lower-roman":
+		if s, ok := formatRomanCounter(n); ok {
+			return strings.ToLower(s)
+		}
+	case "upper-roman":
+		if s, ok := formatRomanCounter(n); ok {
+			return s
+		}
+	case "lower-alpha", "lower-latin":
+		if s, ok := formatAlphaCounter(n, 'a'); ok {
+			return s
+		}
+	case "upper-alpha", "upper-latin":
+		if s, ok := formatAlphaCounter(n, 'A'); ok {
+			return s
+		}
+	}
+	return strconv.Itoa(n)
+}
+
+type romanNumeral struct {
+	value  int
+	symbol string
+}
+
+//nolint:gochecknoglobals // read-only Roman numeral conversion table per CSS Counter Styles Level 3
+var romanNumerals = [...]romanNumeral{
+	{1000, "M"},
+	{900, "CM"},
+	{500, "D"},
+	{400, "CD"},
+	{100, "C"},
+	{90, "XC"},
+	{50, "L"},
+	{40, "XL"},
+	{10, "X"},
+	{9, "IX"},
+	{5, "V"},
+	{4, "IV"},
+	{1, "I"},
+}
+
+func formatRomanCounter(n int) (string, bool) {
+	if n < 1 || n > maxRomanCounterValue {
+		return "", false
+	}
+	var b strings.Builder
+	rem := n
+	for _, rn := range romanNumerals {
+		for rem >= rn.value {
+			b.WriteString(rn.symbol)
+			rem -= rn.value
+		}
+	}
+	return b.String(), true
+}
+
+func formatAlphaCounter(n int, base byte) (string, bool) {
+	if n < 1 {
+		return "", false
+	}
+	var buf [16]byte
+	pos := len(buf)
+	for rem := n; rem > 0; {
+		rem--
+		pos--
+		buf[pos] = base + byte(rem%alphaAlphabetLen)
+		rem /= alphaAlphabetLen
+	}
+	return string(buf[pos:]), true
 }
 
 var (
 	marginBoxAtRe      = regexp.MustCompile(`(?i)@(top-left|top-center|top-right|bottom-left|bottom-center|bottom-right)\s*\{`)
 	pageRuleStartRe    = regexp.MustCompile(`(?i)@page\b([^{]*)\{`)
 	contentElementRe   = regexp.MustCompile(`(?i)^element\(\s*([a-z0-9_-]+)\s*\)$`)
-	contentTokenScanRe = regexp.MustCompile(`(?i)"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|counter\(\s*(page|pages)(?:\s*,\s*[a-z0-9_-]+)?\s*\)`)
+	contentTokenScanRe = regexp.MustCompile(`(?i)"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|counter\(\s*(page|pages)(?:\s*,\s*([a-z0-9_-]+))?\s*\)`)
 )
 
 // skipCSSQuotedString returns the index of the closing quote for the CSS string
@@ -187,8 +267,13 @@ func ParsePageMarginBoxes(cssText string) []PageMarginBoxRule {
 		if m == nil {
 			break
 		}
-		prelude := strings.ToLower(strings.TrimSpace(cleaned[pos+m[2] : pos+m[3]]))
+		matchStart := pos + m[0]
 		openBrace := pos + m[1] - 1
+		if isInsideCSSString(cleaned, matchStart) {
+			pos = openBrace + 1
+			continue
+		}
+		prelude := strings.ToLower(strings.TrimSpace(cleaned[pos+m[2] : pos+m[3]]))
 		closeBrace := findMatchingBrace(cleaned, openBrace)
 		if closeBrace < 0 {
 			break
@@ -210,8 +295,13 @@ func parseMarginBoxesInPageBody(body string, firstOnly bool) []PageMarginBoxRule
 		if m == nil {
 			break
 		}
-		slot := PageMarginBox(strings.ToLower(body[pos+m[2] : pos+m[3]]))
+		matchStart := pos + m[0]
 		openBrace := pos + m[1] - 1
+		if isInsideCSSString(body, matchStart) {
+			pos = openBrace + 1
+			continue
+		}
+		slot := PageMarginBox(strings.ToLower(body[pos+m[2] : pos+m[3]]))
 		closeBrace := findMatchingBrace(body, openBrace)
 		if closeBrace < 0 {
 			break
@@ -295,6 +385,8 @@ func applyMarginBoxSpacingAndBorder(rule *PageMarginBoxRule, prop, val string) {
 		rule.BorderTop = val
 	case "border-bottom":
 		rule.BorderBottom = val
+	case "padding":
+		applyMarginBoxPaddingShorthand(rule, val)
 	case "padding-top":
 		if v, ok := ParseLengthValue(val); ok && v >= 0 {
 			rule.PaddingTop = v
@@ -306,6 +398,25 @@ func applyMarginBoxSpacingAndBorder(rule *PageMarginBoxRule, prop, val string) {
 	}
 }
 
+func applyMarginBoxPaddingShorthand(rule *PageMarginBoxRule, raw string) {
+	parts := strings.Fields(strings.TrimSpace(raw))
+	if len(parts) == 0 || len(parts) > marginShorthandMax {
+		return
+	}
+	top, okTop := ParseLengthValue(parts[0])
+	if !okTop || top < 0 {
+		return
+	}
+	bottom := top
+	if len(parts) >= marginShorthandThree {
+		if b, okB := ParseLengthValue(parts[2]); okB && b >= 0 {
+			bottom = b
+		}
+	}
+	rule.PaddingTop = top
+	rule.PaddingBottom = bottom
+}
+
 func parseMarginContentTokens(raw string) []MarginContentToken {
 	matches := contentTokenScanRe.FindAllStringSubmatch(raw, -1)
 	if len(matches) == 0 {
@@ -315,10 +426,11 @@ func parseMarginContentTokens(raw string) []MarginContentToken {
 	for _, m := range matches {
 		switch {
 		case m[3] != "":
+			style := strings.ToLower(strings.TrimSpace(m[4]))
 			if strings.EqualFold(m[3], "pages") {
-				tokens = append(tokens, MarginContentToken{Kind: MarginContentPagesCounter})
+				tokens = append(tokens, MarginContentToken{Kind: MarginContentPagesCounter, Style: style})
 			} else {
-				tokens = append(tokens, MarginContentToken{Kind: MarginContentPageCounter})
+				tokens = append(tokens, MarginContentToken{Kind: MarginContentPageCounter, Style: style})
 			}
 		case m[1] != "" || strings.HasPrefix(m[0], `"`):
 			tokens = append(tokens, MarginContentToken{Kind: MarginContentText, Text: unescapeCSSString(m[1])})

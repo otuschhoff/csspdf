@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"golang.org/x/net/html"
 
@@ -12,7 +13,7 @@ import (
 )
 
 func parseFiniteValueAttr(node *html.Node, tag string) (float64, error) {
-	raw := htmlAttrValWithFallback(node, "v", "value")
+	raw := strings.TrimSpace(htmlAttrValWithFallback(node, "v", "value"))
 	value, err := strconv.ParseFloat(raw, 64)
 	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 		if err != nil {

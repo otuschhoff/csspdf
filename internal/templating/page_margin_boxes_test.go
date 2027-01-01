@@ -178,3 +178,36 @@ func TestParseLengthValueUnitsAndFiniteValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestPageMarginBoxesCounterStylesPaddingShorthandAndStringSpoofGuard(t *testing.T) {
+	cssText := `
+.decoy { content: "@page { @top-left { content: \"SPOOFED\"; } }"; }
+@page {
+  @top-left { content: "Sec " counter(page, upper-alpha) " (@top-right { content: \"INNER_SPOOF\"; })"; padding: 3pt 6pt 5pt; }
+  @bottom-left { content: counter(page, lower-roman) " / " counter(pages, upper-roman); }
+  @bottom-right { content: counter(page, lower-alpha); padding: 4pt; }
+}
+`
+	rules := ParsePageMarginBoxes(cssText)
+	if len(rules) != 3 {
+		t.Fatalf("expected 3 real margin box rules (ignoring string decoys), got %d: %+v", len(rules), rules)
+	}
+	if rules[0].Slot != MarginBoxTopLeft || rules[0].PaddingTop != 3 || rules[0].PaddingBottom != 5 {
+		t.Fatalf("unexpected top-left rule: %+v", rules[0])
+	}
+	if got := rules[0].EvaluateContent(27, 30); !strings.HasPrefix(got, "Sec AA ") {
+		t.Fatalf("upper-alpha counter(27) = %q, want prefix 'Sec AA '", got)
+	}
+	if got := rules[1].EvaluateContent(4, 14); got != "iv / XIV" {
+		t.Fatalf("roman counters(4, 14) = %q, want 'iv / XIV'", got)
+	}
+	if got := rules[1].EvaluateContent(0, 4000); got != "0 / 4000" {
+		t.Fatalf("out-of-range roman counters(0, 4000) = %q, want decimal fallback '0 / 4000'", got)
+	}
+	if got := rules[2].EvaluateContent(28, 30); got != "ab" || rules[2].PaddingTop != 4 || rules[2].PaddingBottom != 4 {
+		t.Fatalf("lower-alpha(28) / padding shorthand = %q (%v/%v), want 'ab' (4/4)", got, rules[2].PaddingTop, rules[2].PaddingBottom)
+	}
+	if got := formatCounterValue(0, "lower-alpha"); got != "0" {
+		t.Fatalf("formatCounterValue(0, lower-alpha) = %q, want '0'", got)
+	}
+}

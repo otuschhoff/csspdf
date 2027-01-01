@@ -416,4 +416,14 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if got := resolveMarkerAngle("1e308turn", markerVertex{}, false); got != 0 {
 		t.Fatalf("resolveMarkerAngle(1e308turn) = %v, want 0 (overflow rejected)", got)
 	}
+
+	// IntrinsicSize must never return Inf/NaN on extreme aspect-ratio viewBoxes.
+	w1, h1 := intrinsicFromViewBox(ViewBox{Width: 1e-10, Height: 10, Valid: true}, 1e308, 0, true, false)
+	if !isFiniteFloat(w1) || !isFiniteFloat(h1) || w1 <= 0 || h1 <= 0 {
+		t.Fatalf("intrinsicFromViewBox overflowed width-only: (%v, %v)", w1, h1)
+	}
+	w2, h2 := intrinsicFromViewBox(ViewBox{Width: 10, Height: 1e-10, Valid: true}, 0, 1e308, false, true)
+	if !isFiniteFloat(w2) || !isFiniteFloat(h2) || w2 <= 0 || h2 <= 0 {
+		t.Fatalf("intrinsicFromViewBox overflowed height-only: (%v, %v)", w2, h2)
+	}
 }
