@@ -18,6 +18,17 @@ import (
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
 )
 
+func resolveImageSearchDirs(input *RenderInput) []string {
+	baseDir := strings.TrimSpace(input.AssetBaseDir)
+	if baseDir == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(baseDir, "images"),
+		filepath.Join(baseDir, "..", "images"),
+	}
+}
+
 func confinedImageLoader(ctx context.Context, input *RenderInput, limits RenderLimits) pdfrender.ImageLoader {
 	if input.ResourceResolver == nil {
 		return nil

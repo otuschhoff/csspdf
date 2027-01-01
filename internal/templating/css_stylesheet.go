@@ -2,8 +2,6 @@ package templating
 
 import (
 	"fmt"
-	"math"
-	"strconv"
 	"strings"
 
 	"github.com/andybalholm/cascadia"
@@ -11,14 +9,8 @@ import (
 	"golang.org/x/net/html"
 )
 
-func ParseStyledFragment(htmlStr, cssText string) (*html.Node, error) {
-	stylesheet, err := PrepareStylesheet(cssText)
-	if err != nil {
-		return nil, err
-	}
-	return ParsePreparedStyledFragment(htmlStr, stylesheet)
-}
-
+// PreparedStylesheet holds pre-compiled CSS selectors and declarations for
+// repeated application across HTML fragments.
 type PreparedStylesheet struct {
 	rules []preparedCSSRule
 }
@@ -28,6 +20,16 @@ type preparedCSSRule struct {
 	declarations []*css.Declaration
 }
 
+// ParseStyledFragment parses cssText and applies matching rules to htmlStr.
+func ParseStyledFragment(htmlStr, cssText string) (*html.Node, error) {
+	stylesheet, err := PrepareStylesheet(cssText)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreparedStyledFragment(htmlStr, stylesheet)
+}
+
+// PrepareStylesheet compiles CSS selectors once for repeated fragment styling.
 func PrepareStylesheet(cssText string) (*PreparedStylesheet, error) {
 	prepared := &PreparedStylesheet{}
 	if strings.TrimSpace(cssText) == "" {
@@ -52,6 +54,7 @@ func PrepareStylesheet(cssText string) (*PreparedStylesheet, error) {
 	return prepared, nil
 }
 
+// ParsePreparedStyledFragment parses an HTML fragment and applies stylesheet.
 func ParsePreparedStyledFragment(htmlStr string, stylesheet *PreparedStylesheet) (*html.Node, error) {
 	doc, err := html.Parse(strings.NewReader("<html><body>" + htmlStr + "</body></html>"))
 	if err != nil {
@@ -63,6 +66,8 @@ func ParsePreparedStyledFragment(htmlStr string, stylesheet *PreparedStylesheet)
 	return doc, nil
 }
 
+// ApplyPreparedStylesheet applies pre-compiled CSS rules onto root without
+// overwriting attributes explicitly declared inline in HTML.
 func ApplyPreparedStylesheet(root *html.Node, stylesheet *PreparedStylesheet) error {
 	if stylesheet == nil || len(stylesheet.rules) == 0 {
 		return nil
@@ -78,37 +83,15 @@ func ApplyPreparedStylesheet(root *html.Node, stylesheet *PreparedStylesheet) er
 			}
 		}
 	}
-
 	return nil
 }
 
-func CaptureAttrNames(root *html.Node) map[*html.Node]map[string]struct{} {
-	attrs := make(map[*html.Node]map[string]struct{})
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if n == nil {
-			return
-		}
-		if n.Type == html.ElementNode {
-			names := make(map[string]struct{}, len(n.Attr))
-			for _, attr := range n.Attr {
-				names[attr.Key] = struct{}{}
-			}
-			attrs[n] = names
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(root)
-	return attrs
-}
-
+// ApplyCSSDeclaration maps a single CSS declaration to an HTML attribute on
+// node unless inlineAttrs already declares that attribute.
 func ApplyCSSDeclaration(node *html.Node, decl *css.Declaration, inlineAttrs map[string]struct{}) {
 	if node == nil || decl == nil {
 		return
 	}
-
 	attrName, attrValue, ok := CSSDeclarationToAttr(decl)
 	if !ok {
 		return
@@ -119,6 +102,8 @@ func ApplyCSSDeclaration(node *html.Node, decl *css.Declaration, inlineAttrs map
 	SetOrReplaceAttr(node, attrName, attrValue)
 }
 
+// CSSDeclarationToAttr translates a supported CSS declaration into its
+// normalized internal DOM attribute key and value.
 func CSSDeclarationToAttr(decl *css.Declaration) (string, string, bool) {
 	property := strings.ToLower(strings.TrimSpace(decl.Property))
 	value := strings.TrimSpace(decl.Value)
@@ -173,153 +158,4 @@ func lookupCSSAttributeMapping(property string) (cssAttributeMapping, bool) {
 	default:
 		return cssAttributeMapping{}, false
 	}
-}
-
-func SetOrReplaceAttr(node *html.Node, key, value string) {
-	if node == nil {
-		return
-	}
-	for idx := range node.Attr {
-		if node.Attr[idx].Key == key {
-			node.Attr[idx].Val = value
-			return
-		}
-	}
-	node.Attr = append(node.Attr, html.Attribute{Key: key, Val: value})
-}
-
-func FindFirst(n *html.Node, tag string) *html.Node {
-	if n == nil {
-		return nil
-	}
-	if n.Type == html.ElementNode && n.Data == tag {
-		return n
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := FindFirst(c, tag); found != nil {
-			return found
-		}
-	}
-	return nil
-}
-
-func FindFirstByID(n *html.Node, tag, id string) *html.Node {
-	if n == nil {
-		return nil
-	}
-	if n.Type == html.ElementNode && n.Data == tag && AttrVal(n, "id") == id {
-		return n
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := FindFirstByID(c, tag, id); found != nil {
-			return found
-		}
-	}
-	return nil
-}
-
-func AttrVal(n *html.Node, key string) string {
-	if n == nil {
-		return ""
-	}
-	for _, a := range n.Attr {
-		if a.Key == key {
-			return a.Val
-		}
-	}
-	return ""
-}
-
-func ElemChildren(n *html.Node) []*html.Node {
-	if n == nil {
-		return nil
-	}
-	var out []*html.Node
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type == html.ElementNode {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-func CollectText(n *html.Node) string {
-	var b strings.Builder
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type == html.TextNode {
-			b.WriteString(c.Data)
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
-
-func NormaliseInlineTextNode(raw string) string {
-	replaced := strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(raw)
-	hasLeading := strings.HasPrefix(replaced, " ")
-	hasTrailing := strings.HasSuffix(replaced, " ")
-	parts := strings.Fields(replaced)
-	if len(parts) == 0 {
-		return ""
-	}
-	text := strings.Join(parts, " ")
-	if hasLeading {
-		text = " " + text
-	}
-	if hasTrailing {
-		text += " "
-	}
-	return text
-}
-
-const (
-	pointsPerInch = 72.0
-	cmPerInch     = 2.54
-	mmPerInch     = 25.4
-)
-
-// ParseLengthValue parses a CSS length into PDF points. Unitless numbers and
-// px map 1:1 to points for historical compatibility; pt, in, cm, and mm are
-// converted using CSS Values & Units Level 3 physical ratios (1in = 72pt).
-// Non-finite values (NaN, ±Inf) are rejected.
-func ParseLengthValue(raw string) (float64, bool) {
-	v := strings.ToLower(strings.TrimSpace(raw))
-	scale := 1.0
-	switch {
-	case strings.HasSuffix(v, "pt"):
-		v = strings.TrimSuffix(v, "pt")
-	case strings.HasSuffix(v, "px"):
-		v = strings.TrimSuffix(v, "px")
-	case strings.HasSuffix(v, "in"):
-		v = strings.TrimSuffix(v, "in")
-		scale = pointsPerInch
-	case strings.HasSuffix(v, "cm"):
-		v = strings.TrimSuffix(v, "cm")
-		scale = pointsPerInch / cmPerInch
-	case strings.HasSuffix(v, "mm"):
-		v = strings.TrimSuffix(v, "mm")
-		scale = pointsPerInch / mmPerInch
-	}
-	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-		return 0, false
-	}
-	return f * scale, true
-}
-
-func ParseBorderShorthand(value string) (float64, string, string) {
-	var width float64
-	var style, color string
-	for part := range strings.FieldsSeq(strings.ToLower(strings.TrimSpace(value))) {
-		switch part {
-		case "none", "solid", "dashed", "dotted", "double":
-			style = part
-		default:
-			if f, ok := ParseLengthValue(part); ok {
-				width = f
-				continue
-			}
-			color = part
-		}
-	}
-	return width, style, color
 }

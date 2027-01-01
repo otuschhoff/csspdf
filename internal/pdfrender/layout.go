@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/otuschhoff/gofpdf"
@@ -504,8 +503,8 @@ func templateElementLength(elem pdfdom.PDFElementNode, name string, fallback flo
 	if !ok {
 		return fallback, false
 	}
-	value, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
-	if err != nil {
+	value, valid := templateload.ParseLengthValue(raw)
+	if !valid {
 		return fallback, false
 	}
 	return value, true

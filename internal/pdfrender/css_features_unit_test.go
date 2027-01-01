@@ -409,3 +409,67 @@ func TestNilSafetyGuardsDoNotPanic(t *testing.T) {
 		t.Errorf("expected context.Canceled from RenderFinalFlowPageNums, got %v", err)
 	}
 }
+
+func TestElementLengthAttributesHonorCSSUnits(t *testing.T) {
+	el := pdfdom.NewElemDiv()
+	el.SetAttribute("width", "340pt")
+	el.SetAttribute("height", "1in")
+	el.SetAttribute("x", "25.4mm")
+	el.SetAttribute("y", "2.54cm")
+	el.SetAttribute("zero", "0pt")
+	el.SetAttribute("neg", "-5pt")
+	el.SetAttribute("bad", "NaN")
+
+	if got := floatAttributeOrDefault(el, "width", 99, true); math.Abs(got-340) > 1e-4 {
+		t.Errorf("floatAttributeOrDefault(340pt) = %v, want 340", got)
+	}
+	if got := floatAttributeOrDefault(el, "height", 99, true); math.Abs(got-72) > 1e-4 {
+		t.Errorf("floatAttributeOrDefault(1in) = %v, want 72", got)
+	}
+	if got := floatAttributeOrDefault(el, "zero", 99, true); got != 99 {
+		t.Errorf("floatAttributeOrDefault(0pt, positiveOnly=true) = %v, want fallback 99", got)
+	}
+	if got := floatAttributeOrDefault(el, "zero", 99, false); got != 0 {
+		t.Errorf("floatAttributeOrDefault(0pt, positiveOnly=false) = %v, want 0", got)
+	}
+	if got := floatAttributeOrDefault(el, "neg", 99, true); got != 99 {
+		t.Errorf("floatAttributeOrDefault(-5pt, positiveOnly=true) = %v, want fallback 99", got)
+	}
+	if got := floatAttributeOrDefault(el, "bad", 99, false); got != 99 {
+		t.Errorf("floatAttributeOrDefault(NaN) = %v, want fallback 99", got)
+	}
+
+	if got, ok := templateElementLength(el, "x", 0); !ok || math.Abs(got-72) > 1e-4 {
+		t.Errorf("templateElementLength(25.4mm) = %v, %v; want 72, true", got, ok)
+	}
+	if got, ok := templateElementLength(el, "y", 0); !ok || math.Abs(got-72) > 1e-4 {
+		t.Errorf("templateElementLength(2.54cm) = %v, %v; want 72, true", got, ok)
+	}
+	if got, ok := templateElementLength(el, "bad", 15); ok || got != 15 {
+		t.Errorf("templateElementLength(NaN) = %v, %v; want 15, false", got, ok)
+	}
+
+	// Verify RegisterRunningElementTemplate records CSS-unit width/height accurately.
+	layout := newFlowTestLayout(t)
+	layout.SetPageMarginBoxes([]templateload.PageMarginBoxRule{{
+		Slot:        templateload.MarginBoxBottomLeft,
+		ElementName: "unit-footer",
+	}})
+	footer := textDiv(t, "Unit Footer")
+	footer.SetAttribute("width", "180pt")
+	footer.SetAttribute("height", "22pt")
+	if err := layout.RegisterRunningElementTemplate(context.Background(), "unit-footer", footer); err != nil {
+		t.Fatalf("RegisterRunningElementTemplate failed: %v", err)
+	}
+	entry := layout.runningTemplates["unit-footer"]
+	if math.Abs(entry.size.Wd-180) > 1e-4 || math.Abs(entry.size.Ht-22) > 1e-4 {
+		t.Fatalf("running element size = %.2fx%.2f, want 180.00x22.00", entry.size.Wd, entry.size.Ht)
+	}
+
+	// Verify htmlNormaliseTextAlign delegates identically to pdfdom.NormaliseTextAlign.
+	for _, raw := range []string{"left", "l", "center", "c", "right", "r", "custom"} {
+		if got, want := htmlNormaliseTextAlign(raw), pdfdom.NormaliseTextAlign(raw); got != want {
+			t.Errorf("htmlNormaliseTextAlign(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

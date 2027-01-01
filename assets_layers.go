@@ -57,3 +57,31 @@ func composeTemplateParts(parts []string, legacy, kind string) (string, error) {
 	}
 	return composed, nil
 }
+
+// Validate verifies that resolved HTML, CSS, and flow configuration are valid.
+func (a Assets) Validate() error {
+	if _, err := effectiveTemplateHTML(a); err != nil {
+		return err
+	}
+	if _, err := effectiveTemplateCSS(a); err != nil {
+		return err
+	}
+	if err := a.Flow.Validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func templateSourcesInRenderOrder(assets Assets) []string {
+	sources := make([]string, 0, len(assets.HTMLLayers)+1)
+	for _, layer := range assets.HTMLLayers {
+		if strings.TrimSpace(layer.HTML) == "" {
+			continue
+		}
+		sources = append(sources, layer.HTML)
+	}
+	if strings.TrimSpace(assets.HTML) != "" {
+		sources = append(sources, assets.HTML)
+	}
+	return sources
+}

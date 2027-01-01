@@ -3,10 +3,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/otuschhoff/csspdf"
 )
 
 const (
@@ -62,4 +65,12 @@ func printCLIUsage(w io.Writer, program string) {
 
 func isHelpArgument(arg string) bool {
 	return arg == "help" || arg == "-h" || arg == "--help"
+}
+
+func formatCommandError(err error) string {
+	var diagnosticErr *csspdf.DiagnosticError
+	if !errors.As(err, &diagnosticErr) {
+		return err.Error()
+	}
+	return fmt.Sprintf("%s (%s): %v", diagnosticErr.Code, diagnosticErr.Stage, diagnosticErr.Err)
 }
