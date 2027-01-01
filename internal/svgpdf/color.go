@@ -150,8 +150,9 @@ func parseRGBFuncColor(lower string) (Color, bool) {
 	if open < 0 || closeIdx <= open {
 		return Color{}, false
 	}
-	inner := strings.ReplaceAll(lower[open+1:closeIdx], "/", ",")
-	parts := splitFuncArgs(inner)
+	parts := strings.FieldsFunc(lower[open+1:closeIdx], func(r rune) bool {
+		return r == ',' || r == '/' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
 	if len(parts) != 3 && len(parts) != 4 {
 		return Color{}, false
 	}
@@ -170,10 +171,6 @@ func parseRGBFuncColor(lower string) (Color, bool) {
 		alpha = a
 	}
 	return Color{R: r, G: g, B: b, A: alpha}, true
-}
-
-func splitFuncArgs(s string) []string {
-	return strings.Fields(strings.NewReplacer(",", " ", "/", " ").Replace(s))
 }
 
 func parseRGBChannel(token string) (uint8, bool) {
