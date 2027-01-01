@@ -18,7 +18,7 @@ func htmlBuildTable(node *html.Node, options ParseOptions) (*ElemTable, error) {
 		switch child.Data {
 		case "colgroup":
 			element, err = htmlBuildColgroup(child)
-		case "thead", "tbody":
+		case "thead", "tbody", "tfoot":
 			element, err = htmlBuildTableSection(child, options)
 		default:
 			continue
@@ -52,7 +52,7 @@ func htmlBuildTableSection(node *html.Node, options ParseOptions) (PDFElementNod
 	switch node.Data {
 	case "thead":
 		section = NewElemThead()
-	case "tbody":
+	case "tbody", "tfoot":
 		section = NewElemTbody()
 	default:
 		return nil, fmt.Errorf("unsupported table section: <%s>", node.Data)

@@ -150,20 +150,16 @@ func (tr *TableRenderer) RenderTable(ctx context.Context, table *TableDef) error
 	if tr == nil || tr.pdf == nil {
 		return errors.New("table renderer is not initialized")
 	}
-	if table == nil {
-		return errors.New("table cannot be nil")
-	}
-	if len(table.Columns) == 0 {
-		return errors.New("table must define at least one column")
-	}
-
-	startX := tr.pdf.GetX() + table.MarginLeft
-	startY := tr.pdf.GetY()
-	layout := tr.resolveTableLayout(table)
-	if err := validateTableSpans(table, len(layout.colWidths)); err != nil {
+	layout, rowHeights, err := tr.resolvedTableLayoutAndHeights(table)
+	if err != nil {
 		return err
 	}
+	return tr.renderTableWithLayout(ctx, table, layout, rowHeights)
+}
 
+func (tr *TableRenderer) renderTableWithLayout(ctx context.Context, table *TableDef, layout resolvedTableLayout, rowHeights []float64) error {
+	startX := tr.pdf.GetX() + table.MarginLeft
+	startY := tr.pdf.GetY()
 	cellSpacing := tableCellSpacing(table)
 	if table.Title != "" {
 		tr.pdf.SetFont(defaultTableFontFace, "", defaultTableFontSize)
@@ -173,10 +169,6 @@ func (tr *TableRenderer) RenderTable(ctx context.Context, table *TableDef) error
 		tr.pdf.SetY(startY)
 	}
 
-	rowHeights, err := tr.resolvedRowHeights(table)
-	if err != nil {
-		return err
-	}
 	totalTableHeight := tableRowsHeightWithSpacing(rowHeights, cellSpacing)
 	tr.drawTableBackgroundAndBorder(startX, startY, layout.tableWidth, totalTableHeight, table)
 
@@ -257,6 +249,10 @@ func (tr *TableRenderer) MeasureTableHeight(table *TableDef) (float64, error) {
 }
 
 func (tr *TableRenderer) wrapTextLines(text string, width float64, noWrap bool) []string {
+	return tr.wrapSpacedTextLines(text, width, 0, noWrap)
+}
+
+func (tr *TableRenderer) wrapSpacedTextLines(text string, width, letterSpacing float64, noWrap bool) []string {
 	normalized := tr.normalizeTableTextForCurrentFont(text)
 	if normalized == "" {
 		return nil
@@ -267,19 +263,22 @@ func (tr *TableRenderer) wrapTextLines(text string, width float64, noWrap bool) 
 	segments := strings.Split(normalized, "\n")
 	out := make([]string, 0, len(segments))
 	for _, seg := range segments {
-		out = append(out, tr.wrapSegmentLines(seg, width, noWrap)...)
+		out = append(out, tr.wrapSegmentLines(seg, width, letterSpacing, noWrap)...)
 	}
 	return out
 }
 
-func (tr *TableRenderer) wrapSegmentLines(seg string, width float64, noWrap bool) []string {
+func (tr *TableRenderer) wrapSegmentLines(seg string, width, letterSpacing float64, noWrap bool) []string {
 	if seg == "" || noWrap {
 		return []string{seg}
 	}
 	var lines []string
-	if tr.pdf.CurrentFontIsUTF8() {
+	switch {
+	case letterSpacing != 0:
+		lines = wrapSpacedTextSegment(tr.pdf, seg, width, letterSpacing)
+	case tr.pdf.CurrentFontIsUTF8():
 		lines = tr.pdf.SplitText(seg, width)
-	} else {
+	default:
 		wrapped := tr.pdf.SplitLines([]byte(seg), width)
 		lines = make([]string, 0, len(wrapped))
 		for _, line := range wrapped {
@@ -289,16 +288,16 @@ func (tr *TableRenderer) wrapSegmentLines(seg string, width float64, noWrap bool
 	if len(lines) == 0 {
 		return []string{""}
 	}
-	return tr.breakOverflowingLines(lines, width)
+	return tr.breakOverflowingLines(lines, width, letterSpacing)
 }
 
-func (tr *TableRenderer) breakOverflowingLines(lines []string, width float64) []string {
+func (tr *TableRenderer) breakOverflowingLines(lines []string, width, letterSpacing float64) []string {
 	if width <= 0 {
 		return lines
 	}
 	var result []string
 	for idx, line := range lines {
-		if tr.pdf.GetStringWidth(line) <= width {
+		if measureSpacedLineWidth(tr.pdf, line, letterSpacing) <= width {
 			if result != nil {
 				result = append(result, line)
 			}
@@ -308,7 +307,7 @@ func (tr *TableRenderer) breakOverflowingLines(lines []string, width float64) []
 			result = make([]string, 0, len(lines)+1)
 			result = append(result, lines[:idx]...)
 		}
-		result = append(result, tr.hardBreakLine(line, width)...)
+		result = append(result, tr.hardBreakLine(line, width, letterSpacing)...)
 	}
 	if result == nil {
 		return lines
@@ -316,7 +315,7 @@ func (tr *TableRenderer) breakOverflowingLines(lines []string, width float64) []
 	return result
 }
 
-func (tr *TableRenderer) hardBreakLine(line string, width float64) []string {
+func (tr *TableRenderer) hardBreakLine(line string, width, letterSpacing float64) []string {
 	if !tr.pdf.CurrentFontIsUTF8() {
 		if len(line) <= 1 {
 			return []string{line}
@@ -325,7 +324,7 @@ func (tr *TableRenderer) hardBreakLine(line string, width float64) []string {
 		start := 0
 		for start < len(line) {
 			end := start + 1
-			for end < len(line) && tr.pdf.GetStringWidth(line[start:end+1]) <= width {
+			for end < len(line) && measureSpacedLineWidth(tr.pdf, line[start:end+1], letterSpacing) <= width {
 				end++
 			}
 			out = append(out, line[start:end])
@@ -341,7 +340,7 @@ func (tr *TableRenderer) hardBreakLine(line string, width float64) []string {
 	start := 0
 	for start < len(runes) {
 		end := start + 1
-		for end < len(runes) && tr.pdf.GetStringWidth(string(runes[start:end+1])) <= width {
+		for end < len(runes) && measureSpacedLineWidth(tr.pdf, string(runes[start:end+1]), letterSpacing) <= width {
 			end++
 		}
 		out = append(out, string(runes[start:end]))

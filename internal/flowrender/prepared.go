@@ -48,6 +48,9 @@ func PrepareFlow(templateSources []string, cssStyle string) (*PreparedFlow, erro
 
 // Build executes one flow section using the prepared inputs.
 func (prepared *PreparedFlow) Build(ctx context.Context, templateName string, data any, funcs htmltmpl.FuncMap, options BuildOptions) ([]pdfdom.PDFElementNode, error) {
+	if prepared == nil {
+		return nil, errors.New("prepared flow is nil")
+	}
 	templates, err := prepared.templatesFor(funcs)
 	if err != nil {
 		return nil, err
@@ -75,6 +78,9 @@ func (prepared *PreparedFlow) Build(ctx context.Context, templateName string, da
 // Stats returns preparation counts. More than one template parse indicates
 // that renders used distinct function-map signatures.
 func (prepared *PreparedFlow) Stats() PreparationStats {
+	if prepared == nil {
+		return PreparationStats{}
+	}
 	prepared.mu.RLock()
 	defer prepared.mu.RUnlock()
 	return PreparationStats{TemplateParses: prepared.templateParses, StylesheetParses: prepared.stylesheetParses}

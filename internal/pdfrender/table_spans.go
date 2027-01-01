@@ -52,27 +52,33 @@ func validateTableSpans(table *TableDef, columnCount int) error {
 	return nil
 }
 
-func (tr *TableRenderer) resolvedRowHeights(table *TableDef) ([]float64, error) {
+func (tr *TableRenderer) resolvedTableLayoutAndHeights(table *TableDef) (resolvedTableLayout, []float64, error) {
 	if table == nil {
-		return nil, errors.New("table cannot be nil")
+		return resolvedTableLayout{}, nil, errors.New("table cannot be nil")
 	}
 	if len(table.Columns) == 0 {
-		return nil, errors.New("table must define at least one column")
+		return resolvedTableLayout{}, nil, errors.New("table must define at least one column")
 	}
 	layout := tr.resolveTableLayout(table)
 	if err := validateTableSpans(table, len(layout.colWidths)); err != nil {
-		return nil, err
+		return resolvedTableLayout{}, nil, err
 	}
 	heights := make([]float64, len(table.Rows))
-	for rowIndex, row := range table.Rows {
+	for rowIndex := range table.Rows {
+		row := &table.Rows[rowIndex]
 		height := row.Height
 		if height == 0 {
 			height = layout.rowHeightMin
 		}
-		if calculated := tr.calculateRowHeight(&row, height, layout.padding, layout.colWidths); calculated > height {
+		if calculated := tr.calculateRowHeight(row, height, layout.padding, layout.colWidths); calculated > height {
 			height = calculated
 		}
 		heights[rowIndex] = height
 	}
-	return heights, nil
+	return layout, heights, nil
+}
+
+func (tr *TableRenderer) resolvedRowHeights(table *TableDef) ([]float64, error) {
+	_, heights, err := tr.resolvedTableLayoutAndHeights(table)
+	return heights, err
 }
