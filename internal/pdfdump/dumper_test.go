@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"errors"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -88,6 +89,36 @@ func TestDumpPDFToRejectsOversizedInputWithTypedError(t *testing.T) {
 	var limitErr *InspectionLimitError
 	if !errors.As(err, &limitErr) || limitErr.Stage != "PDF input" {
 		t.Fatalf("expected typed input limit error, got %T: %v", err, err)
+	}
+}
+
+func TestDumpPDFToHandlesMaxInt64LimitsAndOmitsANSIForBuffers(t *testing.T) {
+	var compressed bytes.Buffer
+	zw := zlib.NewWriter(&compressed)
+	if _, err := zw.Write([]byte("q\n0 0 10 10 re\nf\nQ\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Passing math.MaxInt64 must not overflow limit+1 into math.MinInt64.
+	decoded, err := decompressFlate(compressed.Bytes(), math.MaxInt64)
+	if err != nil || !bytes.Contains(decoded, []byte("re")) {
+		t.Fatalf("decompressFlate(MaxInt64) = %q, %v", decoded, err)
+	}
+
+	pdf := append([]byte("%PDF-1.4\n1 0 obj\n<</Filter /FlateDecode>>\nstream\n"), compressed.Bytes()...)
+	pdf = append(pdf, []byte("\nendstream\nendobj\n%%EOF")...)
+	path := t.TempDir() + "/maxlimit.pdf"
+	if err := os.WriteFile(path, pdf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := DumpPDFTo(path, &buf, Limits{InputBytes: math.MaxInt64, DecompressedBytes: math.MaxInt64}); err != nil {
+		t.Fatalf("DumpPDFTo(MaxInt64) failed: %v", err)
+	}
+	if strings.Contains(buf.String(), "\x1b[") {
+		t.Fatalf("DumpPDFTo emitted ANSI escape codes into non-stdout buffer")
 	}
 }
 

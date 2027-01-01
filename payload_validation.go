@@ -3,6 +3,7 @@ package csspdf
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -126,8 +127,12 @@ func validateRuntimeExpression(expr string) error {
 			if value == "" {
 				return fmt.Errorf("invalid runtime expression %q: empty width offset", expr)
 			}
-			if _, err := strconv.ParseFloat(value, 64); err != nil {
+			parsed, err := strconv.ParseFloat(value, 64)
+			if err != nil {
 				return fmt.Errorf("invalid runtime expression %q: %w", expr, err)
+			}
+			if math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+				return fmt.Errorf("invalid runtime expression %q: offset must be finite", expr)
 			}
 		}
 		return nil

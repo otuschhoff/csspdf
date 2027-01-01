@@ -358,7 +358,7 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 	if !e.pdf.CurrentFontIsUTF8() {
 		encodedText = encodePDFTextLatin1(resolvedText)
 	}
-	e.glyphs.Record(style.FontFace, encodedText)
+	e.glyphs.Record(style.FontFace, resolvedText)
 
 	lines, textWidth, wasClipped := e.layoutTextLines(encodedText, style, box)
 	lineHeight := resolvedLineHeight(style)

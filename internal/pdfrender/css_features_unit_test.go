@@ -473,3 +473,24 @@ func TestElementLengthAttributesHonorCSSUnits(t *testing.T) {
 		}
 	}
 }
+
+func TestFontGlyphRegistryZeroValueAndUTF8Runes(t *testing.T) {
+	// Zero-value FontGlyphRegistry must be safe without calling NewFontGlyphRegistry.
+	var reg FontGlyphRegistry
+	reg.Record("Helvetica", "€ä")
+	if got := string(reg.UsedGlyphs("Helvetica")); got != "ä€" {
+		t.Fatalf("zero-value UsedGlyphs = %q, want %q", got, "ä€")
+	}
+
+	// Non-UTF8 font rendering must still record valid Unicode runes (not U+FFFD).
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	engine := NewPDFTextEngine(pdf, nil)
+	if _, err := engine.RenderInBox(context.Background(), &PDFTextNode{Text: "März €"}, &PDFTextBox{X: 10, Y: 10, Width: 200}); err != nil {
+		t.Fatalf("RenderInBox failed: %v", err)
+	}
+	glyphs := string(engine.GlyphRegistry().UsedGlyphs("Helvetica"))
+	if strings.ContainsRune(glyphs, '\ufffd') || !strings.ContainsRune(glyphs, '€') || !strings.ContainsRune(glyphs, 'ä') {
+		t.Fatalf("GlyphRegistry recorded corrupted CP-1252 runes: %q", glyphs)
+	}
+}

@@ -76,6 +76,10 @@ func isBinaryContent(data []byte) bool {
 }
 
 func formatStreamContent(content []byte) string {
+	return formatStreamContentWithColor(content, false)
+}
+
+func formatStreamContentWithColor(content []byte, useColor bool) string {
 	if isBinaryContent(content) {
 		return fmt.Sprintf("[binary data, %d bytes]", len(content))
 	}
@@ -88,7 +92,7 @@ func formatStreamContent(content []byte) string {
 		if trimmed == "" {
 			continue
 		}
-		writeFormattedStreamLine(&result, trimmed)
+		writeFormattedStreamLine(&result, trimmed, useColor)
 	}
 	return result.String()
 }
@@ -102,7 +106,7 @@ func normalizeStreamLineBreaks(text string) string {
 	return objStreamHeaderRe.ReplaceAllString(text, "$1\n$2")
 }
 
-func writeFormattedStreamLine(result *strings.Builder, trimmed string) {
+func writeFormattedStreamLine(result *strings.Builder, trimmed string, useColor bool) {
 	if pdfCommandsLineRe.MatchString(" " + trimmed + " ") {
 		for cmdLine := range strings.SplitSeq(formatPdfCommands(trimmed), "\n") {
 			clean := strings.TrimSpace(cmdLine)
@@ -110,7 +114,7 @@ func writeFormattedStreamLine(result *strings.Builder, trimmed string) {
 				continue
 			}
 			result.WriteString(clean)
-			result.WriteString(commandCommentary(clean))
+			result.WriteString(commandCommentaryWithColor(clean, useColor))
 			result.WriteString("\n")
 		}
 		return
@@ -141,10 +145,14 @@ func indentLines(text, indent string) string {
 }
 
 func formatObjectStreamContent(content []byte) string {
+	return formatObjectStreamContentWithColor(content, false)
+}
+
+func formatObjectStreamContentWithColor(content []byte, useColor bool) string {
 	text := string(content)
 	matches := objStreamIndexRe.FindStringSubmatch(text)
 	if len(matches) != objStreamIndexMatchCount {
-		return formatStreamContent(content)
+		return formatStreamContentWithColor(content, useColor)
 	}
 
 	indexPart := strings.Fields(matches[1])
@@ -158,7 +166,7 @@ func formatObjectStreamContent(content []byte) string {
 	}
 
 	b.WriteString("Embedded object payload:\n")
-	b.WriteString(formatEmbeddedObjectStream(contentPart, objIDs))
+	b.WriteString(formatEmbeddedObjectStream(contentPart, objIDs, useColor))
 	return b.String()
 }
 
@@ -170,7 +178,7 @@ func objectStreamIDs(index []string) []string {
 	return ids
 }
 
-func formatEmbeddedObjectStream(content string, objectIDs []string) string {
+func formatEmbeddedObjectStream(content string, objectIDs []string, useColor bool) string {
 	var builder strings.Builder
 	position := 0
 	objectIndex := 0
@@ -184,20 +192,20 @@ func formatEmbeddedObjectStream(content string, objectIDs []string) string {
 		if next <= position || trimTok == "" {
 			break
 		}
-		objectIndex = writeEmbeddedObjectToken(&builder, trimTok, objectIDs, objectIndex)
+		objectIndex = writeEmbeddedObjectToken(&builder, trimTok, objectIDs, objectIndex, useColor)
 		position = next
 	}
 	return builder.String()
 }
 
-func writeEmbeddedObjectToken(builder *strings.Builder, trimTok string, objectIDs []string, objectIndex int) int {
+func writeEmbeddedObjectToken(builder *strings.Builder, trimTok string, objectIDs []string, objectIndex int, useColor bool) int {
 	if !strings.HasPrefix(trimTok, "<<") || !strings.HasSuffix(trimTok, ">>") {
-		builder.WriteString(formatStreamContent([]byte(trimTok)))
+		builder.WriteString(formatStreamContentWithColor([]byte(trimTok), useColor))
 		return objectIndex
 	}
 	pretty := formatDictionary(trimTok)
 	if objectIndex < len(objectIDs) {
-		pretty = annotateDictStartWithObjectID(pretty, objectIDs[objectIndex])
+		pretty = annotateDictStartWithObjectID(pretty, objectIDs[objectIndex], useColor)
 	}
 	builder.WriteString(pretty)
 	builder.WriteString("\n")

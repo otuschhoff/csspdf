@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 
@@ -68,8 +69,9 @@ func (w *errorWriter) Write(data []byte) (int, error) {
 }
 
 type boundedDumper struct {
-	out    io.Writer
-	limits Limits
+	out      io.Writer
+	limits   Limits
+	useColor bool
 }
 
 // DumpPDFTo writes a bounded PDF inspection to out.
@@ -86,7 +88,8 @@ func DumpPDFTo(pdfPath string, out io.Writer, limits Limits) (returnErr error) {
 			returnErr = fmt.Errorf("write PDF dump: %w", checkedOut.err)
 		}
 	}()
-	return (&boundedDumper{out: checkedOut, limits: limits}).dump(pdfPath)
+	useColor := out == os.Stdout && stdoutSupportsColor()
+	return (&boundedDumper{out: checkedOut, limits: limits, useColor: useColor}).dump(pdfPath)
 }
 
 func (d *boundedDumper) dump(pdfPath string) error {
@@ -114,7 +117,11 @@ func readBoundedPDF(pdfPath string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("failed to read PDF: %w", err)
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	reader := io.Reader(file)
+	if limit > 0 && limit < math.MaxInt64 {
+		reader = io.LimitReader(file, limit+1)
+	}
+	data, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read PDF: %w", err)
 	}
@@ -141,7 +148,7 @@ func (d *boundedDumper) dumpObjectWithoutStream(objNum string, objBody []byte) {
 		dictBody = dictBody[:maxInlineDictPreviewBytes] + "..."
 	}
 	if !isBinaryContent([]byte(dictBody)) && len(dictBody) < maxPrintedDictBytes {
-		fmt.Fprintf(d.out, "\n%s\n", objectHeader(objNum, optional))
+		fmt.Fprintf(d.out, "\n%s\n", objectHeaderWithColor(objNum, optional, d.useColor))
 		fmt.Fprintln(d.out, "  Kind: no stream")
 		fmt.Fprintln(d.out, indentLines(formatDictionary(dictBody), "  "))
 	}
@@ -161,7 +168,7 @@ func (d *boundedDumper) dumpStreamObject(objNum string, objBody, rawStream []byt
 	if err != nil {
 		return err
 	}
-	formatted := formatDecodedStream(decodedData, dictPart, dictStr, isHint)
+	formatted := formatDecodedStream(decodedData, dictPart, dictStr, isHint, d.useColor)
 	if formatted != "" {
 		fmt.Fprint(d.out, indentLines(formatted, "    "))
 	}
@@ -176,12 +183,12 @@ func trimPDFStream(data []byte) []byte {
 }
 
 func (d *boundedDumper) dumpStreamHeader(objNum, dictStr string, isHint bool) {
-	fmt.Fprintf(d.out, "\n%s\n", objectHeader(objNum, isOptionalObject(dictStr)))
+	fmt.Fprintf(d.out, "\n%s\n", objectHeaderWithColor(objNum, isOptionalObject(dictStr), d.useColor))
 	if isHint {
 		fmt.Fprintln(d.out, "  Kind: Hint stream")
 	}
 	fmt.Fprintln(d.out, "  Dictionary:")
-	fmt.Fprint(d.out, indentLines(annotateDictStartWithObjectID(formatDictionary(dictStr), objNum), "    "))
+	fmt.Fprint(d.out, indentLines(annotateDictStartWithObjectID(formatDictionary(dictStr), objNum, d.useColor), "    "))
 }
 
 func (d *boundedDumper) decodeStream(objNum string, dictPart, streamData []byte) ([]byte, error) {
@@ -197,15 +204,15 @@ func (d *boundedDumper) decodeStream(objNum string, dictPart, streamData []byte)
 	return decodedData, nil
 }
 
-func formatDecodedStream(data, dictPart []byte, dictStr string, isHint bool) string {
+func formatDecodedStream(data, dictPart []byte, dictStr string, isHint, useColor bool) string {
 	switch {
 	case bytes.Contains(dictPart, []byte("/ObjStm")), bytes.Contains(dictPart, []byte("/Type/ObjStm")):
-		return formatObjectStreamContent(data)
+		return formatObjectStreamContentWithColor(data, useColor)
 	case bytes.Contains(dictPart, []byte("/Type /XRef")), bytes.Contains(dictPart, []byte("/Type/XRef")):
 		return formatXRefStream(data, dictStr)
 	case isHint:
 		return formatHintStream(data, dictStr)
 	default:
-		return formatStreamContent(data)
+		return formatStreamContentWithColor(data, useColor)
 	}
 }

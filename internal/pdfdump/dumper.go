@@ -5,11 +5,31 @@ import (
 	"compress/zlib"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 )
+
+//nolint:gochecknoglobals // read-only PDF operator description table on hot stream formatting path
+var pdfCommandComments = map[string]string{
+	"q": "save graphics state", "Q": "restore graphics state",
+	"cm": "concatenate transformation matrix", "CS": "set stroking color space",
+	"SCN": "set stroking color/pattern", "w": "set line width",
+	"m": "move to start point", "c": "cubic Bezier curve segment",
+	"h": "close current path", "S": "stroke path",
+	"J": "set line cap style", "j": "set line join style",
+	"G": "set stroking gray color", "g": "set non-stroking gray color",
+	"W": "clip using non-zero winding rule", "n": "end path without filling or stroking",
+	"re": "rectangle", "sh": "paint shading pattern",
+	"f":  "fill path using non-zero winding rule",
+	"BT": "begin text object", "ET": "end text object",
+	"Tm": "set text matrix", "Tf": "set text font and size",
+	"TJ": "show text with individual glyph positioning",
+	"cs": "set non-stroking color space", "scn": "set non-stroking color/pattern",
+	"B": "fill and stroke path",
+}
 
 var (
 	objRe              = regexp.MustCompile(`(?s)(\d+)\s+0\s+obj\s*(.*?)\s*endobj`)
@@ -37,28 +57,32 @@ func stdoutSupportsColor() bool {
 	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
-func ansiStyle(s, code string) string {
-	if !stdoutSupportsColor() {
+func styleANSI(s, code string, useColor bool) string {
+	if !useColor {
 		return s
 	}
 	return "\x1b[" + code + "m" + s + "\x1b[0m"
 }
 
-func objectHeader(objNum string, optional bool) string {
+func objectHeaderWithColor(objNum string, optional, useColor bool) string {
 	banner := "OBJECT: " + objNum
 	if optional {
 		banner += " (optional)"
 	}
-	if stdoutSupportsColor() {
+	if useColor {
 		if optional {
-			return ansiStyle("=== "+banner+" ===", "4;36")
+			return styleANSI("=== "+banner+" ===", "4;36", true)
 		}
-		return ansiStyle("=== "+banner+" ===", "1;4;31")
+		return styleANSI("=== "+banner+" ===", "1;4;31", true)
 	}
 	return "==================== " + banner + " ===================="
 }
 
 func commandCommentary(cmdLine string) string {
+	return commandCommentaryWithColor(cmdLine, stdoutSupportsColor())
+}
+
+func commandCommentaryWithColor(cmdLine string, useColor bool) string {
 	line := strings.TrimSpace(cmdLine)
 	if line == "" {
 		return ""
@@ -69,25 +93,7 @@ func commandCommentary(cmdLine string) string {
 	}
 	op := tokens[len(tokens)-1]
 
-	comments := map[string]string{
-		"q": "save graphics state", "Q": "restore graphics state",
-		"cm": "concatenate transformation matrix", "CS": "set stroking color space",
-		"SCN": "set stroking color/pattern", "w": "set line width",
-		"m": "move to start point", "c": "cubic Bezier curve segment",
-		"h": "close current path", "S": "stroke path",
-		"J": "set line cap style", "j": "set line join style",
-		"G": "set stroking gray color", "g": "set non-stroking gray color",
-		"W": "clip using non-zero winding rule", "n": "end path without filling or stroking",
-		"re": "rectangle", "sh": "paint shading pattern",
-		"f":  "fill path using non-zero winding rule",
-		"BT": "begin text object", "ET": "end text object",
-		"Tm": "set text matrix", "Tf": "set text font and size",
-		"TJ": "show text with individual glyph positioning",
-		"cs": "set non-stroking color space", "scn": "set non-stroking color/pattern",
-		"B": "fill and stroke path",
-	}
-
-	msg, ok := comments[op]
+	msg, ok := pdfCommandComments[op]
 	if !ok {
 		return ""
 	}
@@ -95,18 +101,12 @@ func commandCommentary(cmdLine string) string {
 	if op == "TJ" {
 		textContent := extractTJText(line)
 		if textContent != "" && isReadable(textContent) {
-			if stdoutSupportsColor() {
-				return "\n  " + ansiStyle("# "+textContent, "90")
-			}
-			return "\n  # " + textContent
+			return "\n  " + styleANSI("# "+textContent, "90", useColor)
 		}
 		return ""
 	}
 
-	if stdoutSupportsColor() {
-		return "  " + ansiStyle("# "+msg, "90")
-	}
-	return "  # " + msg
+	return "  " + styleANSI("# "+msg, "90", useColor)
 }
 
 func extractTJText(cmdLine string) string {
@@ -213,21 +213,17 @@ func isReadable(s string) bool {
 	return float64(readableCount)/float64(len(s)) >= minReadableTextRatio
 }
 
-func objectLabelText(objID string) string {
-	label := "Object: " + objID
-	if stdoutSupportsColor() {
-		return ansiStyle(label, "90")
-	}
-	return label
+func objectLabelText(objID string, useColor bool) string {
+	return styleANSI("Object: "+objID, "90", useColor)
 }
 
-func annotateDictStartWithObjectID(prettyDict, objID string) string {
+func annotateDictStartWithObjectID(prettyDict, objID string, useColor bool) string {
 	lines := strings.Split(prettyDict, "\n")
 	if len(lines) == 0 {
 		return prettyDict
 	}
 	if strings.TrimSpace(lines[0]) == "<<" {
-		lines[0] = "<<  " + objectLabelText(objID)
+		lines[0] = "<<  " + objectLabelText(objID, useColor)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -239,7 +235,7 @@ func decompressFlate(data []byte, maxBytes int64) ([]byte, error) {
 	}
 	defer r.Close()
 	reader := io.Reader(r)
-	if maxBytes > 0 {
+	if maxBytes > 0 && maxBytes < math.MaxInt64 {
 		reader = io.LimitReader(r, maxBytes+1)
 	}
 	decoded, err := io.ReadAll(reader)

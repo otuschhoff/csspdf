@@ -17,6 +17,9 @@ func (g *FontGlyphRegistry) Record(fontFace, text string) {
 	if g == nil || fontFace == "" || text == "" {
 		return
 	}
+	if g.used == nil {
+		g.used = make(map[string]map[rune]struct{})
+	}
 	if _, ok := g.used[fontFace]; !ok {
 		g.used[fontFace] = make(map[rune]struct{})
 	}

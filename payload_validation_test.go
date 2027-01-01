@@ -69,3 +69,16 @@ func TestFlowValidate_RejectsReservedAndConflictingPayloadPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestFlowValidate_RejectsNonFiniteRuntimeOffsets(t *testing.T) {
+	for _, expr := range []string{"flow.remainingWidth:NaN", "flow.remainingWidth:Inf", "flow.remainingWidth:10,-Inf"} {
+		section := Section{
+			Template:    "doc",
+			Transformer: "generic",
+			Payload:     PayloadConfig{Runtime: map[string]string{"width": expr}},
+		}
+		if err := section.Validate(); err == nil || !strings.Contains(err.Error(), "finite") {
+			t.Errorf("Validate(%q) = %v, want finite error", expr, err)
+		}
+	}
+}

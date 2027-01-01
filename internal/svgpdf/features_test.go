@@ -278,4 +278,26 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if renderErr := RenderToBox(context.Background(), pdf3, polyDoc, 0, 0, 100, 100, Options{Limits: Limits{MaxPathCommands: 3}}); renderErr == nil || !strings.Contains(renderErr.Error(), "points limit exceeded") {
 		t.Fatalf("expected poly points limit error, got: %v", renderErr)
 	}
+
+	// Negative dash lengths must be rejected per SVG 1.1 §11.4, and oversized dash lists bounded.
+	if _, ok := parseValidDashArray("4, -2"); ok {
+		t.Fatal("expected negative stroke-dasharray to be rejected")
+	}
+	if _, ok := parseValidDashArray(strings.Repeat("2 ", maxDashArrayEntries+5)); ok {
+		t.Fatal("expected oversized stroke-dasharray to be rejected")
+	}
+	if dashes, ok := parseValidDashArray("4, 2, 1"); !ok || len(dashes) != 3 {
+		t.Fatalf("expected valid stroke-dasharray [4 2 1], got %v ok=%v", dashes, ok)
+	}
+
+	// Radial gradient with gradientTransform must render without error.
+	rgSVG := `<svg viewBox="0 0 100 100"><defs><radialGradient id="rg" gradientTransform="translate(0.1 0.1) scale(0.8)"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient></defs><rect width="100" height="100" fill="url(#rg)"/></svg>`
+	rgDoc, err := ParseString(rgSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString rgSVG failed: %v", err)
+	}
+	pdf4 := newTestPDF()
+	if renderErr := RenderToBox(context.Background(), pdf4, rgDoc, 0, 0, 100, 100, Options{}); renderErr != nil {
+		t.Fatalf("RenderToBox radialGradient with gradientTransform failed: %v", renderErr)
+	}
 }
