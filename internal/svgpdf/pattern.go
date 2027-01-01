@@ -95,6 +95,10 @@ func (r *renderer) fillWithPattern(segs []pathSegment, patID string, style *rend
 	if _, active := r.activeUseIDs["pattern:"+patID]; active {
 		return fmt.Errorf("svg <pattern> cycle detected for #%s", patID)
 	}
+	alpha := clampUnit(style.opacity * style.fillOpacity)
+	if alpha <= 0 {
+		return nil
+	}
 	bounds := segmentsBounds(segs)
 	tileX, tileY, tileW, tileH := resolvePatternTile(pat, bounds)
 	if !bounds.Valid || bounds.width() <= 0 || bounds.height() <= 0 || tileW <= 0 || tileH <= 0 {
@@ -107,7 +111,7 @@ func (r *renderer) fillWithPattern(segs []pathSegment, patID string, style *rend
 	r.tpl.TransformBegin()
 	defer r.tpl.TransformEnd()
 
-	if alpha := clampUnit(style.opacity * style.fillOpacity); alpha < opaqueAlphaThreshold {
+	if alpha < opaqueAlphaThreshold {
 		r.tpl.SetAlpha(alpha, blendModeNormal)
 	}
 	emitClipPath(r.tpl, segs, style.fillRule == fillRuleEvenOdd)

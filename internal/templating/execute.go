@@ -40,7 +40,8 @@ func releaseExecBuffer(buf *bytes.Buffer) {
 }
 
 type PreparedTemplates struct {
-	template *template.Template
+	template   *template.Template
+	directOnce func() (*template.Template, error)
 }
 
 // HasTemplate reports whether a named template is defined in the prepared set.
@@ -53,6 +54,7 @@ func (prepared *PreparedTemplates) HasTemplate(name string) bool {
 
 type ExecuteOptions struct {
 	MaxOutputBytes int64
+	StaticFuncs    bool
 }
 
 type OutputLimitError struct {
@@ -104,29 +106,49 @@ func PrepareTemplates(templateSources []string, funcs template.FuncMap) (*Prepar
 			return nil, fmt.Errorf("failed to parse template source[%d]: %w", idx, err)
 		}
 	}
-	return &PreparedTemplates{template: parsed}, nil
+	return &PreparedTemplates{
+		template: parsed,
+		directOnce: sync.OnceValues(func() (*template.Template, error) {
+			return parsed.Clone()
+		}),
+	}, nil
 }
 
 func (prepared *PreparedTemplates) Execute(ctx context.Context, templateName string, data any, funcs template.FuncMap, options ExecuteOptions) (string, error) {
 	if prepared == nil || prepared.template == nil {
 		return "", errors.New("prepared template is nil")
 	}
-	parsed, err := prepared.template.Clone()
+	target, err := prepared.executableTemplate(funcs, options.StaticFuncs)
 	if err != nil {
-		return "", fmt.Errorf("failed to clone prepared template: %w", err)
-	}
-	if len(funcs) > 0 {
-		parsed = parsed.Funcs(funcs)
+		return "", err
 	}
 
 	buf := borrowExecBuffer()
 	defer releaseExecBuffer(buf)
 	writer := &executionWriter{ctx: ctx, buffer: buf, remaining: options.MaxOutputBytes, limit: options.MaxOutputBytes}
-	if err := parsed.ExecuteTemplate(writer, templateName, data); err != nil {
+	if err := target.ExecuteTemplate(writer, templateName, data); err != nil {
 		return "", fmt.Errorf("failed to execute %s template flow: %w", templateName, err)
 	}
 
 	return buf.String(), nil
+}
+
+func (prepared *PreparedTemplates) executableTemplate(funcs template.FuncMap, staticFuncs bool) (*template.Template, error) {
+	if prepared.directOnce != nil && (len(funcs) == 0 || staticFuncs) {
+		target, err := prepared.directOnce()
+		if err != nil {
+			return nil, fmt.Errorf("failed to clone direct template set: %w", err)
+		}
+		return target, nil
+	}
+	target, err := prepared.template.Clone()
+	if err != nil {
+		return nil, fmt.Errorf("failed to clone prepared template: %w", err)
+	}
+	if len(funcs) > 0 {
+		target = target.Funcs(funcs)
+	}
+	return target, nil
 }
 
 type executionWriter struct {

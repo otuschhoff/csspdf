@@ -55,7 +55,10 @@ func (prepared *PreparedFlow) Build(ctx context.Context, templateName string, da
 	if err != nil {
 		return nil, err
 	}
-	htmlString, err := templates.Execute(ctx, templateName, data, funcs, templateload.ExecuteOptions{MaxOutputBytes: options.MaxTemplateOutputBytes})
+	htmlString, err := templates.Execute(ctx, templateName, data, funcs, templateload.ExecuteOptions{
+		MaxOutputBytes: options.MaxTemplateOutputBytes,
+		StaticFuncs:    options.StaticFuncs,
+	})
 	if err != nil {
 		if limitErr, ok := errors.AsType[*templateload.OutputLimitError](err); ok {
 			return nil, limitErr

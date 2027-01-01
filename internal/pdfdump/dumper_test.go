@@ -266,6 +266,31 @@ func TestNestedDictionaryLiteralStringsAndColorAndStreamDispatch(t *testing.T) {
 	}
 	t.Setenv("TERM", "xterm-256color")
 	_ = stdoutSupportsColor()
+
+	// Verify XRef /W field-width cap (>8), /Columns MaxInt overflow guard, negative
+	// /Index start object ID, /Index start+count overflow, and empty /Index [0 0] range.
+	if got := formatXRefStream([]byte{1, 2, 3}, `<< /Type /XRef /W [9 1 1] /Size 1 >>`); !strings.Contains(got, "invalid /W") {
+		t.Fatalf("expected invalid /W for width > 8, got %q", got)
+	}
+	if got := formatXRefStream([]byte{1, 2, 3}, `<< /Type /XRef /W [9223372036854775807 1 1] /Size 1 >>`); !strings.Contains(got, "invalid /W") {
+		t.Fatalf("expected invalid /W for overflowing width, got %q", got)
+	}
+	if _, predErr := decodePNGPredictor([]byte{0, 1}, math.MaxInt); predErr == nil {
+		t.Fatal("decodePNGPredictor accepted columns == math.MaxInt")
+	}
+	if got := formatXRefStream([]byte{1, 0, 1, 0}, `<< /Type /XRef /W [1 2 1] /Index [-1 1] >>`); !strings.Contains(got, "negative") {
+		t.Fatalf("expected negative /Index start rejection, got %q", got)
+	}
+	if got := formatXRefStream([]byte{1, 0, 1, 0}, `<< /Type /XRef /W [1 2 1] /Index [9223372036854775807 2] >>`); !strings.Contains(got, "overflows") {
+		t.Fatalf("expected /Index start+count overflow rejection, got %q", got)
+	}
+	if got := formatXRefStream(nil, `<< /Type /XRef /W [1 2 1] /Index [5 0] >>`); !strings.Contains(got, "[empty @ 5] (0 entries)") {
+		t.Fatalf("expected clean empty /Index range formatting, got %q", got)
+	}
+	pos := 0
+	if _, ok := readBigEndianField(make([]byte, 16), &pos, 9); ok || pos != 0 {
+		t.Fatalf("readBigEndianField accepted width=9 > 8 or mutated pos=%d", pos)
+	}
 }
 
 type failingWriter struct{ err error }

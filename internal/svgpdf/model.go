@@ -198,9 +198,10 @@ const (
 
 // GradientStop is a single color stop inside an SVG gradient.
 type GradientStop struct {
-	Offset  float64
-	Color   Color
-	Opacity float64
+	Offset       float64
+	Color        Color
+	Opacity      float64
+	CurrentColor bool
 }
 
 // Gradient stores a parsed <linearGradient> or <radialGradient>.

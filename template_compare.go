@@ -11,6 +11,16 @@ import (
 	"strconv"
 )
 
+//nolint:gochecknoglobals // read-only stateless comparison function map shared when no custom FuncMap factory is configured
+var staticCompareFuncMap = htmltmpl.FuncMap{
+	"eq": templateEqual,
+	"ne": templateNotEqual,
+	"lt": templateLess,
+	"le": templateLessOrEqual,
+	"gt": templateGreater,
+	"ge": templateGreaterOrEqual,
+}
+
 func compareTemplateFuncs() htmltmpl.FuncMap {
 	return htmltmpl.FuncMap{
 		"eq": templateEqual,

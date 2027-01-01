@@ -170,7 +170,7 @@ func (r *renderer) renderNode(node *Node, parentStyle *renderStyle, refW, refH f
 		if cp, exists := r.doc.ClipPaths[clipID]; exists {
 			r.tpl.TransformBegin()
 			defer r.tpl.TransformEnd()
-			r.applyClipPath(cp, refW, refH)
+			r.applyClipPath(cp, node, refW, refH)
 		}
 	}
 
@@ -332,35 +332,6 @@ func fallbackSymbolDim(hasVB bool, vbDim, refDim float64) float64 {
 		return vbDim
 	}
 	return refDim
-}
-
-func (r *renderer) applyClipPath(cp *ClipPath, refW, refH float64) {
-	emitted := false
-	evenOdd := false
-	for _, child := range cp.Children {
-		segs, ok, err := buildShapeSegments(child, r.limits.MaxPathCommands, refW, refH)
-		if err != nil || !ok || len(segs) == 0 {
-			continue
-		}
-		if rawT := child.Attrs["transform"]; rawT != "" {
-			if m, hasT := ParseTransform(rawT); hasT && !m.IsIdentity() {
-				segs = transformSegments(segs, m)
-			}
-		}
-		if strings.EqualFold(child.prop("clip-rule"), "evenodd") {
-			evenOdd = true
-		}
-		emitPathSegments(r.tpl, segs)
-		emitted = true
-	}
-	if !emitted {
-		return
-	}
-	if evenOdd {
-		r.tpl.RawWriteStr("W* n")
-	} else {
-		r.tpl.RawWriteStr("W n")
-	}
 }
 
 func (r *renderer) renderShape(node *Node, style *renderStyle, refW, refH float64, depth int) error {
