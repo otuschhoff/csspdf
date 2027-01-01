@@ -24,9 +24,14 @@ func resolveLayoutFontRegistrations(ctx context.Context, input *RenderInput, lim
 	if err != nil {
 		return nil, err
 	}
-	resolved := make([]pdfrender.FontRegistration, 0, len(registrations))
-	for _, registration := range dedupeFontRegistrations(registrations) {
-		font, err := resolveConfinedFont(ctx, input.ResourceResolver, normalizeFontRegistration(registration), limits.SourceBytes)
+	normalized := make([]FontRegistration, 0, len(registrations))
+	for _, registration := range registrations {
+		normalized = append(normalized, normalizeFontRegistration(registration))
+	}
+	deduped := dedupeFontRegistrations(normalized)
+	resolved := make([]pdfrender.FontRegistration, 0, len(deduped))
+	for _, registration := range deduped {
+		font, err := resolveConfinedFont(ctx, input.ResourceResolver, registration, limits.SourceBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -83,8 +88,17 @@ func isFontExtension(name string) bool {
 	}
 }
 
+const fontMagicLen = 4
+
 func isSupportedFont(data []byte) bool {
-	return len(data) >= 4 && (bytes.Equal(data[:4], []byte{0, 1, 0, 0}) || bytes.Equal(data[:4], []byte("OTTO")) || bytes.Equal(data[:4], []byte("ttcf")))
+	if len(data) < fontMagicLen {
+		return false
+	}
+	magic := data[:fontMagicLen]
+	return bytes.Equal(magic, []byte{0, 1, 0, 0}) ||
+		bytes.Equal(magic, []byte("OTTO")) ||
+		bytes.Equal(magic, []byte("ttcf")) ||
+		bytes.Equal(magic, []byte("true"))
 }
 
 func toLayoutFontRegistrations(registrations []FontRegistration) []pdfrender.FontRegistration {

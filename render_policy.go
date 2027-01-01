@@ -80,8 +80,8 @@ func renderPageNumberOverlay(ctx context.Context, env *flowRenderEnv, layout *pd
 	}
 	if err := pdfrender.RenderDocTemplateOverlay(ctx, layout, elements); err != nil {
 		warnf("failed to render page-number template flow on page %d/%d: %v", page, pageCount, err)
-		if !env.input.AllowPartialRender {
-			return &DiagnosticError{Code: DiagnosticLayout, Stage: "page-number-layout", Section: env.assets.Flow.PageNumber.Template, Page: page, Err: err}
+		if !env.input.AllowPartialRender || isOperationalBoundaryError(err) {
+			return &DiagnosticError{Code: diagnosticCode(err, DiagnosticLayout), Stage: "page-number-layout", Section: env.assets.Flow.PageNumber.Template, Page: page, Err: err}
 		}
 	}
 	return nil

@@ -62,6 +62,9 @@ func (r *renderer) renderShapeMarkers(tag string, segs []pathSegment, style *ren
 	}
 	if style.markerMid != "" {
 		for i := 1; i < len(verts)-1; i++ {
+			if err := r.ctxErr(); err != nil {
+				return err
+			}
 			if err := r.drawMarkerAt(style.markerMid, verts[i], false, style, depth); err != nil {
 				return err
 			}
@@ -188,6 +191,9 @@ func (r *renderer) drawMarkerAt(id string, v markerVertex, isStart bool, style *
 	} else {
 		m = m.Mul(translateMatrix(-mk.RefX, -mk.RefY))
 	}
+	if !m.isFinite() {
+		return nil
+	}
 
 	r.tpl.TransformBegin()
 	r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
@@ -198,6 +204,11 @@ func (r *renderer) drawMarkerAt(id string, v markerVertex, isStart bool, style *
 	markerStyle.opacity = style.opacity
 	return r.renderChildren(mk.Children, &markerStyle, refW, refH, depth+1)
 }
+
+const (
+	degreesPerTurn = 360.0
+	gradiansPerDeg = 0.9
+)
 
 func resolveMarkerAngle(orient string, v markerVertex, isStart bool) float64 {
 	lower := strings.ToLower(strings.TrimSpace(orient))
@@ -211,9 +222,25 @@ func resolveMarkerAngle(orient string, v markerVertex, isStart bool) float64 {
 	if lower == "" {
 		return 0
 	}
-	clean := strings.TrimSuffix(lower, "deg")
-	if deg, err := strconv.ParseFloat(strings.TrimSpace(clean), 64); err == nil && !math.IsNaN(deg) && !math.IsInf(deg, 0) {
-		return deg
+	scale := 1.0
+	clean := lower
+	switch {
+	case strings.HasSuffix(lower, "grad"):
+		clean = strings.TrimSuffix(lower, "grad")
+		scale = gradiansPerDeg
+	case strings.HasSuffix(lower, "turn"):
+		clean = strings.TrimSuffix(lower, "turn")
+		scale = degreesPerTurn
+	case strings.HasSuffix(lower, "deg"):
+		clean = strings.TrimSuffix(lower, "deg")
+	case strings.HasSuffix(lower, "rad"):
+		clean = strings.TrimSuffix(lower, "rad")
+		scale = degreesPerHalfTurn / math.Pi
+	}
+	if val, err := strconv.ParseFloat(strings.TrimSpace(clean), 64); err == nil && isFiniteFloat(val) {
+		if deg := val * scale; isFiniteFloat(deg) {
+			return deg
+		}
 	}
 	return 0
 }

@@ -42,7 +42,13 @@ func confinedImageLoader(ctx context.Context, input *RenderInput, limits RenderL
 
 func loadConfinedImageCandidates(ctx context.Context, resolver ResourceResolver, limits RenderLimits, name string, candidates []string) (pdfrender.ImageResource, error) {
 	var lastErr error
+	seen := make(map[string]struct{}, len(candidates))
 	for _, candidate := range candidates {
+		cleaned := filepath.Clean(candidate)
+		if _, dup := seen[cleaned]; dup {
+			continue
+		}
+		seen[cleaned] = struct{}{}
 		data, err := resolver.ReadFile(ctx, candidate, limits.ImageBytes)
 		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) {

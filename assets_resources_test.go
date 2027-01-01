@@ -2,7 +2,9 @@ package csspdf
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -369,5 +371,92 @@ func TestRenderToBytes_I18nMacroErrorIsStructuredAndRedacted(t *testing.T) {
 	}
 	if strings.Contains(errText, baseDir) || strings.Contains(errText, "Invoice {{.Source.Invoice.ID}}") || strings.Contains(errText, "\x1b[") {
 		t.Fatalf("diagnostic leaked source details or ANSI styling: %q", errText)
+	}
+}
+
+type countingMockResolver struct {
+	reads map[string]int
+	files map[string][]byte
+}
+
+func (r *countingMockResolver) ReadFile(_ context.Context, path string, _ int64) ([]byte, error) {
+	if r.reads == nil {
+		r.reads = make(map[string]int)
+	}
+	r.reads[filepath.Clean(path)]++
+	if data, ok := r.files[filepath.Clean(path)]; ok {
+		return data, nil
+	}
+	return nil, os.ErrNotExist
+}
+
+func (r *countingMockResolver) ReadDir(_ context.Context, _ string) ([]fs.DirEntry, error) {
+	return nil, os.ErrNotExist
+}
+
+func TestConfinedFontDedupNormalizationAndImageCandidateDedup(t *testing.T) {
+	// Apple TrueType SFNT magic ('true') must be accepted by isSupportedFont.
+	if !isSupportedFont([]byte("true\x00\x01")) {
+		t.Fatal("isSupportedFont rejected Apple TrueType 'true' header")
+	}
+	if isSupportedFont([]byte("nope")) {
+		t.Fatal("isSupportedFont accepted invalid header")
+	}
+
+	// Confined font registrations must normalize before deduplicating so
+	// "Inter-Bold" and "Inter" + "bold" only read/register once.
+	resolver := &countingMockResolver{
+		files: map[string][]byte{
+			"fonts/Inter-Bold.ttf": {0, 1, 0, 0, 0, 0},
+		},
+	}
+	input := &RenderInput{
+		ResourceResolver: resolver,
+		FontRegistrations: []FontRegistration{
+			{Family: "Inter-Bold", Sources: []string{"fonts/Inter-Bold.ttf"}},
+			{Family: "Inter", Style: "bold", Sources: []string{"fonts/Inter-Bold.ttf"}},
+		},
+	}
+	resolved, err := resolveLayoutFontRegistrations(context.Background(), input, DefaultRenderLimits())
+	if err != nil {
+		t.Fatalf("resolveLayoutFontRegistrations failed: %v", err)
+	}
+	if len(resolved) != 1 || resolved[0].Family != "Inter" || resolved[0].Style != "B" {
+		t.Fatalf("expected 1 deduplicated Inter/B font, got %+v", resolved)
+	}
+	if resolver.reads["fonts/Inter-Bold.ttf"] != 1 {
+		t.Fatalf("expected 1 ReadFile call for deduplicated font, got %d", resolver.reads["fonts/Inter-Bold.ttf"])
+	}
+
+	// Confined image candidate lookup must not ReadFile duplicate paths twice.
+	imgResolver := &countingMockResolver{}
+	_, err = loadConfinedImageCandidates(
+		context.Background(),
+		imgResolver,
+		DefaultRenderLimits(),
+		"logo.png",
+		[]string{"logo.png", "images/logo.png", "images/logo.png"},
+	)
+	if err == nil {
+		t.Fatal("expected unavailable image error")
+	}
+	if imgResolver.reads["images/logo.png"] != 1 {
+		t.Fatalf("expected 1 ReadFile call for duplicate candidate images/logo.png, got %d", imgResolver.reads["images/logo.png"])
+	}
+
+	// Operational boundary errors (e.g. context.Canceled) must not be swallowed
+	// on page-number overlays even when AllowPartialRender is true.
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assets := minimalAssets()
+	assets.HTML = `
+{{define "doc"}}<div>Page 1</div><div style="break-before: page">Page 2</div>{{end}}
+{{define "page-number"}}<div>{{.Page}}/{{.Total}}</div>{{end}}`
+	_, err = RenderToBytesContext(canceledCtx, RenderInput{
+		Assets:             assets,
+		AllowPartialRender: true,
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled under AllowPartialRender, got %v", err)
 	}
 }

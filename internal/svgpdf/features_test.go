@@ -402,4 +402,18 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if renderErr := RenderToBox(canceledCtx, pdf8, tpDoc, 0, 0, 200, 100, Options{}); !errors.Is(renderErr, context.Canceled) {
 		t.Fatalf("expected context.Canceled from canceled textPath render, got %v", renderErr)
 	}
+
+	// SVG 2 marker orient angle units (deg, rad, grad, turn) and non-finite rejection.
+	if got := resolveMarkerAngle("0.25turn", markerVertex{}, false); math.Abs(got-90) > 1e-6 {
+		t.Fatalf("resolveMarkerAngle(0.25turn) = %v, want 90", got)
+	}
+	if got := resolveMarkerAngle("100grad", markerVertex{}, false); math.Abs(got-90) > 1e-6 {
+		t.Fatalf("resolveMarkerAngle(100grad) = %v, want 90", got)
+	}
+	if got := resolveMarkerAngle("1.5707963267948966rad", markerVertex{}, false); math.Abs(got-90) > 1e-5 {
+		t.Fatalf("resolveMarkerAngle(pi/2 rad) = %v, want 90", got)
+	}
+	if got := resolveMarkerAngle("1e308turn", markerVertex{}, false); got != 0 {
+		t.Fatalf("resolveMarkerAngle(1e308turn) = %v, want 0 (overflow rejected)", got)
+	}
 }
