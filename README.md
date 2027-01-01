@@ -40,7 +40,8 @@ This repository now separates:
 package main
 
 import (
-	"log"
+	"log/slog"
+	"os"
 
 	"github.com/otuschhoff/csspdf"
 )
@@ -61,9 +62,11 @@ func main() {
 		Assets:              assets,
 		DefaultLocale:       "en",
 		DefaultCurrencyCode: "EUR",
+		SlogLogger:          slog.Default(),
 	}, "output.pdf")
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("render failed", slog.Any("err", err))
+		os.Exit(1)
 	}
 }
 ```
@@ -336,13 +339,12 @@ Supported runtime expressions:
 ## Warnings and Diagnostics
 
 RenderInput supports warning sinks via:
-- Logger (preferred)
-- WarningWriter (deprecated; removed in v0.3.0, see docs/architecture/api-compatibility.md)
+- `SlogLogger` / `WithSlogLogger(*slog.Logger)` (preferred structured `log/slog` sink; emits structured attributes for CSS diagnostics, layer ordering, and partial-render warnings)
+- `Logger` / `WithLogger` (minimal `Warnf` compatibility interface; adapt any `*slog.Logger` with `NewSlogLogger`)
+- `WarningWriter` / `WithWarningWriter` (deprecated; backed by `slog.NewTextHandler`, removed in v0.3.0, see docs/architecture/api-compatibility.md)
 
-The warning sink intentionally remains a minimal `Warnf` compatibility
-interface. Typed render failures use `DiagnosticError`; applications that need
-structured logs should inspect those errors with `errors.As` and adapt warning
-messages at their boundary rather than parsing error strings.
+Typed render failures use `DiagnosticError`; inspect those errors with
+`errors.As` rather than parsing error strings.
 
 All configured resource and processing limit failures match
 `csspdf.ErrLimitExceeded` through wrapping. Use

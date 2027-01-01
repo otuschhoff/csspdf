@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
@@ -72,14 +73,32 @@ func renderPageNumberOverlay(ctx context.Context, env *flowRenderEnv, layout *pd
 	pageEnv.layout = layout
 	elements, err := pageNumberTemplateFlowElementsPrepared(ctx, &pageEnv, page, pageCount)
 	if err != nil {
-		warnf("failed to render page-number template: %v", err)
+		warnStructured(
+			ctx, &env.input, warnf, "failed to render page-number template",
+			[]slog.Attr{
+				slog.String("template", env.assets.Flow.PageNumber.Template),
+				slog.Int("page", page),
+				slog.Int("page_count", pageCount),
+				slog.Any("err", err),
+			},
+			"failed to render page-number template: %v", err,
+		)
 		if !env.input.AllowPartialRender || isOperationalBoundaryError(err) {
 			return &DiagnosticError{Code: diagnosticCode(err, DiagnosticTemplate), Stage: "page-number-template", Section: env.assets.Flow.PageNumber.Template, Page: page, Err: err}
 		}
 		return nil
 	}
 	if err := pdfrender.RenderDocTemplateOverlay(ctx, layout, elements); err != nil {
-		warnf("failed to render page-number template flow on page %d/%d: %v", page, pageCount, err)
+		warnStructured(
+			ctx, &env.input, warnf, "failed to render page-number template flow",
+			[]slog.Attr{
+				slog.String("template", env.assets.Flow.PageNumber.Template),
+				slog.Int("page", page),
+				slog.Int("page_count", pageCount),
+				slog.Any("err", err),
+			},
+			"failed to render page-number template flow on page %d/%d: %v", page, pageCount, err,
+		)
 		if !env.input.AllowPartialRender || isOperationalBoundaryError(err) {
 			return &DiagnosticError{Code: diagnosticCode(err, DiagnosticLayout), Stage: "page-number-layout", Section: env.assets.Flow.PageNumber.Template, Page: page, Err: err}
 		}
@@ -87,7 +106,7 @@ func renderPageNumberOverlay(ctx context.Context, env *flowRenderEnv, layout *pd
 	return nil
 }
 
-func handleMainFlowError(err error, input *RenderInput, warnf func(string, ...any)) error {
+func handleMainFlowError(ctx context.Context, err error, input *RenderInput, warnf func(string, ...any)) error {
 	if isOperationalBoundaryError(err) {
 		return err
 	}
@@ -97,7 +116,7 @@ func handleMainFlowError(err error, input *RenderInput, warnf func(string, ...an
 	if !input.AllowPartialRender || errors.Is(err, errI18nMacroExpansion) {
 		return err
 	}
-	warnf("%v", err)
+	warnStructured(ctx, input, warnf, "main flow partial render warning", []slog.Attr{slog.Any("err", err)}, "%v", err)
 	return nil
 }
 

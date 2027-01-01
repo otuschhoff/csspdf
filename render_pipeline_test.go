@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	htmltmpl "html/template"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -517,5 +518,76 @@ func TestFormatResolvedCSSLayers_IncludesLegacyWhenPresent(t *testing.T) {
 	got := formatResolvedCSSLayers([]CSSLayer{{Name: "base"}, {Name: "doc"}}, true)
 	if got != "base -> doc -> legacy-css" {
 		t.Fatalf("unexpected layer order format: %q", got)
+	}
+}
+
+func TestSlogLoggingAcrossStructuredWarningsSVGAndAdapters(t *testing.T) {
+	var logBuf bytes.Buffer
+	slogLogger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	assets := minimalAssets()
+	assets.HTML = `
+{{define "doc"}}
+<div>Hello {{.Source.Name}}</div>
+<svg viewBox="0 0 20 20"><unknown-tag/></svg>
+{{end}}
+{{define "page-number"}}<div>{{.Page}}/{{.Total}}</div>{{end}}`
+	assets.CSSLayers = []CSSLayer{
+		{Name: "base", CSS: "@page { size: A4; margin: 20pt; } .x { mystery-prop: 1; }"},
+	}
+
+	// SlogLogger receives structured CSS diagnostics, layer order, and inline SVG warnings
+	// and takes precedence over Logger/WarningWriter.
+	fallbackLogger := &testLogger{}
+	var legacyBuf bytes.Buffer
+	_, err := RenderToBytes(RenderInput{
+		Assets:              assets,
+		DefaultLocale:       "en",
+		DefaultCurrencyCode: "EUR",
+		SlogLogger:          slogLogger,
+		Logger:              fallbackLogger,
+		WarningWriter:       &legacyBuf,
+	})
+	if err != nil {
+		t.Fatalf("RenderToBytes with SlogLogger failed: %v", err)
+	}
+	logs := logBuf.String()
+	for _, want := range []string{
+		"level=WARN",
+		"resolved CSS layer order",
+		"unsupported CSS property ignored",
+		"property=mystery-prop",
+		"unsupported SVG element",
+	} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("slog output missing %q:\n%s", want, logs)
+		}
+	}
+	if len(fallbackLogger.warnings) != 0 || legacyBuf.Len() != 0 {
+		t.Fatalf("expected SlogLogger to take precedence over Logger/WarningWriter")
+	}
+
+	// NewSlogLogger adapts *slog.Logger (and defaults nil to slog.Default()).
+	var adapterBuf bytes.Buffer
+	adapted := NewSlogLogger(slog.New(slog.NewTextHandler(&adapterBuf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	adapted.Warnf("adapted warning %d", 42)
+	if !strings.Contains(adapterBuf.String(), "adapted warning 42") {
+		t.Fatalf("NewSlogLogger output = %q", adapterBuf.String())
+	}
+	if NewSlogLogger(nil) == nil {
+		t.Fatal("NewSlogLogger(nil) returned nil")
+	}
+
+	// WarningWriter is also backed by slog TextHandler.
+	var writerBuf bytes.Buffer
+	_, err = RenderToBytes(RenderInput{
+		Assets:        assets,
+		WarningWriter: &writerBuf,
+	})
+	if err != nil {
+		t.Fatalf("RenderToBytes with WarningWriter failed: %v", err)
+	}
+	if !strings.Contains(writerBuf.String(), "level=WARN") {
+		t.Fatalf("expected slog-formatted WarningWriter output, got:\n%s", writerBuf.String())
 	}
 }

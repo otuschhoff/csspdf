@@ -1,7 +1,9 @@
 package csspdf
 
 import (
+	"fmt"
 	htmltmpl "html/template"
+	"log/slog"
 	"maps"
 	"strings"
 	"time"
@@ -12,6 +14,23 @@ import (
 // Logger receives non-fatal render warnings.
 type Logger interface {
 	Warnf(format string, args ...any)
+}
+
+type slogWarningAdapter struct {
+	logger *slog.Logger
+}
+
+func (a slogWarningAdapter) Warnf(format string, args ...any) {
+	a.logger.Warn(fmt.Sprintf(format, args...))
+}
+
+// NewSlogLogger adapts a *slog.Logger to the Logger warning interface.
+// When logger is nil, slog.Default() is used.
+func NewSlogLogger(logger *slog.Logger) Logger { //nolint:ireturn // explicit public adapter constructor returning the Logger interface
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return slogWarningAdapter{logger: logger}
 }
 
 // FuncContext provides deterministic context to template function factories.

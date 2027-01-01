@@ -1,7 +1,8 @@
 package main
 
 import (
-	"log"
+	"log/slog"
+	"os"
 
 	"github.com/otuschhoff/csspdf"
 )
@@ -25,8 +26,10 @@ func main() {
 		DefaultMargins:      margins,
 		DefaultLocale:       "en",
 		DefaultCurrencyCode: "EUR",
+		SlogLogger:          slog.Default(),
 	}, "output.pdf")
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("render failed", slog.Any("err", err))
+		os.Exit(1)
 	}
 }

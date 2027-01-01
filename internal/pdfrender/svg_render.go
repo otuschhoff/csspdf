@@ -212,6 +212,7 @@ func (e *PDFTextEngine) renderPlanSVG(ctx context.Context, plan *textPlan, shift
 			DefaultFont:  svgpdf.FontSelection{Family: normalizeCSSFontFamily(e.defaultStyle.FontFace), Style: e.defaultStyle.FontStyle},
 			ResolveFont:  svgFontResolver(e.defaultStyle),
 			ImageLoader:  svgImageLoader(e.imageLoader),
+			Warnf:        e.warningf,
 		}
 		var err error
 		tpl, err = svgpdf.CreateTemplate(ctx, e.pdf, plan.svgDoc, opts)

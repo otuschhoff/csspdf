@@ -1,23 +1,42 @@
 package csspdf
 
 import (
+	"context"
 	"fmt"
 	htmltmpl "html/template"
+	"log/slog"
 	"maps"
 	"strings"
 	"time"
 )
 
 func warningFunc(input *RenderInput) func(string, ...any) {
+	if input.SlogLogger != nil {
+		logger := input.SlogLogger
+		return func(format string, args ...any) {
+			logger.Warn(fmt.Sprintf(format, args...))
+		}
+	}
 	if input.Logger != nil {
 		return input.Logger.Warnf
 	}
 	if input.WarningWriter != nil {
+		logger := slog.New(slog.NewTextHandler(input.WarningWriter, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		return func(format string, args ...any) {
-			fmt.Fprintf(input.WarningWriter, "Warning: "+format+"\n", args...)
+			logger.Warn(fmt.Sprintf(format, args...))
 		}
 	}
 	return func(string, ...any) {}
+}
+
+func warnStructured(ctx context.Context, input *RenderInput, warnf func(string, ...any), msg string, attrs []slog.Attr, fallbackFmt string, fallbackArgs ...any) {
+	if input != nil && input.SlogLogger != nil {
+		input.SlogLogger.LogAttrs(ctx, slog.LevelWarn, msg, attrs...)
+		return
+	}
+	if warnf != nil {
+		warnf(fallbackFmt, fallbackArgs...)
+	}
 }
 
 func buildFuncMap(input *RenderInput, defaultLocale, payloadLocale string) htmltmpl.FuncMap {
