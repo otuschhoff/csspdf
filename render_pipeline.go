@@ -36,6 +36,13 @@ type flowRenderEnv struct {
 }
 
 func renderMainFlow(renderCtx context.Context, limits RenderLimits, complexity *flowrender.ComplexityBudget, layout *pdfrender.LayoutPDF, assets Assets, source map[string]any, input *RenderInput) error {
+	if source != nil {
+		normalized, err := asJSONObject(source)
+		if err != nil {
+			return err
+		}
+		source = normalized
+	}
 	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
 	if err != nil {
 		return fmt.Errorf("prepare main flow: %w", err)
@@ -100,7 +107,7 @@ func buildSectionJSONPayload(ctx context.Context, section Section, tctx *transfo
 		}
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "payload", Section: section.Template, Err: err}
 	}
-	jsonData, err := asJSONObject(payload)
+	jsonData, err := normalizeSectionPayload(payload)
 	if err != nil {
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "payload", Section: section.Template, Err: err}
 	}
@@ -118,6 +125,13 @@ func classifySectionBuildError(sectionName string, err error) error {
 }
 
 func pageNumberTemplateFlowElements(renderCtx context.Context, limits RenderLimits, complexity *flowrender.ComplexityBudget, layout *pdfrender.LayoutPDF, assets Assets, source map[string]any, page, total int, input *RenderInput) error {
+	if source != nil {
+		normalized, err := asJSONObject(source)
+		if err != nil {
+			return err
+		}
+		source = normalized
+	}
 	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
 	if err != nil {
 		return fmt.Errorf("prepare page-number flow: %w", err)
@@ -141,7 +155,7 @@ func pageNumberTemplateFlowElementsPrepared(renderCtx context.Context, env *flow
 	if err != nil {
 		return nil, err
 	}
-	data, err := asJSONObject(payload)
+	data, err := normalizeSectionPayload(payload)
 	if err != nil {
 		return nil, err
 	}

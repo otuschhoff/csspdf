@@ -2,6 +2,7 @@ package pdfdom
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -142,6 +143,12 @@ func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, boo
 	if elem, supported, err := htmlBuildValueElement(node); supported {
 		return elem, true, err
 	}
+	if inlineNode, supported, err := htmlBuildSemanticInline(node, nil, options); supported {
+		if err != nil {
+			return nil, false, err
+		}
+		return inlineNode, true, nil
+	}
 	var built PDFNode
 	var err error
 	switch node.Data {
@@ -149,10 +156,10 @@ func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, boo
 		return NewElemBr(), true, nil
 	case tagSVG:
 		built, err = htmlBuildSVG(node)
-	case tagSpan, tagDiv, "p":
+	case tagDiv, "p":
 		built, err = htmlBuildSpan(node, options)
-	case "ul":
-		listNode, ok, listErr := htmlBuildUnorderedList(node, options)
+	case "ul", "ol":
+		listNode, ok, listErr := htmlBuildTableList(node, node.Data == "ol", options)
 		if listErr != nil || !ok {
 			return nil, false, listErr
 		}
@@ -166,9 +173,10 @@ func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, boo
 	return built, true, nil
 }
 
-func htmlBuildUnorderedList(node *html.Node, options ParseOptions) (*PDFTextNode, bool, error) {
+func htmlBuildTableList(node *html.Node, ordered bool, options ParseOptions) (*PDFTextNode, bool, error) {
 	items := make([]string, 0)
 	var itemStyle *PDFTextStyle
+	itemIdx := 0
 	for _, child := range tmpl.ElemChildren(node) {
 		if child.Data != "li" {
 			continue
@@ -180,10 +188,15 @@ func htmlBuildUnorderedList(node *html.Node, options ParseOptions) (*PDFTextNode
 		if text == "" {
 			continue
 		}
+		itemIdx++
 		if itemStyle == nil {
 			itemStyle = style
 		}
-		items = append(items, "• "+text)
+		prefix := "• "
+		if ordered {
+			prefix = strconv.Itoa(itemIdx) + ". "
+		}
+		items = append(items, prefix+text)
 	}
 	if len(items) == 0 {
 		return nil, false, nil
@@ -193,11 +206,17 @@ func htmlBuildUnorderedList(node *html.Node, options ParseOptions) (*PDFTextNode
 
 func htmlListItem(node *html.Node, options ParseOptions) (string, *PDFTextStyle, error) {
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		if child.Type == html.ElementNode && child.Data == "span" {
-			span, err := htmlBuildSpan(child, options)
-			if err != nil {
-				return "", nil, err
-			}
+		if child.Type != html.ElementNode {
+			continue
+		}
+		span, supported, err := htmlBuildSemanticInline(child, nil, options)
+		if !supported {
+			continue
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		if span != nil {
 			return strings.TrimSpace(strings.TrimPrefix(span.Text, "- ")), span.Style, nil
 		}
 	}

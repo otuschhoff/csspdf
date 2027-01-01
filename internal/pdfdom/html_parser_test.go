@@ -675,3 +675,86 @@ func TestParseHTMLDocFlow_RejectsNonFiniteValueElements(t *testing.T) {
 		t.Fatalf("expected ElemCurrencyValue(42.5), got %#v", elems[0].(*ElemDiv).ElementChildren())
 	}
 }
+
+func TestParseHTMLDocFlow_SemanticInlineTagsAndLists(t *testing.T) {
+	cssText := `
+ul { margin-bottom: 10pt; }
+li { margin-bottom: 3pt; }
+.unbold { font-weight: normal; }
+`
+	htmlStr := `
+<p>Plain <strong>Strong</strong> <b>Bold</b> <em>Emphasis</em> <i>Italic</i> <u>Under</u> <strong class="unbold">Normal</strong> <strong><em>Both</em></strong></p>
+<ul><li>First bullet</li><li><strong>Second</strong> bullet</li></ul>
+<div><ol><li>Step one</li><li>Step two</li></ol></div>
+<table width="100%"><tbody><tr><td><ol><li>Cell one</li><li><em>Cell two</em></li></ol></td></tr></tbody></table>
+`
+	elems, err := ParseHTMLDocFlow(htmlStr, cssText)
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlow failed: %v", err)
+	}
+	if len(elems) != 4 {
+		t.Fatalf("expected 4 top-level elements (p, ul, div, table), got %d", len(elems))
+	}
+
+	// Verify semantic inline styles on <p> children.
+	pChildren := elems[0].(*ElemDiv).ElementChildren()
+	var styles []string
+	var decorations []string
+	for _, ch := range pChildren {
+		tn, isTN := ch.(*PDFTextNode)
+		if !isTN || strings.TrimSpace(tn.Text) == "" && len(tn.Children) == 0 {
+			continue
+		}
+		st := ""
+		dec := ""
+		if tn.Style != nil {
+			st = tn.Style.FontStyle
+			dec = tn.Style.TextDecoration
+		}
+		styles = append(styles, tn.Text+":"+st)
+		decorations = append(decorations, tn.Text+":"+dec)
+	}
+	joinedStyles := strings.Join(styles, "|")
+	for _, want := range []string{"Strong:B", "Bold:B", "Emphasis:I", "Italic:I", "Normal:"} {
+		if !strings.Contains(joinedStyles, want) {
+			t.Errorf("inline styles %q missing %q", joinedStyles, want)
+		}
+	}
+	if !strings.Contains(strings.Join(decorations, "|"), "Under:underline") {
+		t.Errorf("inline decorations %q missing Under:underline", decorations)
+	}
+
+	// Verify nested <strong><em>Both</em></strong> preserves BI on inner child.
+	lastInline := pChildren[len(pChildren)-1].(*PDFTextNode)
+	if len(lastInline.Children) != 1 {
+		t.Fatalf("expected 1 nested child in <strong><em>Both</em></strong>, got %d", len(lastInline.Children))
+	}
+	nestedEm := lastInline.Children[0].(*PDFTextNode)
+	if nestedEm.Text != "Both" || nestedEm.Style == nil || !strings.Contains(nestedEm.Style.FontStyle, "B") || !strings.Contains(nestedEm.Style.FontStyle, "I") {
+		t.Fatalf("nested <strong><em> style = %+v, text=%q", nestedEm.Style, nestedEm.Text)
+	}
+
+	// Verify top-level <ul> preserves CSS margin-bottom and 2 bullet items.
+	ulDiv := elems[1].(*ElemDiv)
+	if mb, hasMB := ulDiv.Attribute("marginBottom"); !hasMB || mb != "10pt" {
+		t.Fatalf("ul marginBottom = %q (ok=%v), want 10pt", mb, hasMB)
+	}
+	if len(ulDiv.ElementChildren()) != 2 {
+		t.Fatalf("expected 2 <li> children in <ul>, got %d", len(ulDiv.ElementChildren()))
+	}
+
+	// Verify nested <ol> inside <div> numbers items "1. " and "2. ".
+	olDiv := elems[2].(*ElemDiv).ElementChildren()[0].(*ElemDiv)
+	firstLi := olDiv.ElementChildren()[0].(*ElemDiv)
+	if marker := firstLi.ElementChildren()[0].(*PDFTextNode).Text; marker != "1. " {
+		t.Fatalf("first <ol> marker = %q, want '1. '", marker)
+	}
+
+	// Verify <ol> inside <td> produces "1. Cell one\n2. Cell two".
+	tbody := elems[3].(*ElemTable).ElementChildren()[0].(*ElemTbody)
+	td := tbody.ElementChildren()[0].(*ElemTr).ElementChildren()[0].(*ElemTd)
+	cellList := td.ElementChildren()[0].(*PDFTextNode)
+	if cellList.Text != "1. Cell one\n2. Cell two" {
+		t.Fatalf("table <ol> text = %q, want '1. Cell one\\n2. Cell two'", cellList.Text)
+	}
+}

@@ -43,9 +43,13 @@ rows are not split internally. Table titles appear only on the first fragment.
 
 Text blocks that exceed the available content height retain the text engine's
 original wrapping, line spacing, `letter-spacing`, and `text-decoration` and
-continue from the next page's content origin. Top spacing applies to the first
-fragment and bottom spacing to the last. A single indivisible text/image band
-taller than an empty page fails instead of looping or overflowing.
+continue from the next page's content origin. Per-side borders slice across
+fragments per CSS Fragmentation Level 3 (`box-decoration-break: slice`: left
+and right borders span each fragment, top border renders on the first fragment,
+and bottom border renders on the final fragment), and `dashed`/`dotted`/rounded
+borders are preserved. Top spacing applies to the first fragment and bottom
+spacing to the last. A single indivisible text/image band taller than an empty
+page fails instead of looping or overflowing.
 
 ## CSS Box Model, Typography, and Flex Layout
 
@@ -70,7 +74,10 @@ taller than an empty page fails instead of looping or overflowing.
   fonts (CP-1252 single-byte encoding), spacing and hard-breaking operate on
   single bytes rather than UTF-8 runes to preserve non-ASCII glyphs (`äöüß€`).
   Inline HTML text normalization collapses ASCII whitespace while preserving
-  non-breaking spaces (`\u00a0`).
+  non-breaking spaces (`\u00a0`). Semantic HTML5 inline tags (`<strong>`,
+  `<b>`, `<em>`, `<i>`, `<u>`, including nested inline formatting) and block/cell
+  lists (`<ul>` bullets and `<ol>` numbered items) are supported across document
+  flow and table cells.
 - **Font families**: Comma-separated CSS `font-family` fallback lists (including
   quoted names and generic keywords `sans-serif`, `serif`, `monospace`) resolve
   to the primary PDF family before calling `gofpdf.SetFont`.

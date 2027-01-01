@@ -117,6 +117,11 @@ func (e *PDFTextEngine) renderPlanWindow(ctx context.Context, plan *textPlan, or
 	if plan == nil {
 		return nil
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("text continuation canceled: %w", err)
+		}
+	}
 	shiftY := targetY - originY - start
 	windowTop := originY + start
 	windowBottom := originY + end
@@ -154,31 +159,46 @@ func (e *PDFTextEngine) renderPlanWindowReplaced(ctx context.Context, plan *text
 }
 
 func (e *PDFTextEngine) renderPlanWindowDecoration(plan *textPlan, windowTop, windowBottom, shiftY float64) {
-	if plan.backgroundColor != "" && plan.backgroundHeight > 0 {
-		top := max(plan.box.Y, windowTop)
-		bottom := min(plan.box.Y+plan.backgroundHeight, windowBottom)
-		if bottom > top {
-			r, g, b := hexToRGB(plan.backgroundColor)
-			e.pdf.SetFillColor(r, g, b)
-			width := plan.backgroundWidth
-			if width <= 0 {
-				width = plan.metrics.Width
-			}
-			e.pdf.Rect(plan.box.X, top+shiftY, width, bottom-top, "F")
-		}
+	if plan.backgroundHeight <= 0 {
+		return
 	}
-	if plan.borderWidth > 0 && plan.borderStyle != cssKeywordNone && plan.backgroundHeight > 0 {
-		top := max(plan.box.Y, windowTop)
-		bottom := min(plan.box.Y+plan.backgroundHeight, windowBottom)
-		width := plan.backgroundWidth
-		if width <= 0 {
-			width = plan.metrics.Width
-		}
-		if bottom > top && width > 0 {
-			r, g, b := hexToRGB(plan.borderColor)
-			e.pdf.SetDrawColor(r, g, b)
-			e.pdf.SetLineWidth(plan.borderWidth)
-			e.pdf.Rect(plan.box.X, top+shiftY, width, bottom-top, "D")
-		}
+	top := max(plan.box.Y, windowTop)
+	bottom := min(plan.box.Y+plan.backgroundHeight, windowBottom)
+	width := plan.backgroundWidth
+	if width <= 0 {
+		width = plan.metrics.Width
 	}
+	if bottom <= top || width <= 0 {
+		return
+	}
+	drawY := top + shiftY
+	drawH := bottom - top
+	if plan.backgroundColor != "" {
+		drawBoxFill(e.pdf, hexToRGB, plan.box.X, drawY, width, drawH, plan.backgroundColor, plan.borders.Radius)
+	}
+	if plan.borders.hasSideOverride() {
+		e.drawPlanWindowSlicedBorders(plan, plan.box.X, drawY, width, drawH, windowTop, windowBottom)
+		return
+	}
+	if plan.borders.anyActive() {
+		drawBoxStroke(e.pdf, hexToRGB, plan.box.X, drawY, width, drawH, plan.borders)
+		return
+	}
+	if plan.borderWidth > 0 && plan.borderStyle != cssKeywordNone {
+		r, g, b := hexToRGB(plan.borderColor)
+		e.pdf.SetDrawColor(r, g, b)
+		e.pdf.SetLineWidth(plan.borderWidth)
+		e.pdf.Rect(plan.box.X, drawY, width, drawH, "D")
+	}
+}
+
+func (e *PDFTextEngine) drawPlanWindowSlicedBorders(plan *textPlan, x, y, width, height, windowTop, windowBottom float64) {
+	if plan.box.Y >= windowTop {
+		drawPerSideBorder(e.pdf, hexToRGB, x, y, x+width, y, plan.borders.resolvedSide(plan.borders.Top))
+	}
+	drawPerSideBorder(e.pdf, hexToRGB, x+width, y, x+width, y+height, plan.borders.resolvedSide(plan.borders.Right))
+	if plan.box.Y+plan.backgroundHeight <= windowBottom {
+		drawPerSideBorder(e.pdf, hexToRGB, x, y+height, x+width, y+height, plan.borders.resolvedSide(plan.borders.Bottom))
+	}
+	drawPerSideBorder(e.pdf, hexToRGB, x, y, x, y+height, plan.borders.resolvedSide(plan.borders.Left))
 }

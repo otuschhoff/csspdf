@@ -33,7 +33,7 @@ func transformSectionPayload(ctx context.Context, section Section, tctx *transfo
 }
 
 func transformGenericSection(ctx context.Context, section Section, tctx *transformContext) (map[string]any, error) {
-	payload := make(map[string]any)
+	payload := make(map[string]any, 6)
 	if section.Payload.IncludeSource {
 		payload["Source"] = tctx.Source
 	}
@@ -42,9 +42,9 @@ func transformGenericSection(ctx context.Context, section Section, tctx *transfo
 		setNestedValue(payload, path, value)
 	}
 	for path, runtimeExpr := range section.Payload.Runtime {
-		value, err := resolveRuntimeValue(runtimeExpr, tctx)
-		if err != nil {
-			return nil, err
+		value, rtErr := resolveRuntimeValue(runtimeExpr, tctx)
+		if rtErr != nil {
+			return nil, rtErr
 		}
 		setNestedValue(payload, path, value)
 	}
@@ -53,9 +53,9 @@ func transformGenericSection(ctx context.Context, section Section, tctx *transfo
 	payload["locale"] = locale
 
 	if tctx.Layout != nil && tctx.Layout.I18n != nil {
-		i18nData, err := buildSectionI18nPayload(ctx, section, tctx, payload, locale)
-		if err != nil {
-			return nil, err
+		i18nData, i18nErr := buildSectionI18nPayload(ctx, section, tctx, payload, locale)
+		if i18nErr != nil {
+			return nil, i18nErr
 		}
 		payload["i18n"] = i18nData
 	}
@@ -68,7 +68,7 @@ func buildSectionI18nPayload(ctx context.Context, section Section, tctx *transfo
 	if !tctx.Input.EnableI18nTemplateMacros {
 		return i18nData, nil
 	}
-	macroPayload, err := asJSONObject(payload)
+	macroPayload, err := normalizeSectionPayload(payload)
 	if err != nil {
 		return nil, fmt.Errorf("failed to normalize macro payload: %w", err)
 	}

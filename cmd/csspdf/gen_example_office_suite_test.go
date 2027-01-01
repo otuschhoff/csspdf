@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/otuschhoff/csspdf/internal/pdfdump"
 )
 
 func TestLoadOfficeSuiteCatalogDefinesTwentyUniqueCases(t *testing.T) {
@@ -50,5 +52,28 @@ func TestListOfficeSuiteCasesLabelsOutcomes(t *testing.T) {
 	})
 	if got := output.String(); !strings.Contains(got, "renders") || !strings.Contains(got, "expected error") {
 		t.Fatalf("list output = %q", got)
+	}
+}
+
+func TestRunOfficeSuitePreservesBlockUnorderedListsInAgendaAndEULA(t *testing.T) {
+	outputDir := t.TempDir()
+	for _, tc := range []struct {
+		caseID string
+		want   string
+	}{
+		{caseID: "03-meeting-agenda", want: "Read the finance scenario paper."},
+		{caseID: "14-eula", want: "Use is limited to purchased environments"},
+	} {
+		if code := runGenExample("csspdf gen-example", []string{"office-suite", "-case", tc.caseID, "-o", outputDir}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("office-suite %s exit code = %d, want 0", tc.caseID, code)
+		}
+		var dumped bytes.Buffer
+		pdfPath := filepath.Join(outputDir, tc.caseID+".pdf")
+		if err := pdfdump.DumpPDFTo(pdfPath, &dumped, pdfdump.DefaultLimits()); err != nil {
+			t.Fatalf("DumpPDFTo(%s) failed: %v", tc.caseID, err)
+		}
+		if !strings.Contains(dumped.String(), tc.want) {
+			t.Fatalf("office-suite %s PDF missing <ul><li> text %q", tc.caseID, tc.want)
+		}
 	}
 }

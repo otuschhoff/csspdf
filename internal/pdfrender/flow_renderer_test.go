@@ -396,6 +396,37 @@ func TestRenderDocTemplateFlowPaintsBorderOnTextContinuationFragments(t *testing
 	if count := bytes.Count(output.Bytes(), []byte(" re S")); count < layout.totalPages {
 		t.Fatalf("border drawing commands = %d, want at least one per page across %d pages", count, layout.totalPages)
 	}
+
+	// Per-side callout border (border-left + border-top) slices cleanly across pages:
+	// border-left appears on every page, border-top only on page 1, and canceled ctx aborts renderPlanWindow.
+	slicedLayout := newFlowTestLayout(t)
+	slicedLayout.PDF.SetCompression(false)
+	callout := textDiv(t, strings.Repeat("callout line\n", 80))
+	callout.SetAttribute("border-left", "3pt solid #059669")
+	callout.SetAttribute("border-top", "2pt solid #1d4ed8")
+	callout.SetAttribute("width", "260")
+	if err := RenderDocTemplateFlow(context.Background(), slicedLayout, []pdfdom.PDFElementNode{callout}); err != nil {
+		t.Fatalf("render sliced-border continuation: %v", err)
+	}
+	if slicedLayout.totalPages < 2 {
+		t.Fatalf("sliced-border page count = %d, want >= 2", slicedLayout.totalPages)
+	}
+	var slicedOut bytes.Buffer
+	if err := slicedLayout.PDF.Output(&slicedOut); err != nil {
+		t.Fatalf("output sliced PDF: %v", err)
+	}
+	// 1 border-top on page 1 + 1 border-left per page = totalPages + 1 line strokes (" l S").
+	wantLines := slicedLayout.totalPages + 1
+	if gotLines := bytes.Count(slicedOut.Bytes(), []byte(" l S")); gotLines != wantLines {
+		t.Fatalf("per-side continuation line strokes = %d, want %d", gotLines, wantLines)
+	}
+
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	engine := slicedLayout.newTextEngine(slicedLayout.PDF, nil)
+	if err := engine.renderPlanWindow(canceledCtx, &textPlan{}, 0, 0, 50, 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from renderPlanWindow, got %v", err)
+	}
 }
 
 func TestRenderDocTemplateFlowContinuationPersistsExactFinalCursor(t *testing.T) {
