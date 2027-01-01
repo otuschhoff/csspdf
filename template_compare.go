@@ -8,6 +8,7 @@ import (
 	htmltmpl "html/template"
 	"math"
 	"reflect"
+	"strconv"
 )
 
 func compareTemplateFuncs() htmltmpl.FuncMap {
@@ -155,7 +156,7 @@ func compareParsedNumbers(ln, rn parsedNumber) (int, bool) {
 		if math.IsNaN(ln.floatVal) || math.IsNaN(rn.floatVal) {
 			return 0, false
 		}
-		return compareFloat64(ln.floatVal, rn.floatVal), true
+		return cmp.Compare(ln.floatVal, rn.floatVal), true
 	}
 }
 
@@ -190,20 +191,12 @@ func parseJSONNumber(num json.Number) (parsedNumber, bool, error) {
 	if i, err := num.Int64(); err == nil {
 		return parsedNumber{intVal: i, floatVal: float64(i), isInt: true}, true, nil
 	}
+	if u, err := strconv.ParseUint(num.String(), 10, 64); err == nil {
+		return parsedNumber{uintVal: u, floatVal: float64(u), isUint: true}, true, nil
+	}
 	f, err := num.Float64()
 	if err != nil {
 		return parsedNumber{}, false, fmt.Errorf("invalid json.Number %q: %w", num.String(), err)
 	}
 	return parsedNumber{floatVal: f}, true, nil
-}
-
-func compareFloat64(a, b float64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	default:
-		return 0
-	}
 }

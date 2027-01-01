@@ -42,14 +42,14 @@ func TestTemplateCompareFunctions(t *testing.T) {
 	if _, err := templateLess("text", 1); err == nil {
 		t.Fatal("expected error comparing string and int")
 	}
-	if cmp := compareFloat64(1.0, 2.0); cmp != -1 {
-		t.Fatalf("compareFloat64(1, 2) = %d, want -1", cmp)
+	if order, ordered, err := compareOrdered(1.0, 2.0); err != nil || !ordered || order != -1 {
+		t.Fatalf("compareOrdered(1.0, 2.0) = (%d, %v, %v), want (-1, true, nil)", order, ordered, err)
 	}
-	if cmp := compareFloat64(2.0, 1.0); cmp != 1 {
-		t.Fatalf("compareFloat64(2, 1) = %d, want 1", cmp)
+	if order, ordered, err := compareOrdered(2.0, 1.0); err != nil || !ordered || order != 1 {
+		t.Fatalf("compareOrdered(2.0, 1.0) = (%d, %v, %v), want (1, true, nil)", order, ordered, err)
 	}
-	if cmp := compareFloat64(2.0, 2.0); cmp != 0 {
-		t.Fatalf("compareFloat64(2, 2) = %d, want 0", cmp)
+	if order, ordered, err := compareOrdered(2.0, 2.0); err != nil || !ordered || order != 0 {
+		t.Fatalf("compareOrdered(2.0, 2.0) = (%d, %v, %v), want (0, true, nil)", order, ordered, err)
 	}
 }
 
@@ -112,5 +112,15 @@ func TestTemplateCompareIEEE754NaNAndLargeUint64(t *testing.T) {
 	}
 	if gt, err := templateGreater(uint64(0), int64(-1)); err != nil || !gt {
 		t.Fatalf("templateGreater(uint64(0), -1) = %v, %v; want true, nil", gt, err)
+	}
+
+	// Large uint64 values encoded as json.Number must also keep exact 64-bit precision.
+	ja := json.Number("18446744073709551615")
+	jb := json.Number("18446744073709551614")
+	if eq, err := templateEqual(ja, jb); err != nil || eq {
+		t.Fatalf("templateEqual(json.Number MaxUint64, MaxUint64-1) = %v, %v; want false, nil", eq, err)
+	}
+	if gt, err := templateGreater(ja, jb); err != nil || !gt {
+		t.Fatalf("templateGreater(json.Number MaxUint64, MaxUint64-1) = %v, %v; want true, nil", gt, err)
 	}
 }
