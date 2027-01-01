@@ -31,28 +31,15 @@ func htmlBuildCreateTemplate(n *html.Node, options ParseOptions) (*ElemCreateTem
 	elem := NewElemCreateTemplate()
 	htmlSetAttrs(elem, n.Attr)
 	for _, child := range tmpl.ElemChildren(n) {
-		var content PDFElementNode
-		var err error
-		switch child.Data {
-		case tagDiv, "header", "footer":
-			content, err = htmlBuildSectionDiv(child, options)
-		case "p":
-			content, err = htmlBuildParagraph(child, nil, options)
-		case "h1", "h2", "h3":
-			content, err = htmlBuildHeadingWithInherited(child, nil, options)
-		case "table":
-			content, err = htmlBuildTable(child, options)
-		case tagImg:
-			content = htmlBuildImage(child)
-		case tagSVG:
-			content, err = htmlBuildSVG(child)
-		case tagUseTemplate:
-			content = htmlBuildUseTemplate(child)
-		default:
+		if child.Data == "create-template" {
 			continue
 		}
+		content, supported, err := htmlBuildRootElement(child, options)
 		if err != nil {
 			return nil, wrapHTMLNodeError(child, err)
+		}
+		if !supported {
+			continue
 		}
 		if err := elem.Add(content); err != nil {
 			return nil, wrapHTMLNodeError(child, err)

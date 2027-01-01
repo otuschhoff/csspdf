@@ -81,10 +81,14 @@ func runWithPanicRecovery(fn func() error) error {
 		fnErr = fn()
 	}()
 	if panicVal != nil {
+		cause := fmt.Errorf("unexpected panic during render: %v", panicVal)
+		if panicErr, ok := panicVal.(error); ok {
+			cause = fmt.Errorf("unexpected panic during render: %w", panicErr)
+		}
 		return &DiagnosticError{
 			Code:  DiagnosticLayout,
 			Stage: "panic",
-			Err:   fmt.Errorf("unexpected panic during render: %v", panicVal),
+			Err:   cause,
 		}
 	}
 	return fnErr
