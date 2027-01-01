@@ -142,10 +142,10 @@ func outputLayoutPDF(t *testing.T, layout *LayoutPDF) []byte {
 func validateAndExtractPDF(t *testing.T, pdfBytes []byte, wantPages int) []string {
 	t.Helper()
 	configuration := model.NewDefaultConfiguration()
-	if err := api.Validate(bytes.NewReader(pdfBytes), configuration); err != nil {
+	if err := api.Validate(t.Context(), bytes.NewReader(pdfBytes), configuration, nil); err != nil {
 		t.Fatalf("pdfcpu validation failed: %v", err)
 	}
-	pageCount, err := api.PageCount(bytes.NewReader(pdfBytes), configuration)
+	pageCount, err := api.PageCount(t.Context(), bytes.NewReader(pdfBytes), configuration)
 	if err != nil {
 		t.Fatalf("pdfcpu page count failed: %v", err)
 	}
@@ -153,7 +153,7 @@ func validateAndExtractPDF(t *testing.T, pdfBytes []byte, wantPages int) []strin
 		t.Fatalf("parsed page count = %d, want %d", pageCount, wantPages)
 	}
 	pages := make([]string, pageCount)
-	err = api.ExtractContent(bytes.NewReader(pdfBytes), nil, func(reader io.Reader, page int) error {
+	err = api.ExtractContent(t.Context(), bytes.NewReader(pdfBytes), nil, func(reader io.Reader, page int) error {
 		content, readErr := io.ReadAll(reader)
 		if readErr != nil {
 			return readErr
