@@ -2,6 +2,7 @@ package pdfdom
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 
@@ -10,11 +11,22 @@ import (
 	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 )
 
-func htmlBuildCurrencyValue(node *html.Node) (*ElemCurrencyValue, error) {
+func parseFiniteValueAttr(node *html.Node, tag string) (float64, error) {
 	raw := htmlAttrValWithFallback(node, "v", "value")
 	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+		if err != nil {
+			return 0, fmt.Errorf("<%s> invalid v=%q: %w", tag, raw, err)
+		}
+		return 0, fmt.Errorf("<%s> invalid non-finite v=%q", tag, raw)
+	}
+	return value, nil
+}
+
+func htmlBuildCurrencyValue(node *html.Node) (*ElemCurrencyValue, error) {
+	value, err := parseFiniteValueAttr(node, "currency-value")
 	if err != nil {
-		return nil, fmt.Errorf("<currency-value> invalid v=%q: %w", raw, err)
+		return nil, err
 	}
 	element := NewElemCurrencyValue(value)
 	copyValueElementAttributes(element, node, "value", "v")
@@ -28,10 +40,9 @@ func htmlBuildDateValue(node *html.Node) *ElemDateValue {
 }
 
 func htmlBuildDurationValue(node *html.Node) (*ElemDurationValue, error) {
-	raw := htmlAttrValWithFallback(node, "v", "value")
-	value, err := strconv.ParseFloat(raw, 64)
+	value, err := parseFiniteValueAttr(node, "duration-value")
 	if err != nil {
-		return nil, fmt.Errorf("<duration-value> invalid v=%q: %w", raw, err)
+		return nil, err
 	}
 	element := NewElemDurationValue(value)
 	copyValueElementAttributes(element, node, "value", "v")
@@ -39,10 +50,9 @@ func htmlBuildDurationValue(node *html.Node) (*ElemDurationValue, error) {
 }
 
 func htmlBuildManDaysValue(node *html.Node) (*ElemManDaysValue, error) {
-	raw := htmlAttrValWithFallback(node, "v", "value")
-	value, err := strconv.ParseFloat(raw, 64)
+	value, err := parseFiniteValueAttr(node, "man-days-value")
 	if err != nil {
-		return nil, fmt.Errorf("<man-days-value> invalid v=%q: %w", raw, err)
+		return nil, err
 	}
 	element := NewElemManDaysValue(value)
 	copyValueElementAttributes(element, node, "value", "v")
@@ -51,14 +61,10 @@ func htmlBuildManDaysValue(node *html.Node) (*ElemManDaysValue, error) {
 
 func copyValueElementAttributes(element PDFElementNode, node *html.Node, excluded ...string) {
 	for _, attribute := range node.Attr {
-		if !stringInList(attribute.Key, excluded) {
+		if !slices.Contains(excluded, attribute.Key) {
 			element.SetAttribute(htmlNormaliseAttrKey(attribute.Key), attribute.Val)
 		}
 	}
-}
-
-func stringInList(value string, candidates []string) bool {
-	return slices.Contains(candidates, value)
 }
 
 func htmlAttrValWithFallback(node *html.Node, primary, fallback string) string {

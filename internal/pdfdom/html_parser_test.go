@@ -628,3 +628,16 @@ func TestNormaliseTextAlign(t *testing.T) {
 		}
 	}
 }
+
+func TestParseHTMLDocFlow_RejectsNonFiniteValueElements(t *testing.T) {
+	for _, htmlStr := range []string{
+		`<div><currency-value v="NaN"></currency-value></div>`,
+		`<div><currency-value v="Inf"></currency-value></div>`,
+		`<div><duration-value v="-Inf"></duration-value></div>`,
+		`<div><man-days-value v="NaN"></man-days-value></div>`,
+	} {
+		if _, err := ParseHTMLDocFlow(htmlStr, ""); err == nil || !strings.Contains(err.Error(), "non-finite") {
+			t.Errorf("expected non-finite rejection for %q, got %v", htmlStr, err)
+		}
+	}
+}

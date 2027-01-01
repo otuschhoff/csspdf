@@ -1,10 +1,12 @@
 package csspdf
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	htmltmpl "html/template"
+	"math"
 	"reflect"
 )
 
@@ -44,43 +46,43 @@ func templateNotEqual(arg1, arg2 any) (bool, error) {
 }
 
 func templateLess(arg1, arg2 any) (bool, error) {
-	cmp, err := compareOrdered(arg1, arg2)
-	if err != nil {
+	order, ordered, err := compareOrdered(arg1, arg2)
+	if err != nil || !ordered {
 		return false, err
 	}
-	return cmp < 0, nil
+	return order < 0, nil
 }
 
 func templateLessOrEqual(arg1, arg2 any) (bool, error) {
-	cmp, err := compareOrdered(arg1, arg2)
-	if err != nil {
+	order, ordered, err := compareOrdered(arg1, arg2)
+	if err != nil || !ordered {
 		return false, err
 	}
-	return cmp <= 0, nil
+	return order <= 0, nil
 }
 
 func templateGreater(arg1, arg2 any) (bool, error) {
-	cmp, err := compareOrdered(arg1, arg2)
-	if err != nil {
+	order, ordered, err := compareOrdered(arg1, arg2)
+	if err != nil || !ordered {
 		return false, err
 	}
-	return cmp > 0, nil
+	return order > 0, nil
 }
 
 func templateGreaterOrEqual(arg1, arg2 any) (bool, error) {
-	cmp, err := compareOrdered(arg1, arg2)
-	if err != nil {
+	order, ordered, err := compareOrdered(arg1, arg2)
+	if err != nil || !ordered {
 		return false, err
 	}
-	return cmp >= 0, nil
+	return order >= 0, nil
 }
 
 func valuesEqual(left, right any) (bool, error) {
 	if left == nil || right == nil {
 		return left == right, nil
 	}
-	if cmp, ok, err := compareNumbers(left, right); ok || err != nil {
-		return cmp == 0, err
+	if order, ordered, ok, err := compareNumbers(left, right); ok || err != nil {
+		return ordered && order == 0, err
 	}
 	lv, rv := reflect.ValueOf(left), reflect.ValueOf(right)
 	if lv.Kind() == reflect.String && rv.Kind() == reflect.String {
@@ -95,50 +97,66 @@ func valuesEqual(left, right any) (bool, error) {
 	return false, fmt.Errorf("incompatible types for comparison: %T and %T", left, right)
 }
 
-func compareOrdered(left, right any) (int, error) {
-	if cmp, ok, err := compareNumbers(left, right); ok || err != nil {
-		return cmp, err
+// compareOrdered returns (order, ordered, err). When either operand is IEEE 754
+// NaN, ordered is false so all relational operators (<, <=, >, >=, ==) yield
+// false per IEEE 754 and Go's text/template contract.
+func compareOrdered(left, right any) (int, bool, error) {
+	if order, ordered, ok, err := compareNumbers(left, right); ok || err != nil {
+		return order, ordered, err
 	}
 	lv, rv := reflect.ValueOf(left), reflect.ValueOf(right)
 	if lv.IsValid() && rv.IsValid() && lv.Kind() == reflect.String && rv.Kind() == reflect.String {
-		return compareStrings(lv.String(), rv.String()), nil
+		return cmp.Compare(lv.String(), rv.String()), true, nil
 	}
-	return 0, fmt.Errorf("incompatible types for comparison: %T and %T", left, right)
-}
-
-func compareStrings(a, b string) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	default:
-		return 0
-	}
+	return 0, false, fmt.Errorf("incompatible types for comparison: %T and %T", left, right)
 }
 
 type parsedNumber struct {
 	intVal   int64
+	uintVal  uint64
 	floatVal float64
 	isInt    bool
+	isUint   bool
 }
 
-func compareNumbers(left, right any) (int, bool, error) {
+func compareNumbers(left, right any) (int, bool, bool, error) {
 	ln, lok, lerr := parseTemplateNumber(left)
 	if lerr != nil {
-		return 0, false, lerr
+		return 0, false, false, lerr
 	}
 	rn, rok, rerr := parseTemplateNumber(right)
 	if rerr != nil {
-		return 0, false, rerr
+		return 0, false, false, rerr
 	}
 	if !lok || !rok {
-		return 0, false, nil
+		return 0, false, false, nil
 	}
-	if ln.isInt && rn.isInt {
-		return compareInt64(ln.intVal, rn.intVal), true, nil
+	order, ordered := compareParsedNumbers(ln, rn)
+	return order, ordered, true, nil
+}
+
+func compareParsedNumbers(ln, rn parsedNumber) (int, bool) {
+	switch {
+	case ln.isInt && rn.isInt:
+		return cmp.Compare(ln.intVal, rn.intVal), true
+	case ln.isUint && rn.isUint:
+		return cmp.Compare(ln.uintVal, rn.uintVal), true
+	case ln.isInt && rn.isUint:
+		if ln.intVal < 0 {
+			return -1, true
+		}
+		return cmp.Compare(uint64(ln.intVal), rn.uintVal), true
+	case ln.isUint && rn.isInt:
+		if rn.intVal < 0 {
+			return 1, true
+		}
+		return cmp.Compare(ln.uintVal, uint64(rn.intVal)), true
+	default:
+		if math.IsNaN(ln.floatVal) || math.IsNaN(rn.floatVal) {
+			return 0, false
+		}
+		return compareFloat64(ln.floatVal, rn.floatVal), true
 	}
-	return compareFloat64(ln.floatVal, rn.floatVal), true, nil
 }
 
 func parseTemplateNumber(value any) (parsedNumber, bool, error) {
@@ -155,7 +173,7 @@ func parseTemplateNumber(value any) (parsedNumber, bool, error) {
 		return parsedNumber{intVal: v, floatVal: float64(v), isInt: true}, true, nil
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		v := rv.Uint()
-		return parsedNumber{floatVal: float64(v)}, true, nil
+		return parsedNumber{uintVal: v, floatVal: float64(v), isUint: true}, true, nil
 	case reflect.Float32, reflect.Float64:
 		return parsedNumber{floatVal: rv.Float()}, true, nil
 	case reflect.Invalid, reflect.Bool, reflect.Complex64, reflect.Complex128,
@@ -177,17 +195,6 @@ func parseJSONNumber(num json.Number) (parsedNumber, bool, error) {
 		return parsedNumber{}, false, fmt.Errorf("invalid json.Number %q: %w", num.String(), err)
 	}
 	return parsedNumber{floatVal: f}, true, nil
-}
-
-func compareInt64(a, b int64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	default:
-		return 0
-	}
 }
 
 func compareFloat64(a, b float64) int {

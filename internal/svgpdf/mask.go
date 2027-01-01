@@ -9,7 +9,7 @@ func parseMaskNode(node *Node) *Mask {
 		Children: node.Children,
 	}
 	if m.Units == "" {
-		m.Units = "objectBoundingBox"
+		m.Units = unitsObjectBoundingBox
 	}
 	x, hasX := parseGradientCoord(node.Attrs["x"])
 	y, hasY := parseGradientCoord(node.Attrs["y"])
@@ -34,7 +34,7 @@ func (r *renderer) applyMask(mask *Mask, refW, refH float64) {
 	if mask == nil {
 		return
 	}
-	if mask.HasRect && strings.EqualFold(mask.Units, "userSpaceOnUse") {
+	if mask.HasRect && strings.EqualFold(mask.Units, unitsUserSpaceOnUse) {
 		r.tpl.Rect(mask.X, mask.Y, mask.Width, mask.Height, "")
 		r.tpl.RawWriteStr("W n")
 	}

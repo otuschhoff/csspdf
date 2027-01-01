@@ -49,6 +49,7 @@ const (
 	threeDecimalMinorUnits = 3
 	thousandsGroupSize     = 3
 	minutesPerHour         = 60
+	isoSundayWeekday       = 7
 )
 
 func lookupCurrencyMinorUnits(code string) (int, bool) {
@@ -70,9 +71,33 @@ func New(i *i18n.I18n, currency string) *Formatter {
 	}
 }
 
+func (f *Formatter) locale() string {
+	if f == nil || f.i18n == nil {
+		return "en"
+	}
+	return strings.ToLower(strings.TrimSpace(f.i18n.Locale()))
+}
+
+func (f *Formatter) floatSeparator() string {
+	if f == nil || f.i18n == nil {
+		return "."
+	}
+	return f.i18n.FloatSeparator()
+}
+
+func (f *Formatter) kiloSeparator() string {
+	if f == nil || f.i18n == nil {
+		return ","
+	}
+	return f.i18n.KiloSeparator()
+}
+
 // FormatCurrency formats a float as currency with proper separators.
 func (f *Formatter) FormatCurrency(value float64) string {
-	currencyCode := strings.ToUpper(strings.TrimSpace(f.currency))
+	currencyCode := ""
+	if f != nil {
+		currencyCode = strings.ToUpper(strings.TrimSpace(f.currency))
+	}
 	if currencyCode == "" {
 		currencyCode = "EUR"
 	}
@@ -86,7 +111,7 @@ func (f *Formatter) FormatCurrency(value float64) string {
 		currency = displayCurrency("EUR")
 	}
 
-	if f.i18n.Locale() == "de" {
+	if f.locale() == "de" {
 		return result + " " + currency
 	}
 	return currency + " " + result
@@ -121,7 +146,7 @@ func (f *Formatter) FormatFloat(value float64, decimals int) string {
 	parts := strings.SplitN(rounded, ".", 2)
 	result := f.formatDigitsWithSeparator(parts[0])
 	if len(parts) == 2 {
-		result += f.i18n.FloatSeparator() + parts[1]
+		result += f.floatSeparator() + parts[1]
 	}
 	if value < 0 && !isFormattedZero(parts) {
 		result = "-" + result
@@ -130,7 +155,7 @@ func (f *Formatter) FormatFloat(value float64, decimals int) string {
 }
 
 func (f *Formatter) formatDigitsWithSeparator(str string) string {
-	sep := f.i18n.KiloSeparator()
+	sep := f.kiloSeparator()
 	length := len(str)
 
 	if length <= thousandsGroupSize {
@@ -166,7 +191,7 @@ func (f *Formatter) FormatDate(dateStr string, longFormat bool) string {
 	}
 
 	if longFormat {
-		if f.i18n.Locale() == "de" {
+		if f.locale() == "de" {
 			months := []string{
 				"", "Januar", "Februar", "M\u00e4rz", "April", "Mai", "Juni",
 				"Juli", "August", "September", "Oktober", "November", "Dezember",
@@ -176,16 +201,30 @@ func (f *Formatter) FormatDate(dateStr string, longFormat bool) string {
 		return date.Format("January 2, 2006")
 	}
 
-	if f.i18n.Locale() == "de" {
+	if f.locale() == "de" {
 		return date.Format("02.01.2006")
 	}
 	return date.Format("01/02/2006")
 }
 
-// FormatDuration formats hours as "HH:MM".
+// FormatDuration formats hours as "HH:MM", rounding to the nearest minute and
+// handling negative and non-finite inputs safely.
 func (f *Formatter) FormatDuration(hours float64) string {
-	h := int(hours)
-	m := int((hours - float64(h)) * minutesPerHour)
+	if math.IsNaN(hours) {
+		return "NaN"
+	}
+	if math.IsInf(hours, 1) {
+		return "+Inf"
+	}
+	if math.IsInf(hours, -1) {
+		return "-Inf"
+	}
+	totalMinutes := int(math.Round(math.Abs(hours) * minutesPerHour))
+	h := totalMinutes / minutesPerHour
+	m := totalMinutes % minutesPerHour
+	if hours < 0 && totalMinutes > 0 {
+		return fmt.Sprintf("-%d:%02d", h, m)
+	}
 	return fmt.Sprintf("%d:%02d", h, m)
 }
 
@@ -199,7 +238,7 @@ func (f *Formatter) FormatWorkWeek(dateStr string) string {
 	_, week := date.ISOWeek()
 	weekday := int(date.Weekday())
 	if weekday == 0 {
-		weekday = 7 // Sunday is 7 in ISO
+		weekday = isoSundayWeekday
 	}
 
 	return fmt.Sprintf("%d.%d", week, weekday)

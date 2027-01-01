@@ -54,3 +54,25 @@ func TestNewFromSourceRejectsInvalidLocaleLeaf(t *testing.T) {
 		t.Fatalf("expected contextual locale error, got %v", err)
 	}
 }
+
+func TestNewFromSourceFallsBackToLocaleSeparatorsAndSinglePassVars(t *testing.T) {
+	de, err := NewFromSource("de", map[string]any{
+		"msg": map[string]any{"de": "{{a}} and {{b}}"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if de.FloatSeparator() != "," || de.KiloSeparator() != "." {
+		t.Fatalf("de fallback separators = (%q, %q), want (\",\", \".\")", de.FloatSeparator(), de.KiloSeparator())
+	}
+	// Single-pass replacement prevents transitive expansion when a value contains "{{b}}".
+	got := de.TWithVars("msg", map[string]string{"a": "{{b}}", "b": "SECOND"})
+	if got != "{{b}} and SECOND" {
+		t.Fatalf("single-pass TWithVars = %q, want %q", got, "{{b}} and SECOND")
+	}
+
+	var nilInst *I18n
+	if nilInst.T("k") != "k" || nilInst.Locale() != "" || nilInst.FloatSeparator() != "." || nilInst.KiloSeparator() != "," || len(nilInst.TemplateData(nil)) != 0 {
+		t.Fatalf("nil *I18n returned unexpected values")
+	}
+}

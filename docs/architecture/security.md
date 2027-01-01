@@ -7,8 +7,10 @@ turn Go templates or in-process rendering into a hostile-code sandbox.
 
 `WithConfinedResourceRoot(root)` resolves file-backed sources, images, i18n,
 and fonts beneath one authorized root. Absolute paths, parent traversal,
-symlink escape, directories, and unsupported image/font files fail. Authorized
-files are read once and images/fonts are passed to gofpdf as bytes.
+symlink escape, leading/trailing whitespace, NUL bytes, directories, and
+unsupported image/font files fail. Authorized files are read once (with
+overflow-safe `math.MaxInt64` read guards) and images/fonts are passed to gofpdf
+as bytes.
 
 Legacy APIs use trusted host-file access for compatibility. Applications should
 use `WithTrustedFileAccess()` when that unrestricted policy is intentional.
@@ -29,12 +31,20 @@ Checks occur before preparation, while reading and expanding sources, between
 flow elements and pages, and before output. Custom functions and some backend
 operations are not preemptible; hard deadlines require process isolation.
 
-## CSS Parsing
+## CSS and SVG Parsing
 
 CSS tokens are validated before stylesheet preparation, support analysis, and
 page-settings parsing. A semicolon outside a declaration block or an at-rule
 terminator returns a CSS parse error instead of hanging the underlying parser.
 Quoted strings, comments, and valid at-rule terminators are unaffected.
+
+Inline `<svg>` parsing and rendering enforce `svgpdf.Limits` for element nodes,
+tree depth, `<style>` bytes, `<use>`/`<marker>` cycles and expansion count,
+`<pattern>` tile count, `<image>` bytes/pixels, and path/polygon/polyline
+command counts (`MaxPathCommands` bounds both `<path d="...">` and
+`<polygon>`/`<polyline>` `points` lists). Numeric template value elements
+(`<currency-value>`, `<duration-value>`, `<man-days-value>`) and CSS length
+parsers reject non-finite values (`NaN`, `±Inf`).
 
 ## PDF Inspection
 

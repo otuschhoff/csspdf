@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 )
 
 func (s TextSource) resolve(ctx context.Context, resolver ResourceResolver, maxBytes int64, label string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", fmt.Errorf("resolve %s source: %w", label, err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return "", fmt.Errorf("resolve %s source: %w", label, err)
+		}
 	}
 	if value, resolved, err := s.resolveInline(maxBytes, label); resolved {
 		return value, err
@@ -56,8 +59,10 @@ func (s JSONSource) decodeInto(target any, label string, disallowUnknownFields b
 }
 
 func (s JSONSource) decodeIntoContext(ctx context.Context, resolver ResourceResolver, maxBytes int64, target any, label string, disallowUnknownFields bool) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("decode %s JSON: %w", label, err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("decode %s JSON: %w", label, err)
+		}
 	}
 	if s.Object != nil {
 		return decodeJSONObject(s.Object, target, label, maxBytes, disallowUnknownFields)
@@ -114,8 +119,10 @@ func (s JSONSource) resolveJSONBytes(ctx context.Context, resolver ResourceResol
 }
 
 func readFSFile(ctx context.Context, sourceFS fs.FS, name string, maxBytes int64) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("read fs file %q: %w", name, err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read fs file %q: %w", name, err)
+		}
 	}
 	file, err := sourceFS.Open(name)
 	if err != nil {
@@ -123,7 +130,7 @@ func readFSFile(ctx context.Context, sourceFS fs.FS, name string, maxBytes int64
 	}
 	defer file.Close()
 	reader := io.Reader(file)
-	if maxBytes > 0 {
+	if maxBytes > 0 && maxBytes < math.MaxInt64 {
 		reader = io.LimitReader(file, maxBytes+1)
 	}
 	data, err := io.ReadAll(reader)
@@ -133,8 +140,10 @@ func readFSFile(ctx context.Context, sourceFS fs.FS, name string, maxBytes int64
 	if maxBytes > 0 && int64(len(data)) > maxBytes {
 		return nil, &LimitError{Resource: name, Limit: maxBytes, Actual: int64(len(data))}
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("read fs file %q: %w", name, err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read fs file %q: %w", name, err)
+		}
 	}
 	return data, nil
 }

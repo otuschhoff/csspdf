@@ -1,6 +1,9 @@
 package svgpdf
 
-import "math"
+import (
+	"fmt"
+	"math"
+)
 
 // bezierKappa is the standard 4-segment cubic Bezier approximation constant
 // for a 90-degree circular arc: 4*(sqrt(2)-1)/3.
@@ -22,9 +25,11 @@ func buildShapeSegments(node *Node, maxPathCmds int, refW, refH float64) ([]path
 	case "line":
 		return buildLineSegments(node, refW, refH), true, nil
 	case "polyline":
-		return buildPolySegments(node.Attrs["points"], false), true, nil
+		segs, err := buildPolySegments(node.Attrs["points"], false, maxPathCmds)
+		return segs, true, err
 	case "polygon":
-		return buildPolySegments(node.Attrs["points"], true), true, nil
+		segs, err := buildPolySegments(node.Attrs["points"], true, maxPathCmds)
+		return segs, true, err
 	default:
 		return nil, false, nil
 	}
@@ -120,12 +125,19 @@ func buildLineSegments(node *Node, refW, refH float64) []pathSegment {
 	}
 }
 
-func buildPolySegments(rawPoints string, closed bool) []pathSegment {
-	nums := parseNumberList(rawPoints)
-	nPairs := len(nums) / 2
-	if nPairs == 0 {
-		return nil
+func buildPolySegments(rawPoints string, closed bool, maxPathCmds int) ([]pathSegment, error) {
+	maxNums := 0
+	if maxPathCmds > 0 {
+		maxNums = maxPathCmds * 2
 	}
+	nums, exceeded := parseNumberListBounded(rawPoints, maxNums)
+	if exceeded {
+		return nil, fmt.Errorf("svg poly points limit exceeded: limit=%d", maxPathCmds)
+	}
+	if len(nums) < 2 {
+		return nil, nil
+	}
+	nPairs := len(nums) / 2
 	segs := make([]pathSegment, 0, nPairs+1)
 	segs = append(segs, pathSegment{kind: segMove, x: nums[0], y: nums[1]})
 	for i := 1; i < nPairs; i++ {
@@ -134,7 +146,7 @@ func buildPolySegments(rawPoints string, closed bool) []pathSegment {
 	if closed {
 		segs = append(segs, pathSegment{kind: segClose})
 	}
-	return segs
+	return segs, nil
 }
 
 // segmentsBounds returns a conservative bounding box for a slice of path

@@ -25,35 +25,35 @@ const (
 func runDOMParse(program string, args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
 		printDOMParseUsage(stderr, program)
-		return 2
+		return exitUsage
 	}
 	if isHelpArgument(args[0]) {
 		printDOMParseUsage(stdout, program)
-		return 0
+		return exitOK
 	}
 
 	input := args[0]
 	tmpl, err := template.ParseFiles(input)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error parsing template %q: %v\n", input, err)
-		return 1
+		return exitError
 	}
 
 	var rendered bytes.Buffer
 	if err = tmpl.Execute(&rendered, nil); err != nil {
 		fmt.Fprintf(stderr, "Error executing template %q: %v\n", input, err)
-		return 1
+		return exitError
 	}
 
 	doc, err := html.Parse(&rendered)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error parsing rendered DOM %q: %v\n", input, err)
-		return 1
+		return exitError
 	}
 
 	fmt.Fprintf(stdout, "%sDOM%s %s(%s)%s\n", colorType, colorReset, colorDim, input, colorReset)
 	printNode(stdout, doc, 0)
-	return 0
+	return exitOK
 }
 
 func printDOMParseUsage(w io.Writer, program string) {

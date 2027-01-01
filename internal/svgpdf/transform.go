@@ -185,6 +185,13 @@ func buildRotateOp(args []float64) (Matrix, bool) {
 
 // parseNumberList extracts whitespace- or comma-separated floating-point numbers.
 func parseNumberList(raw string) []float64 {
+	nums, _ := parseNumberListBounded(raw, 0)
+	return nums
+}
+
+// parseNumberListBounded extracts floating-point numbers up to maxCount
+// (unbounded when maxCount <= 0), reporting exceeded=true if more tokens exist.
+func parseNumberListBounded(raw string, maxCount int) ([]float64, bool) {
 	out := make([]float64, 0, 8)
 	i := 0
 	for i < len(raw) {
@@ -197,10 +204,13 @@ func parseNumberList(raw string) []float64 {
 			i++
 			continue
 		}
+		if maxCount > 0 && len(out) >= maxCount {
+			return nil, true
+		}
 		out = append(out, num)
 		i = next
 	}
-	return out
+	return out, false
 }
 
 func skipSeparators(s string, i int) int {
