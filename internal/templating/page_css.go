@@ -250,7 +250,7 @@ func (value *pageSizeValue) consume(part string, defaults PageSettings, parseLen
 	return nil
 }
 
-func (value pageSizeValue) resolve(raw string) (float64, float64, error) {
+func (value *pageSizeValue) resolve(raw string) (float64, float64, error) {
 	if value.width == 0 || value.height == 0 {
 		if len(value.lengths) != 2 {
 			return 0, 0, fmt.Errorf("@page size %q must be a known page name or two lengths", raw)

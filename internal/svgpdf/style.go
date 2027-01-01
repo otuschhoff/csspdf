@@ -45,8 +45,8 @@ func defaultRenderStyle() renderStyle {
 	}
 }
 
-func inheritStyle(parent renderStyle, node *Node, refSize float64) renderStyle {
-	s := parent
+func inheritStyle(parent *renderStyle, node *Node, refSize float64) renderStyle {
+	s := *parent
 	s.opacity = parent.opacity
 	if raw := node.prop("opacity"); raw != "" {
 		if a, ok := parseAlphaValue(raw); ok {

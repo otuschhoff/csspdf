@@ -10,7 +10,7 @@ type pathSample struct {
 	dist float64
 }
 
-func (r *renderer) renderTextPath(node *Node, style renderStyle, refW, refH float64) {
+func (r *renderer) renderTextPath(node *Node, style *renderStyle, refW, refH float64) {
 	samples, ok := r.resolveTextPathSamples(node, refW, refH)
 	if !ok {
 		return

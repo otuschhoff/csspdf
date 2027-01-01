@@ -19,7 +19,9 @@ const (
 	cssPropMarginLeft   = "margin-left"
 )
 
-type CSSSupportDiagnostic struct {
+// CSSSupportDiagnostic reports an unsupported CSS property encountered during
+// static stylesheet analysis. It implements error for diagnostic formatting.
+type CSSSupportDiagnostic struct { //nolint:errname // exported public API diagnostic value type; renaming would break compatibility
 	Code     string
 	Property string
 	Selector string

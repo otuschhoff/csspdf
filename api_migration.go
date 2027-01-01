@@ -18,7 +18,7 @@ func LegacyCSSSourceAsLayer(source TextSource, layerName string) CSSLayerInput {
 // MigrateAssetInputLegacyCSSToSingleLayer converts AssetInput.CSS into one
 // CSSLayers entry and clears AssetInput.CSS. If CSS is not set, input is
 // returned unchanged.
-func MigrateAssetInputLegacyCSSToSingleLayer(in AssetInput, layerName string) AssetInput {
+func MigrateAssetInputLegacyCSSToSingleLayer(in AssetInput, layerName string) AssetInput { //nolint:gocritic // public API value parameter preserved for compatibility
 	if !in.CSS.IsSet() {
 		return in
 	}

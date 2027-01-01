@@ -52,6 +52,7 @@ type LayoutPDF struct {
 	namedTemplates        map[string]gofpdf.Template
 	maxPages              int
 	svgLimits             svgpdf.Limits
+	svgDocCache           *SVGDocCache
 }
 
 type layoutPageAssets struct {
@@ -73,11 +74,10 @@ func NewLayoutPDFWithOptions(ctx context.Context, defaultPage, firstPage templat
 	if err := validatePageSettings("first page", firstPage); err != nil {
 		return nil, err
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("initialize PDF layout: %w", err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("initialize PDF layout: %w", err)
+		}
 	}
 	pdf := gofpdf.New("P", "pt", "A4", "")
 	pdf.SetCatalogSort(true)
@@ -125,12 +125,14 @@ func NewLayoutPDFWithOptions(ctx context.Context, defaultPage, firstPage templat
 		templateFactories: normalizedTemplateFactories(options.TemplateFactories),
 		maxPages:          options.MaxPages,
 		svgLimits:         options.SVGLimits,
+		svgDocCache:       options.SVGDocCache,
 	}, nil
 }
 
 func (l *LayoutPDF) newTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
 	engine := NewPDFTextEngine(pdf, i18n)
 	engine.SetSVGLimits(l.svgLimits)
+	engine.SetSharedSVGDocCache(l.svgDocCache)
 	engine.SetValueFormatter(l.Formatter)
 	engine.SetImageSearchDirs(l.imageSearchDirs)
 	engine.SetImageLoader(l.imageLoader)

@@ -10,32 +10,11 @@ func effectiveTemplateHTML(assets Assets) (string, error) {
 }
 
 func composeTemplateHTML(layers []HTMLLayer, legacyHTML string) (string, error) {
-	var b strings.Builder
-
-	appendPart := func(html string) {
-		trimmed := strings.TrimSpace(html)
-		if trimmed == "" {
-			return
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(trimmed)
-		if !strings.HasSuffix(trimmed, "\n") {
-			b.WriteString("\n")
-		}
-	}
-
+	parts := make([]string, 0, len(layers))
 	for _, layer := range layers {
-		appendPart(layer.HTML)
+		parts = append(parts, layer.HTML)
 	}
-	appendPart(legacyHTML)
-
-	composed := strings.TrimSpace(b.String())
-	if composed == "" {
-		return "", errors.New("template HTML must not be empty")
-	}
-	return composed, nil
+	return composeTemplateParts(parts, legacyHTML, "HTML")
 }
 
 func effectiveTemplateCSS(assets Assets) (string, error) {
@@ -43,30 +22,38 @@ func effectiveTemplateCSS(assets Assets) (string, error) {
 }
 
 func composeTemplateCSS(layers []CSSLayer, legacyCSS string) (string, error) {
+	parts := make([]string, 0, len(layers))
+	for _, layer := range layers {
+		parts = append(parts, layer.CSS)
+	}
+	return composeTemplateParts(parts, legacyCSS, "CSS")
+}
+
+func composeTemplateParts(parts []string, legacy, kind string) (string, error) {
 	var b strings.Builder
 
-	appendPart := func(css string) {
-		trimmed := strings.TrimSpace(css)
+	appendPart := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
 		if trimmed == "" {
 			return
 		}
 		if b.Len() > 0 {
-			b.WriteString("\n")
+			b.WriteByte('\n')
 		}
 		b.WriteString(trimmed)
 		if !strings.HasSuffix(trimmed, "\n") {
-			b.WriteString("\n")
+			b.WriteByte('\n')
 		}
 	}
 
-	for _, layer := range layers {
-		appendPart(layer.CSS)
+	for _, part := range parts {
+		appendPart(part)
 	}
-	appendPart(legacyCSS)
+	appendPart(legacy)
 
 	composed := strings.TrimSpace(b.String())
 	if composed == "" {
-		return "", errors.New("template CSS must not be empty")
+		return "", errors.New("template " + kind + " must not be empty")
 	}
 	return composed, nil
 }

@@ -81,7 +81,7 @@ func mergePatternParent(dst, src *Pattern) {
 	mergeOptionalFloat(&dst.Height, &dst.HasHeight, src.Height, src.HasHeight)
 }
 
-func (r *renderer) fillWithPattern(segs []pathSegment, patID string, style renderStyle, depth int) error {
+func (r *renderer) fillWithPattern(segs []pathSegment, patID string, style *renderStyle, depth int) error {
 	pat, ok := r.doc.resolvePattern(patID)
 	if !ok || len(pat.Children) == 0 {
 		return nil
@@ -122,7 +122,7 @@ func resolvePatternTile(pat *Pattern, bounds Rect) (float64, float64, float64, f
 		pat.Height * bounds.height()
 }
 
-func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, tileW, tileH float64, style renderStyle, depth int) error {
+func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, tileW, tileH float64, style *renderStyle, depth int) error {
 	startCol := int(math.Floor((bounds.MinX - tileX) / tileW))
 	endCol := int(math.Ceil((bounds.MaxX - tileX) / tileW))
 	startRow := int(math.Floor((bounds.MinY - tileY) / tileH))
@@ -156,7 +156,7 @@ func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, t
 			}
 			ox := tileX + float64(col)*tileW
 			oy := tileY + float64(row)*tileH
-			if err := r.renderSingleTile(pat.Children, ox, oy, tileW, tileH, contentTransform, tileStyle, refW, refH, depth); err != nil {
+			if err := r.renderSingleTile(pat.Children, ox, oy, tileW, tileH, contentTransform, &tileStyle, refW, refH, depth); err != nil {
 				return err
 			}
 		}
@@ -164,7 +164,7 @@ func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, t
 	return nil
 }
 
-func (r *renderer) renderSingleTile(children []*Node, ox, oy, tileW, tileH float64, contentTransform Matrix, tileStyle renderStyle, refW, refH float64, depth int) error {
+func (r *renderer) renderSingleTile(children []*Node, ox, oy, tileW, tileH float64, contentTransform Matrix, tileStyle *renderStyle, refW, refH float64, depth int) error {
 	r.tpl.ClipRect(ox, oy, tileW, tileH, false)
 	defer r.tpl.ClipEnd()
 

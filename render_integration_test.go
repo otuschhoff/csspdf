@@ -286,7 +286,7 @@ func TestTransformGenericSection_InjectsImplicitPageObject(t *testing.T) {
 			IncludeSource: true,
 		},
 	}
-	payload, err := transformGenericSection(context.Background(), section, transformContext{
+	payload, err := transformGenericSection(context.Background(), section, &transformContext{
 		Layout: layout,
 		Source: map[string]any{"locale": "en"},
 		Page:   2,

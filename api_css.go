@@ -11,7 +11,9 @@ const UnsupportedCSSPropertyCode = templateload.UnsupportedCSSPropertyCode
 
 // CSSSupportDiagnostic describes a syntactically valid CSS declaration that
 // the renderer intentionally ignores.
-type CSSSupportDiagnostic = templateload.CSSSupportDiagnostic
+// CSSSupportDiagnostic reports an unsupported CSS property encountered during
+// static stylesheet analysis.
+type CSSSupportDiagnostic = templateload.CSSSupportDiagnostic //nolint:errname // exported public API alias; renaming would break compatibility
 
 // SupportedCSSProperties returns the stable mapped CSS property set.
 func SupportedCSSProperties() []string {

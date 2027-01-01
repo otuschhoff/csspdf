@@ -28,17 +28,18 @@ type CompiledAssets struct {
 	firstPage         templateload.PageSettings
 	marginBoxes       []templateload.PageMarginBoxRule
 	pageNumberDefined bool
+	svgDocCache       *pdfrender.SVGDocCache
 }
 
 // CompileAssets compiles HTML templates, CSS rules, @page settings, i18n, and
 // fonts once for concurrent reuse.
-func CompileAssets(input RenderInput) (*CompiledAssets, error) {
+func CompileAssets(input RenderInput) (*CompiledAssets, error) { //nolint:gocritic // public API value parameter preserved for compatibility
 	return CompileAssetsContext(context.Background(), input)
 }
 
 // CompileAssetsContext compiles HTML templates, CSS rules, @page settings,
 // i18n, and fonts once with cancellation support for concurrent reuse.
-func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAssets, error) {
+func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAssets, error) { //nolint:gocritic // public API value parameter preserved for compatibility
 	if ctx == nil {
 		return nil, errors.New("compile context is required")
 	}
@@ -52,7 +53,7 @@ func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAsse
 	var compiled *CompiledAssets
 	if recErr := runWithPanicRecovery(func() error {
 		var buildErr error
-		compiled, buildErr = compileAssetsInternal(ctx, input, limits)
+		compiled, buildErr = compileAssetsInternal(ctx, &input, limits)
 		return buildErr
 	}); recErr != nil {
 		return nil, recErr
@@ -60,8 +61,8 @@ func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAsse
 	return compiled, nil
 }
 
-func compileAssetsInternal(ctx context.Context, input RenderInput, limits RenderLimits) (*CompiledAssets, error) {
-	builder := &artifactBuilder{input: input, limits: limits, warnf: warningFunc(input)}
+func compileAssetsInternal(ctx context.Context, input *RenderInput, limits RenderLimits) (*CompiledAssets, error) {
+	builder := &artifactBuilder{input: *input, limits: limits, warnf: warningFunc(input)}
 	assets, err := builder.prepareAssets(ctx)
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
@@ -93,7 +94,7 @@ func compileAssetsInternal(ctx context.Context, input RenderInput, limits Render
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
 	}
 	return &CompiledAssets{
-		input:             input,
+		input:             *input,
 		limits:            limits,
 		assets:            assets,
 		prepared:          prepared,
@@ -103,6 +104,7 @@ func compileAssetsInternal(ctx context.Context, input RenderInput, limits Render
 		firstPage:         firstPage,
 		marginBoxes:       templateload.ParsePageMarginBoxes(assets.CSS),
 		pageNumberDefined: isPageNumberTemplateDefined(assets),
+		svgDocCache:       pdfrender.NewSVGDocCache(0),
 	}, nil
 }
 
@@ -151,9 +153,9 @@ func (c *CompiledAssets) RenderToBytesContext(ctx context.Context, sourceData an
 func (c *CompiledAssets) buildArtifact(ctx context.Context, sourceData any) (*renderArtifact, error) {
 	input := c.input
 	input.SourceData = sourceData
-	builder := &artifactBuilder{input: input, limits: c.limits, warnf: warningFunc(input)}
+	builder := &artifactBuilder{input: input, limits: c.limits, warnf: warningFunc(&input)}
 
-	layout, err := newRenderLayout(ctx, input, c.limits, c.defaultPage, c.firstPage, c.i18n, c.fonts)
+	layout, err := newRenderLayout(ctx, &input, c.limits, c.defaultPage, c.firstPage, c.i18n, c.fonts, c.svgDocCache)
 	if err != nil {
 		return nil, err
 	}

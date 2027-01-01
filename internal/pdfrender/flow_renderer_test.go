@@ -217,10 +217,10 @@ func newFlowTestLayout(t *testing.T) *LayoutPDF {
 	return layout
 }
 
-func textDiv(t testing.TB, text string) *pdfdom.ElemDiv {
-	t.Helper()
+func textDiv(tb testing.TB, text string) *pdfdom.ElemDiv {
+	tb.Helper()
 	div := pdfdom.NewElemDiv()
-	mustAddNode(t, div, &pdfdom.PDFTextNode{Text: text})
+	mustAddNode(tb, div, &pdfdom.PDFTextNode{Text: text})
 	return div
 }
 
@@ -393,29 +393,29 @@ func TestRenderDocTemplateFlowContinuationPersistsExactFinalCursor(t *testing.T)
 	}
 }
 
-func paginationTestTable(t testing.TB, rowHeights []float64) *pdfdom.ElemTable {
-	t.Helper()
-	return paginationTestTableWithHeader(t, rowHeights, true)
+func paginationTestTable(tb testing.TB, rowHeights []float64) *pdfdom.ElemTable {
+	tb.Helper()
+	return paginationTestTableWithHeader(tb, rowHeights, true)
 }
 
-func paginationTestTableWithHeader(t testing.TB, rowHeights []float64, includeHeader bool) *pdfdom.ElemTable {
-	t.Helper()
+func paginationTestTableWithHeader(tb testing.TB, rowHeights []float64, includeHeader bool) *pdfdom.ElemTable {
+	tb.Helper()
 	table := pdfdom.NewElemTable()
 	table.SetAttribute("width", "260")
 	table.SetAttribute("padding", "2")
 	table.SetAttribute("rowHeightMin", "14")
 	columns := pdfdom.NewElemColgroup()
-	mustAddNode(t, columns, pdfdom.NewElemCol().SetAttribute("width", "80"))
-	mustAddNode(t, columns, pdfdom.NewElemCol().SetAttribute("width", "180"))
-	mustAddNode(t, table, columns)
+	mustAddNode(tb, columns, pdfdom.NewElemCol().SetAttribute("width", "80"))
+	mustAddNode(tb, columns, pdfdom.NewElemCol().SetAttribute("width", "180"))
+	mustAddNode(tb, table, columns)
 
 	if includeHeader {
 		header := pdfdom.NewElemThead()
 		headerRow := pdfdom.NewElemTr()
-		mustAddNode(t, headerRow, mustAddNode(t, pdfdom.NewElemTh(), &pdfdom.PDFTextNode{Text: "HEADER"}))
-		mustAddNode(t, headerRow, mustAddNode(t, pdfdom.NewElemTh(), &pdfdom.PDFTextNode{Text: "VALUE"}))
-		mustAddNode(t, header, headerRow)
-		mustAddNode(t, table, header)
+		mustAddNode(tb, headerRow, mustAddNode(tb, pdfdom.NewElemTh(), &pdfdom.PDFTextNode{Text: "HEADER"}))
+		mustAddNode(tb, headerRow, mustAddNode(tb, pdfdom.NewElemTh(), &pdfdom.PDFTextNode{Text: "VALUE"}))
+		mustAddNode(tb, header, headerRow)
+		mustAddNode(tb, table, header)
 	}
 
 	body := pdfdom.NewElemTbody()
@@ -424,11 +424,11 @@ func paginationTestTableWithHeader(t testing.TB, rowHeights []float64, includeHe
 		if height > 0 {
 			rowElem.SetAttribute("height", fmt.Sprintf("%.2f", height))
 		}
-		mustAddNode(t, rowElem, mustAddNode(t, pdfdom.NewElemTd(), &pdfdom.PDFTextNode{Text: fmt.Sprintf("ROW-%03d", row)}))
-		mustAddNode(t, rowElem, mustAddNode(t, pdfdom.NewElemTd(), &pdfdom.PDFTextNode{Text: "value"}))
-		mustAddNode(t, body, rowElem)
+		mustAddNode(tb, rowElem, mustAddNode(tb, pdfdom.NewElemTd(), &pdfdom.PDFTextNode{Text: fmt.Sprintf("ROW-%03d", row)}))
+		mustAddNode(tb, rowElem, mustAddNode(tb, pdfdom.NewElemTd(), &pdfdom.PDFTextNode{Text: "value"}))
+		mustAddNode(tb, body, rowElem)
 	}
-	mustAddNode(t, table, body)
+	mustAddNode(tb, table, body)
 	return table
 }
 

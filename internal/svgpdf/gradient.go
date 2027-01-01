@@ -98,7 +98,7 @@ func buildColorStops(stops []GradientStop) []gofpdf.ColorStop {
 	return out
 }
 
-func (r *renderer) fillWithGradient(segs []pathSegment, gradID string, style renderStyle) {
+func (r *renderer) fillWithGradient(segs []pathSegment, gradID string, style *renderStyle) {
 	grad, ok := r.doc.resolveGradient(gradID)
 	if !ok || len(grad.Stops) == 0 {
 		return

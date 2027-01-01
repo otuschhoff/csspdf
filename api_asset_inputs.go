@@ -29,26 +29,10 @@ func (l HTMLLayerInput) Resolve(index int) (HTMLLayer, bool, error) {
 }
 
 func (l HTMLLayerInput) resolve(ctx context.Context, resolver ResourceResolver, maxBytes int64, index int) (HTMLLayer, bool, error) {
-	name := strings.TrimSpace(l.Name)
-	if name == "" {
-		name = fmt.Sprintf("layer-%d", index+1)
+	name, html, skipped, err := resolveLayerSource(ctx, resolver, maxBytes, index, "HTML", l.Name, l.Source, l.Optional)
+	if err != nil || skipped {
+		return HTMLLayer{}, skipped, err
 	}
-
-	if !l.Source.IsSet() {
-		if l.Optional {
-			return HTMLLayer{}, true, nil
-		}
-		return HTMLLayer{}, false, fmt.Errorf("missing template HTML layer source for %q", name)
-	}
-
-	html, err := l.Source.resolve(ctx, resolver, maxBytes, fmt.Sprintf("template HTML layer %q", name))
-	if err != nil {
-		if l.Optional && errors.Is(err, os.ErrNotExist) {
-			return HTMLLayer{}, true, nil
-		}
-		return HTMLLayer{}, false, err
-	}
-
 	return HTMLLayer{Name: name, HTML: html, Optional: l.Optional}, false, nil
 }
 
@@ -58,27 +42,32 @@ func (l CSSLayerInput) Resolve(index int) (CSSLayer, bool, error) {
 }
 
 func (l CSSLayerInput) resolve(ctx context.Context, resolver ResourceResolver, maxBytes int64, index int) (CSSLayer, bool, error) {
-	name := strings.TrimSpace(l.Name)
+	name, cssText, skipped, err := resolveLayerSource(ctx, resolver, maxBytes, index, "CSS", l.Name, l.Source, l.Optional)
+	if err != nil || skipped {
+		return CSSLayer{}, skipped, err
+	}
+	return CSSLayer{Name: name, CSS: cssText, Optional: l.Optional}, false, nil
+}
+
+func resolveLayerSource(ctx context.Context, resolver ResourceResolver, maxBytes int64, index int, kind, rawName string, source TextSource, optional bool) (string, string, bool, error) {
+	name := strings.TrimSpace(rawName)
 	if name == "" {
 		name = fmt.Sprintf("layer-%d", index+1)
 	}
-
-	if !l.Source.IsSet() {
-		if l.Optional {
-			return CSSLayer{}, true, nil
+	if !source.IsSet() {
+		if optional {
+			return "", "", true, nil
 		}
-		return CSSLayer{}, false, fmt.Errorf("missing template CSS layer source for %q", name)
+		return "", "", false, fmt.Errorf("missing template %s layer source for %q", kind, name)
 	}
-
-	cssText, err := l.Source.resolve(ctx, resolver, maxBytes, fmt.Sprintf("template CSS layer %q", name))
+	content, err := source.resolve(ctx, resolver, maxBytes, fmt.Sprintf("template %s layer %q", kind, name))
 	if err != nil {
-		if l.Optional && errors.Is(err, os.ErrNotExist) {
-			return CSSLayer{}, true, nil
+		if optional && errors.Is(err, os.ErrNotExist) {
+			return "", "", true, nil
 		}
-		return CSSLayer{}, false, err
+		return "", "", false, err
 	}
-
-	return CSSLayer{Name: name, CSS: cssText, Optional: l.Optional}, false, nil
+	return name, content, false, nil
 }
 
 // AssetInput resolves all render assets from flexible sources.
@@ -99,7 +88,7 @@ type AssetInput struct {
 //   - doc.css
 //   - flow.json
 //   - data.json
-func (in AssetInput) ResolveWithBaseDir(baseDir string) (Assets, error) {
+func (in AssetInput) ResolveWithBaseDir(baseDir string) (Assets, error) { //nolint:gocritic // public API value receiver preserved for compatibility
 	baseDir = filepath.Clean(baseDir)
 	flowPath := filepath.Join(baseDir, "flow.json")
 	flowSource := JSONSource{}
@@ -148,11 +137,11 @@ func optionalFileTextSource(path string) TextSource {
 }
 
 // ResolveAssets resolves all configured asset sources into an Assets value.
-func (in AssetInput) ResolveAssets() (Assets, error) {
-	return in.resolveAssetsContext(context.Background(), TrustedFileResolver{}, 0)
+func (in AssetInput) ResolveAssets() (Assets, error) { //nolint:gocritic // public API value receiver preserved for compatibility
+	return resolveAssetInputContext(context.Background(), &in, TrustedFileResolver{}, 0)
 }
 
-func (in AssetInput) resolveAssetsContext(ctx context.Context, resolver ResourceResolver, maxBytes int64) (Assets, error) {
+func resolveAssetInputContext(ctx context.Context, in *AssetInput, resolver ResourceResolver, maxBytes int64) (Assets, error) {
 	return (&assetInputResolver{resolver: resolver, maxBytes: maxBytes}).resolve(ctx, in)
 }
 

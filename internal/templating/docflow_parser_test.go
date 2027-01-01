@@ -221,3 +221,49 @@ body { color: #111; }
 		t.Fatalf("unexpected @page diagnostics: %#v", badDiags)
 	}
 }
+
+func TestSupportedCSSPropertiesParityWithParserAndAnalyzer(t *testing.T) {
+	props := SupportedCSSProperties()
+	if len(props) == 0 {
+		t.Fatal("SupportedCSSProperties returned empty list")
+	}
+	if !slices.IsSorted(props) {
+		t.Fatalf("SupportedCSSProperties must remain sorted: %v", props)
+	}
+
+	sampleValues := map[string]string{
+		"display":     "flex",
+		"font-weight": "bold",
+	}
+	seen := make(map[string]struct{}, len(props))
+	var cssBuilder strings.Builder
+	cssBuilder.WriteString(".all-props { ")
+	for _, prop := range props {
+		if _, dup := seen[prop]; dup {
+			t.Fatalf("duplicate property %q in SupportedCSSProperties", prop)
+		}
+		seen[prop] = struct{}{}
+
+		val := sampleValues[prop]
+		if val == "" {
+			val = "10pt"
+		}
+		attr, mappedVal, ok := CSSDeclarationToAttr(&css.Declaration{Property: prop, Value: val})
+		if !ok || attr == "" || mappedVal == "" {
+			t.Errorf("SupportedCSSProperties entry %q is not mapped by CSSDeclarationToAttr", prop)
+		}
+		cssBuilder.WriteString(prop)
+		cssBuilder.WriteString(": ")
+		cssBuilder.WriteString(val)
+		cssBuilder.WriteString("; ")
+	}
+	cssBuilder.WriteString("}")
+
+	diags, err := AnalyzeCSSSupport(cssBuilder.String())
+	if err != nil {
+		t.Fatalf("AnalyzeCSSSupport failed for all supported properties: %v", err)
+	}
+	if len(diags) != 0 {
+		t.Fatalf("SupportedCSSProperties produced unexpected CSS001 diagnostics: %+v", diags)
+	}
+}

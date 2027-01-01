@@ -152,7 +152,11 @@ func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, boo
 	case tagSpan, tagDiv, "p":
 		built, err = htmlBuildSpan(node, options)
 	case "ul":
-		built, err = htmlBuildUnorderedList(node, options)
+		listNode, ok, listErr := htmlBuildUnorderedList(node, options)
+		if listErr != nil || !ok {
+			return nil, false, listErr
+		}
+		return listNode, true, nil
 	default:
 		return nil, false, nil
 	}
@@ -162,7 +166,7 @@ func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, boo
 	return built, true, nil
 }
 
-func htmlBuildUnorderedList(node *html.Node, options ParseOptions) (*PDFTextNode, error) {
+func htmlBuildUnorderedList(node *html.Node, options ParseOptions) (*PDFTextNode, bool, error) {
 	items := make([]string, 0)
 	var itemStyle *PDFTextStyle
 	for _, child := range tmpl.ElemChildren(node) {
@@ -171,7 +175,7 @@ func htmlBuildUnorderedList(node *html.Node, options ParseOptions) (*PDFTextNode
 		}
 		text, style, err := htmlListItem(child, options)
 		if err != nil {
-			return nil, wrapHTMLNodeError(child, err)
+			return nil, false, wrapHTMLNodeError(child, err)
 		}
 		if text == "" {
 			continue
@@ -182,9 +186,9 @@ func htmlBuildUnorderedList(node *html.Node, options ParseOptions) (*PDFTextNode
 		items = append(items, "• "+text)
 	}
 	if len(items) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
-	return &PDFTextNode{Text: strings.Join(items, "\n"), Style: itemStyle}, nil
+	return &PDFTextNode{Text: strings.Join(items, "\n"), Style: itemStyle}, true, nil
 }
 
 func htmlListItem(node *html.Node, options ParseOptions) (string, *PDFTextStyle, error) {

@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func resolveImageSearchDirs(input RenderInput) []string {
+func resolveImageSearchDirs(input *RenderInput) []string {
 	baseDir := strings.TrimSpace(input.AssetBaseDir)
 	if baseDir == "" {
 		return nil

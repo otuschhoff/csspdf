@@ -129,3 +129,45 @@ func TestTextEngineLayoutAndRenderSVG(t *testing.T) {
 		t.Fatal("expected Form XObject in PDF output")
 	}
 }
+
+func TestSVGDocCacheBoundedAndNilSafe(t *testing.T) {
+	t.Parallel()
+
+	var nilCache *SVGDocCache
+	if doc, ok := nilCache.Get("k"); doc != nil || ok || nilCache.Len() != 0 {
+		t.Fatalf("nil SVGDocCache returned unexpected state")
+	}
+	nilCache.Put("k", nil)
+
+	cache := NewSVGDocCache(1)
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	e1 := NewPDFTextEngine(pdf, nil)
+	e1.SetSharedSVGDocCache(cache)
+
+	svg1 := `<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`
+	svg2 := `<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>`
+	doc1, err := e1.parseSVGCached(svg1)
+	if err != nil {
+		t.Fatalf("parseSVGCached(svg1) failed: %v", err)
+	}
+	if cache.Len() != 1 {
+		t.Fatalf("cache.Len() = %d, want 1", cache.Len())
+	}
+
+	// Second engine reuses cached pointer without re-parsing.
+	e2 := NewPDFTextEngine(pdf, nil)
+	e2.SetSharedSVGDocCache(cache)
+	doc1Reused, err := e2.parseSVGCached(svg1)
+	if err != nil || doc1Reused != doc1 {
+		t.Fatalf("expected shared SVGDocCache to reuse parsed doc pointer")
+	}
+
+	// Bounded capacity prevents unbounded growth beyond maxEntries=1.
+	if _, err := e2.parseSVGCached(svg2); err != nil {
+		t.Fatalf("parseSVGCached(svg2) failed: %v", err)
+	}
+	if cache.Len() != 1 {
+		t.Fatalf("bounded cache exceeded maxEntries=1: got %d", cache.Len())
+	}
+}

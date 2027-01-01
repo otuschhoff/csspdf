@@ -7,7 +7,7 @@ import (
 	"github.com/otuschhoff/gofpdf"
 )
 
-func (r *renderer) renderText(node *Node, style renderStyle, refW, refH float64) {
+func (r *renderer) renderText(node *Node, style *renderStyle, refW, refH float64) {
 	x, _ := parseUserCoord(node.Attrs["x"], refW)
 	y, _ := parseUserCoord(node.Attrs["y"], refH)
 	dx, _ := parseUserCoord(node.Attrs["dx"], refW)
@@ -24,7 +24,7 @@ func (r *renderer) renderText(node *Node, style renderStyle, refW, refH float64)
 			continue
 		}
 		if child.Tag == "textpath" {
-			r.renderTextPath(child, spanStyle, refW, refH)
+			r.renderTextPath(child, &spanStyle, refW, refH)
 			continue
 		}
 		if child.Tag != "tspan" {
@@ -41,12 +41,12 @@ func (r *renderer) renderText(node *Node, style renderStyle, refW, refH float64)
 		curX += sdx
 		curY += sdy
 		if text := strings.TrimSpace(child.Text); text != "" {
-			curX = r.drawTextRun(text, curX, curY, spanStyle)
+			curX = r.drawTextRun(text, curX, curY, &spanStyle)
 		}
 	}
 }
 
-func (r *renderer) drawTextRun(text string, x, y float64, style renderStyle) float64 {
+func (r *renderer) drawTextRun(text string, x, y float64, style *renderStyle) float64 {
 	fillCol, ok := resolvePaintColor(style.fill, style.color)
 	if !ok {
 		return x
@@ -76,7 +76,7 @@ func (r *renderer) drawTextRun(text string, x, y float64, style renderStyle) flo
 	return drawX + width
 }
 
-func (r *renderer) selectFont(style renderStyle) {
+func (r *renderer) selectFont(style *renderStyle) {
 	sel := r.opts.DefaultFont
 	if r.opts.ResolveFont != nil {
 		if resolved, ok := r.opts.ResolveFont(style.fontFamily, style.fontWeight, style.fontStyle); ok {

@@ -138,13 +138,13 @@ func normaliseSVGAttrKey(ns, key string) string {
 
 func parseInlineStyle(raw string) map[string]string {
 	out := make(map[string]string)
-	for _, decl := range strings.Split(raw, ";") {
-		colon := strings.IndexByte(decl, ':')
-		if colon < 0 {
+	for decl := range strings.SplitSeq(raw, ";") {
+		rawKey, rawVal, ok := strings.Cut(decl, ":")
+		if !ok {
 			continue
 		}
-		k := strings.ToLower(strings.TrimSpace(decl[:colon]))
-		v := strings.TrimSpace(decl[colon+1:])
+		k := strings.ToLower(strings.TrimSpace(rawKey))
+		v := strings.TrimSpace(rawVal)
 		if k != "" && v != "" {
 			out[k] = v
 		}

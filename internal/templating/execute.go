@@ -121,9 +121,6 @@ func (prepared *PreparedTemplates) Execute(ctx context.Context, templateName str
 
 	buf := borrowExecBuffer()
 	defer releaseExecBuffer(buf)
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	writer := &executionWriter{ctx: ctx, buffer: buf, remaining: options.MaxOutputBytes, limit: options.MaxOutputBytes}
 	if err := parsed.ExecuteTemplate(writer, templateName, data); err != nil {
 		return "", fmt.Errorf("failed to execute %s template flow: %w", templateName, err)
@@ -140,8 +137,10 @@ type executionWriter struct {
 }
 
 func (w *executionWriter) Write(data []byte) (int, error) {
-	if err := w.ctx.Err(); err != nil {
-		return 0, fmt.Errorf("write template output: %w", err)
+	if w.ctx != nil {
+		if err := w.ctx.Err(); err != nil {
+			return 0, fmt.Errorf("write template output: %w", err)
+		}
 	}
 	if w.limit > 0 && int64(len(data)) > w.remaining {
 		return 0, &OutputLimitError{Limit: w.limit}

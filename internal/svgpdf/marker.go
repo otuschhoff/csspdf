@@ -49,7 +49,7 @@ type markerVertex struct {
 	hasOut   bool
 }
 
-func (r *renderer) renderShapeMarkers(tag string, segs []pathSegment, style renderStyle, depth int) error {
+func (r *renderer) renderShapeMarkers(tag string, segs []pathSegment, style *renderStyle, depth int) error {
 	if !supportsMarkers(tag) || !hasAnyMarker(style) {
 		return nil
 	}
@@ -73,11 +73,11 @@ func (r *renderer) renderShapeMarkers(tag string, segs []pathSegment, style rend
 	return nil
 }
 
-func hasAnyMarker(style renderStyle) bool {
+func hasAnyMarker(style *renderStyle) bool {
 	return style.markerStart != "" || style.markerMid != "" || style.markerEnd != ""
 }
 
-func (r *renderer) drawEndpointMarker(id string, v markerVertex, isStart bool, style renderStyle, depth int) error {
+func (r *renderer) drawEndpointMarker(id string, v markerVertex, isStart bool, style *renderStyle, depth int) error {
 	if id == "" {
 		return nil
 	}
@@ -154,7 +154,7 @@ func cubicEndTangent(x0, y0 float64, s pathSegment) float64 {
 	return math.Atan2(dy, dx) * degreesPerHalfTurn / math.Pi
 }
 
-func (r *renderer) drawMarkerAt(id string, v markerVertex, isStart bool, style renderStyle, depth int) error {
+func (r *renderer) drawMarkerAt(id string, v markerVertex, isStart bool, style *renderStyle, depth int) error {
 	mk, ok := r.doc.Markers[id]
 	if !ok {
 		return nil
@@ -196,7 +196,7 @@ func (r *renderer) drawMarkerAt(id string, v markerVertex, isStart bool, style r
 	markerStyle := defaultRenderStyle()
 	markerStyle.color = style.color
 	markerStyle.opacity = style.opacity
-	return r.renderChildren(mk.Children, markerStyle, refW, refH, depth+1)
+	return r.renderChildren(mk.Children, &markerStyle, refW, refH, depth+1)
 }
 
 func resolveMarkerAngle(orient string, v markerVertex, isStart bool) float64 {

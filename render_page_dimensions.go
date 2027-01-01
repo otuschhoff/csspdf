@@ -8,7 +8,7 @@ import (
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
-func resolvePageDimensions(input RenderInput) (float64, float64, error) {
+func resolvePageDimensions(input *RenderInput) (float64, float64, error) {
 	if err := validatePageDimensionOverride("pageWidth", input.PageWidth); err != nil {
 		return 0, 0, err
 	}

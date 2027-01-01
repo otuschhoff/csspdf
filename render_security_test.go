@@ -191,11 +191,11 @@ func TestPageNumberTemplateAppliesComplexityBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := buildArtifactContext(context.Background(), RenderInput{Assets: assets}, DefaultRenderLimits())
+	artifact, err := buildArtifactContext(context.Background(), &RenderInput{Assets: assets}, DefaultRenderLimits())
 	if err != nil {
 		t.Fatalf("build artifact: %v", err)
 	}
-	err = pageNumberTemplateFlowElements(context.Background(), limits, &flowrender.ComplexityBudget{}, artifact.layout, assets, assets.SourceData, 2, 2, RenderInput{Assets: assets})
+	err = pageNumberTemplateFlowElements(context.Background(), limits, &flowrender.ComplexityBudget{}, artifact.layout, assets, assets.SourceData, 2, 2, &RenderInput{Assets: assets})
 	assertBudgetStage(t, err, "table rows")
 }
 
@@ -206,15 +206,15 @@ func TestPageNumberTemplateSharesMainFlowComplexityBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := buildArtifactContext(context.Background(), RenderInput{Assets: minimalAssets()}, DefaultRenderLimits())
+	artifact, err := buildArtifactContext(context.Background(), &RenderInput{Assets: minimalAssets()}, DefaultRenderLimits())
 	if err != nil {
 		t.Fatalf("build artifact: %v", err)
 	}
 	complexity := &flowrender.ComplexityBudget{}
-	if err = renderMainFlow(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, RenderInput{Assets: assets}); err != nil {
+	if err = renderMainFlow(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, &RenderInput{Assets: assets}); err != nil {
 		t.Fatalf("main flow should consume exactly one row: %v", err)
 	}
-	err = pageNumberTemplateFlowElements(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, 2, 2, RenderInput{Assets: assets})
+	err = pageNumberTemplateFlowElements(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, 2, 2, &RenderInput{Assets: assets})
 	assertBudgetStage(t, err, "table rows")
 }
 
@@ -238,7 +238,7 @@ func TestEmitArtifactContextCancelsDuringOutput(t *testing.T) {
 	}
 	assets := minimalAssets()
 	assets.HTML = `{{define "doc"}}<div>` + strings.Repeat("output ", 1000) + `</div>{{end}}{{define "page-number"}}<div>x</div>{{end}}`
-	artifact, err := buildArtifactContext(context.Background(), RenderInput{Assets: assets}, limits)
+	artifact, err := buildArtifactContext(context.Background(), &RenderInput{Assets: assets}, limits)
 	if err != nil {
 		t.Fatalf("build artifact: %v", err)
 	}
@@ -346,7 +346,7 @@ func TestEmitArtifactContextRejectsCancellationBeforeOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := buildArtifactContext(context.Background(), RenderInput{Assets: minimalAssets()}, limits)
+	artifact, err := buildArtifactContext(context.Background(), &RenderInput{Assets: minimalAssets()}, limits)
 	if err != nil {
 		t.Fatalf("build artifact: %v", err)
 	}

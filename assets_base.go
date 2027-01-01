@@ -9,20 +9,20 @@ import (
 	"strings"
 )
 
-func resolveRenderAssetsContext(ctx context.Context, input RenderInput, limits RenderLimits) (Assets, error) {
+func resolveRenderAssetsContext(ctx context.Context, input *RenderInput, limits RenderLimits) (Assets, error) {
 	resolver := input.ResourceResolver
 	if resolver == nil {
 		resolver = TrustedFileResolver{}
 	}
 	if baseDir := strings.TrimSpace(input.AssetBaseDir); baseDir != "" {
-		overrides := AssetInput{}
-		if input.AssetInput != nil {
-			overrides = *input.AssetInput
+		overrides := input.AssetInput
+		if overrides == nil {
+			overrides = &AssetInput{}
 		}
 		return resolveAssetInputWithBaseContext(ctx, overrides, baseDir, resolver, limits.SourceBytes)
 	}
 	if input.AssetInput != nil {
-		return input.AssetInput.resolveAssetsContext(ctx, resolver, limits.SourceBytes)
+		return resolveAssetInputContext(ctx, input.AssetInput, resolver, limits.SourceBytes)
 	}
 	assets := input.Assets
 	assets.Flow = cloneFlow(input.Assets.Flow)
@@ -38,7 +38,7 @@ func resolveRenderAssetsContext(ctx context.Context, input RenderInput, limits R
 	return assets, nil
 }
 
-func resolveAssetInputWithBaseContext(ctx context.Context, input AssetInput, baseDir string, resolver ResourceResolver, maxBytes int64) (Assets, error) {
+func resolveAssetInputWithBaseContext(ctx context.Context, input *AssetInput, baseDir string, resolver ResourceResolver, maxBytes int64) (Assets, error) {
 	defaultSource := func(name string) TextSource { return TextSource{FilePath: filepath.Join(baseDir, name)} }
 	merged := AssetInput{HTML: defaultSource("doc.html"), CSS: defaultSource("doc.css"), SourceData: JSONSource{FilePath: filepath.Join(baseDir, "data.json")}}
 	flowName := filepath.Join(baseDir, "flow.json")
@@ -54,10 +54,10 @@ func resolveAssetInputWithBaseContext(ctx context.Context, input AssetInput, bas
 			merged.CSS = TextSource{}
 		}
 	}
-	return merged.resolveAssetsContext(ctx, resolver, maxBytes)
+	return resolveAssetInputContext(ctx, &merged, resolver, maxBytes)
 }
 
-func applyAssetOverrides(merged *AssetInput, input AssetInput) {
+func applyAssetOverrides(merged, input *AssetInput) {
 	if input.HTML.IsSet() {
 		merged.HTML = input.HTML
 	}

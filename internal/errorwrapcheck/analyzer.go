@@ -3,6 +3,7 @@
 package errorwrapcheck
 
 import (
+	"errors"
 	"go/ast"
 	"go/constant"
 	"go/types"
@@ -17,27 +18,33 @@ var Analyzer = &analysis.Analyzer{
 	Run:  run,
 }
 
-var errorType = lookupErrorInterface()
-
-func lookupErrorInterface() *types.Interface {
-	iface, ok := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
-	if !ok {
-		panic("universe error type is not an interface")
+func lookupErrorInterface() (*types.Interface, error) {
+	errObj := types.Universe.Lookup("error")
+	if errObj == nil {
+		return nil, errors.New("universe error type not found")
 	}
-	return iface
+	iface, ok := errObj.Type().Underlying().(*types.Interface)
+	if !ok {
+		return nil, errors.New("universe error type is not an interface")
+	}
+	return iface, nil
 }
 
 func run(pass *analysis.Pass) (any, error) {
+	errIface, err := lookupErrorInterface()
+	if err != nil {
+		return nil, err
+	}
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(node ast.Node) bool {
-			inspectErrorfCall(pass, node)
+			inspectErrorfCall(pass, errIface, node)
 			return true
 		})
 	}
-	return nil, nil
+	return nil, nil //nolint:nilnil // go/analysis Analyzer.Run returns (nil, nil) when no analysis result is produced
 }
 
-func inspectErrorfCall(pass *analysis.Pass, node ast.Node) {
+func inspectErrorfCall(pass *analysis.Pass, errIface *types.Interface, node ast.Node) {
 	call, ok := node.(*ast.CallExpr)
 	if !ok || !isFmtErrorf(pass, call) || len(call.Args) < 2 {
 		return
@@ -46,15 +53,15 @@ func inspectErrorfCall(pass *analysis.Pass, node ast.Node) {
 	if !known || hasWrappingVerb(format) {
 		return
 	}
-	if hasErrorArgument(pass, call.Args[1:]) {
+	if hasErrorArgument(pass, errIface, call.Args[1:]) {
 		pass.Reportf(call.Pos(), "fmt.Errorf formats an error without %%w")
 	}
 }
 
-func hasErrorArgument(pass *analysis.Pass, args []ast.Expr) bool {
+func hasErrorArgument(pass *analysis.Pass, errIface *types.Interface, args []ast.Expr) bool {
 	for _, argument := range args {
 		argumentType := pass.TypesInfo.TypeOf(argument)
-		if argumentType != nil && types.Implements(argumentType, errorType) {
+		if argumentType != nil && types.Implements(argumentType, errIface) {
 			return true
 		}
 	}

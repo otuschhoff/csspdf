@@ -7,7 +7,7 @@ import (
 )
 
 func TestResolvePageDimensions_DefaultsToA4Portrait(t *testing.T) {
-	width, height, err := resolvePageDimensions(RenderInput{})
+	width, height, err := resolvePageDimensions(&RenderInput{})
 	if err != nil {
 		t.Fatalf("resolvePageDimensions returned error: %v", err)
 	}
@@ -17,7 +17,7 @@ func TestResolvePageDimensions_DefaultsToA4Portrait(t *testing.T) {
 }
 
 func TestResolvePageDimensions_NamedFormatLandscape(t *testing.T) {
-	width, height, err := resolvePageDimensions(RenderInput{
+	width, height, err := resolvePageDimensions(&RenderInput{
 		PageFormat:      "A5",
 		PageOrientation: "landscape",
 	})
@@ -30,10 +30,10 @@ func TestResolvePageDimensions_NamedFormatLandscape(t *testing.T) {
 }
 
 func TestResolvePageDimensions_InvalidFormatOrOrientation(t *testing.T) {
-	if _, _, err := resolvePageDimensions(RenderInput{PageFormat: "bogus"}); err == nil {
+	if _, _, err := resolvePageDimensions(&RenderInput{PageFormat: "bogus"}); err == nil {
 		t.Fatalf("expected error for unsupported format")
 	}
-	if _, _, err := resolvePageDimensions(RenderInput{PageOrientation: "sideways"}); err == nil {
+	if _, _, err := resolvePageDimensions(&RenderInput{PageOrientation: "sideways"}); err == nil {
 		t.Fatalf("expected error for unsupported orientation")
 	}
 }
@@ -49,7 +49,7 @@ func TestResolvePageDimensions_RejectsNonFiniteOverrides(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if _, _, err := resolvePageDimensions(testCase.input); err == nil || !strings.Contains(err.Error(), "finite") {
+			if _, _, err := resolvePageDimensions(&testCase.input); err == nil || !strings.Contains(err.Error(), "finite") {
 				t.Fatalf("expected finite-dimension error, got %v", err)
 			}
 		})

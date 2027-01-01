@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func warningFunc(input RenderInput) func(string, ...any) {
+func warningFunc(input *RenderInput) func(string, ...any) {
 	if input.Logger != nil {
 		return input.Logger.Warnf
 	}
@@ -20,7 +20,7 @@ func warningFunc(input RenderInput) func(string, ...any) {
 	return func(string, ...any) {}
 }
 
-func buildFuncMap(input RenderInput, defaultLocale, payloadLocale string) htmltmpl.FuncMap {
+func buildFuncMap(input *RenderInput, defaultLocale, payloadLocale string) htmltmpl.FuncMap {
 	if defaultLocale == "" {
 		defaultLocale = DefaultLocale
 	}

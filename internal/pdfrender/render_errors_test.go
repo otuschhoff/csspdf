@@ -67,10 +67,10 @@ func TestRecoverableRenderSitesHonorStrictAndLegacyModes(t *testing.T) {
 	}
 }
 
-func recoverableTestLayout(t testing.TB, strict bool, failAt int) (*LayoutPDF, *[]string) {
-	t.Helper()
+func recoverableTestLayout(tb testing.TB, strict bool, failAt int) (*LayoutPDF, *[]string) {
+	tb.Helper()
 	settings := templateload.PageSettings{Width: 300, Height: 400, Margins: templateload.PageMargins{Top: 20, Right: 20, Bottom: 20, Left: 20}}
-	imageData := onePixelPNG(t)
+	imageData := onePixelPNG(tb)
 	loads := 0
 	layout, err := NewLayoutPDFWithOptions(context.Background(), settings, settings, nil, nil, LayoutOptions{
 		StrictRenderErrors: strict,
@@ -83,7 +83,7 @@ func recoverableTestLayout(t testing.TB, strict bool, failAt int) (*LayoutPDF, *
 		},
 	})
 	if err != nil {
-		t.Fatalf("create layout: %v", err)
+		tb.Fatalf("create layout: %v", err)
 	}
 	layout.StartFlow()
 	warnings := []string{}
@@ -93,22 +93,23 @@ func recoverableTestLayout(t testing.TB, strict bool, failAt int) (*LayoutPDF, *
 	return layout, &warnings
 }
 
-func onePixelPNG(t testing.TB) []byte {
-	t.Helper()
+func onePixelPNG(tb testing.TB) []byte {
+	tb.Helper()
 	var data bytes.Buffer
 	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatalf("encode test image: %v", err)
+		tb.Fatalf("encode test image: %v", err)
 	}
 	return data.Bytes()
 }
 
 func blockWithImage(absolute bool) func(testing.TB) []pdfdom.PDFElementNode {
-	return func(t testing.TB) []pdfdom.PDFElementNode {
+	return func(tb testing.TB) []pdfdom.PDFElementNode {
+		tb.Helper()
 		block := pdfdom.NewElemDiv()
 		if absolute {
 			block.SetAttribute("position", "absolute")
 		}
-		mustAddNode(t, block, testImage())
+		mustAddNode(tb, block, testImage())
 		return []pdfdom.PDFElementNode{block}
 	}
 }
@@ -131,13 +132,14 @@ func testImage() *pdfdom.ElemImg {
 	return image
 }
 
-func runningFooterWithMissingTemplate(t testing.TB) []pdfdom.PDFElementNode {
+func runningFooterWithMissingTemplate(tb testing.TB) []pdfdom.PDFElementNode {
+	tb.Helper()
 	footer := pdfdom.NewElemDiv()
 	footer.SetAttribute("position", "running(site-footer)")
 	footer.SetAttribute("height", "20")
 	useTemplate := pdfdom.NewElemUseTemplate()
 	useTemplate.SetAttribute("name", "missing")
-	mustAddNode(t, footer, useTemplate)
+	mustAddNode(tb, footer, useTemplate)
 	return []pdfdom.PDFElementNode{footer}
 }
 
@@ -151,12 +153,13 @@ func invalidCreateTemplate(testing.TB) []pdfdom.PDFElementNode {
 	return []pdfdom.PDFElementNode{pdfdom.NewElemCreateTemplate()}
 }
 
-func createTemplateWithImage(t testing.TB) []pdfdom.PDFElementNode {
+func createTemplateWithImage(tb testing.TB) []pdfdom.PDFElementNode {
+	tb.Helper()
 	element := pdfdom.NewElemCreateTemplate()
 	element.SetAttribute("name", "broken")
 	element.SetAttribute("width", "100")
 	element.SetAttribute("height", "100")
-	mustAddNode(t, element, testImage())
+	mustAddNode(tb, element, testImage())
 	return []pdfdom.PDFElementNode{element}
 }
 

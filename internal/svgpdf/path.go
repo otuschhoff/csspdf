@@ -449,10 +449,7 @@ func vectorAngle(ux, uy, vx, vy float64) float64 {
 }
 
 func splitArcToCubics(cx, cy, rx, ry, cosPhi, sinPhi, theta1, dTheta float64) []pathSegment {
-	nSegs := int(math.Ceil(math.Abs(dTheta) / (math.Pi / 2)))
-	if nSegs < 1 {
-		nSegs = 1
-	}
+	nSegs := max(int(math.Ceil(math.Abs(dTheta)/(math.Pi/2))), 1)
 	delta := dTheta / float64(nSegs)
 	alpha := arcCubicKappaFactor * math.Tan(delta/arcQuarterDivisor)
 	out := make([]pathSegment, 0, nSegs)

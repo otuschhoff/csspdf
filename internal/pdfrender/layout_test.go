@@ -13,10 +13,10 @@ import (
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
-func mustAddNode(t testing.TB, parent pdfdom.PDFElementNode, child pdfdom.PDFNode) pdfdom.PDFElementNode {
-	t.Helper()
+func mustAddNode(tb testing.TB, parent pdfdom.PDFElementNode, child pdfdom.PDFNode) pdfdom.PDFElementNode {
+	tb.Helper()
 	if err := parent.Add(child); err != nil {
-		t.Fatalf("add %T to %T: %v", child, parent, err)
+		tb.Fatalf("add %T to %T: %v", child, parent, err)
 	}
 	return parent
 }

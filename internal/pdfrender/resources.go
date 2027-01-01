@@ -40,6 +40,7 @@ type LayoutOptions struct {
 	StrictRenderErrors bool
 	MaxPages           int
 	SVGLimits          svgpdf.Limits
+	SVGDocCache        *SVGDocCache
 	TemplateFactories  map[string]TemplateFactory
 	MetadataTime       time.Time
 }
