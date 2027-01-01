@@ -406,27 +406,30 @@ func arcToCubicSegments(x1, y1, rx, ry, xAxisRotDeg float64, largeArc, sweep boo
 }
 
 func scaleArcRadii(rx, ry, x1p, y1p float64) (float64, float64) {
-	lambda := (x1p*x1p)/(rx*rx) + (y1p*y1p)/(ry*ry)
-	if lambda > 1.0 {
+	u := x1p / rx
+	v := y1p / ry
+	lambda := u*u + v*v
+	if lambda > 1.0 && isFiniteFloat(lambda) {
 		scale := math.Sqrt(lambda)
-		return rx * scale, ry * scale
+		if scaledRX, scaledRY := rx*scale, ry*scale; isFiniteFloat(scaledRX) && isFiniteFloat(scaledRY) {
+			return scaledRX, scaledRY
+		}
 	}
 	return rx, ry
 }
 
 func arcCenterPrime(rx, ry, x1p, y1p float64, largeArc, sweep bool) (float64, float64) {
-	rx2, ry2 := rx*rx, ry*ry
-	x1p2, y1p2 := x1p*x1p, y1p*y1p
-	num := rx2*ry2 - rx2*y1p2 - ry2*x1p2
-	den := rx2*y1p2 + ry2*x1p2
-	if num < 0 || den == 0 {
+	u := x1p / rx
+	v := y1p / ry
+	denom := u*u + v*v
+	if !isFiniteFloat(denom) || denom <= 0 || denom >= 1 {
 		return 0, 0
 	}
-	coef := math.Sqrt(num / den)
+	coef := math.Sqrt((1 - denom) / denom)
 	if largeArc == sweep {
 		coef = -coef
 	}
-	return coef * (rx * y1p / ry), coef * (-ry * x1p / rx)
+	return coef * (rx * v), coef * (-ry * u)
 }
 
 func vectorAngle(ux, uy, vx, vy float64) float64 {

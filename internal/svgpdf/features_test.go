@@ -426,4 +426,28 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if !isFiniteFloat(w2) || !isFiniteFloat(h2) || w2 <= 0 || h2 <= 0 {
 		t.Fatalf("intrinsicFromViewBox overflowed height-only: (%v, %v)", w2, h2)
 	}
+
+	// <pattern href="#parent"> must inherit patternUnits and patternContentUnits,
+	// and large-radius SVG arcs (rx*ry > 1e154) must compute finite cubics without overflow.
+	patInheritSVG := `<svg viewBox="0 0 100 100"><defs>
+		<pattern id="baseP" patternUnits="userSpaceOnUse" patternContentUnits="objectBoundingBox" width="20" height="20"><rect width="0.5" height="0.5" fill="#000"/></pattern>
+		<pattern id="childP" href="#baseP"/>
+	</defs><rect width="100" height="100" fill="url(#childP)"/></svg>`
+	patDoc, err := ParseString(patInheritSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString patInheritSVG failed: %v", err)
+	}
+	resolvedP, ok := patDoc.resolvePattern("childP")
+	if !ok || !strings.EqualFold(resolvedP.Units, unitsUserSpaceOnUse) || !strings.EqualFold(resolvedP.ContentUnits, unitsObjectBoundingBox) {
+		t.Fatalf("childP inherited Units=%q ContentUnits=%q (ok=%v), want userSpaceOnUse/objectBoundingBox", resolvedP.Units, resolvedP.ContentUnits, ok)
+	}
+	largeArcSegs := arcToCubicSegments(0, 0, 1e160, 1e160, 0, false, true, 1e159, 1e159)
+	if len(largeArcSegs) == 0 {
+		t.Fatal("expected finite cubic segments for large-radius arc (1e160)")
+	}
+	for _, seg := range largeArcSegs {
+		if !allFiniteFloats(seg.x0, seg.y0, seg.x1, seg.y1, seg.x, seg.y) {
+			t.Fatalf("large-radius arc produced non-finite segment: %+v", seg)
+		}
+	}
 }

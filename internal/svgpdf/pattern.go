@@ -16,12 +16,6 @@ func parsePatternNode(node *Node) *Pattern {
 		AspectRatio:  parsePreserveAspectRatio(node.Attrs["preserveaspectratio"]),
 		Children:     node.Children,
 	}
-	if p.Units == "" {
-		p.Units = unitsObjectBoundingBox
-	}
-	if p.ContentUnits == "" {
-		p.ContentUnits = unitsUserSpaceOnUse
-	}
 	if rawT := node.Attrs["patterntransform"]; rawT != "" {
 		if m, ok := ParseTransform(rawT); ok {
 			p.Transform = m
@@ -60,10 +54,22 @@ func (doc *Document) resolvePattern(id string) (*Pattern, bool) {
 	for i := 1; i < len(chain); i++ {
 		mergePatternParent(&merged, chain[i])
 	}
+	if merged.Units == "" {
+		merged.Units = unitsObjectBoundingBox
+	}
+	if merged.ContentUnits == "" {
+		merged.ContentUnits = unitsUserSpaceOnUse
+	}
 	return &merged, true
 }
 
 func mergePatternParent(dst, src *Pattern) {
+	if dst.Units == "" && src.Units != "" {
+		dst.Units = src.Units
+	}
+	if dst.ContentUnits == "" && src.ContentUnits != "" {
+		dst.ContentUnits = src.ContentUnits
+	}
 	if len(dst.Children) == 0 && len(src.Children) > 0 {
 		dst.Children = src.Children
 	}
@@ -190,6 +196,9 @@ func (r *renderer) renderSingleTile(children []*Node, ox, oy, tileW, tileH float
 	defer r.tpl.ClipEnd()
 
 	m := translateMatrix(ox, oy).Mul(contentTransform)
+	if !m.isFinite() {
+		return nil
+	}
 	if !m.IsIdentity() {
 		r.tpl.TransformBegin()
 		r.tpl.Transform(m.ToPDFTransform(r.pageH, r.unitScale))
