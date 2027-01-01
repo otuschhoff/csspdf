@@ -258,21 +258,19 @@ func isSpace(character byte) bool {
 }
 func compactSpaces(value string) string { return strings.Join(strings.Fields(value), " ") }
 
+//nolint:gochecknoglobals,mnd // read-only PDF dictionary key ordering table on hot formatting path
+var dictKeyPriority = map[string]int{
+	"Type": 0, "Subtype": 1, "FunctionType": 2, "ShadingType": 3, "PatternType": 4,
+	"ColorSpace": 5, "Domain": 6, "Bounds": 7, "Encode": 8, "Functions": 9, "C0": 10,
+	"C1": 11, "N": 12, "Coords": 13, "Extend": 14, "Function": 15, "Shading": 16,
+	"Matrix": 17, "Filter": 18, "DecodeParms": 19, "Length": 20, "First": 21,
+}
+
 func orderDictEntries(entries []dictEntry) []dictEntry {
-	keyOrder := []string{
-		"Type", "Subtype", "FunctionType", "ShadingType", "PatternType",
-		"ColorSpace", "Domain", "Bounds", "Encode", "Functions", "C0",
-		"C1", "N", "Coords", "Extend", "Function", "Shading",
-		"Matrix", "Filter", "DecodeParms", "Length", "First",
-	}
-	priority := make(map[string]int, len(keyOrder))
-	for idx, key := range keyOrder {
-		priority[key] = idx
-	}
 	result := append([]dictEntry(nil), entries...)
 	sort.SliceStable(result, func(left, right int) bool {
-		leftPriority, leftKnown := priority[result[left].Key]
-		rightPriority, rightKnown := priority[result[right].Key]
+		leftPriority, leftKnown := dictKeyPriority[result[left].Key]
+		rightPriority, rightKnown := dictKeyPriority[result[right].Key]
 		if leftKnown && rightKnown {
 			if leftPriority != rightPriority {
 				return leftPriority < rightPriority

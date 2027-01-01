@@ -92,9 +92,11 @@ func parseUserCoord(raw string, ref float64) (float64, bool) {
 	return parseLength(trimmed, ref)
 }
 
+const viewBoxValueCount = 4
+
 func parseViewBox(raw string) ViewBox {
-	nums := parseNumberList(raw)
-	if len(nums) != 4 || nums[2] <= 0 || nums[3] <= 0 {
+	nums, exceeded := parseNumberListBounded(raw, viewBoxValueCount)
+	if exceeded || len(nums) != viewBoxValueCount || nums[2] <= 0 || nums[3] <= 0 {
 		return ViewBox{}
 	}
 	return ViewBox{

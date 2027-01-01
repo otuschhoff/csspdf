@@ -144,11 +144,13 @@ func applyStrokeStyle(s *renderStyle, node *Node, refSize float64) {
 	applyDashStyle(s, node, refSize)
 }
 
+const maxDashArrayEntries = 256
+
 func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
 	if raw := node.prop("stroke-dasharray"); raw != "" {
 		if strings.EqualFold(raw, "none") {
 			s.dashArray = nil
-		} else if dashes := parseNumberList(raw); len(dashes) > 0 {
+		} else if dashes, ok := parseValidDashArray(raw); ok {
 			s.dashArray = dashes
 		}
 	}
@@ -157,6 +159,21 @@ func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
 			s.dashOffset = off
 		}
 	}
+}
+
+// parseValidDashArray parses an SVG stroke-dasharray list, rejecting negative
+// values per SVG 1.1 §11.4 and bounding the entry count against DoS inputs.
+func parseValidDashArray(raw string) ([]float64, bool) {
+	dashes, exceeded := parseNumberListBounded(raw, maxDashArrayEntries)
+	if exceeded || len(dashes) == 0 {
+		return nil, false
+	}
+	for _, d := range dashes {
+		if d < 0 {
+			return nil, false
+		}
+	}
+	return dashes, true
 }
 
 func applyTextStyle(s *renderStyle, node *Node, refSize float64) {

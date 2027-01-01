@@ -202,6 +202,9 @@ func resolveRuntimeValue(expr string, ctx *transformContext) (any, error) {
 			if err != nil {
 				return nil, fmt.Errorf("invalid remaining width part %q in %q: %w", value, expr, err)
 			}
+			if math.IsNaN(number) || math.IsInf(number, 0) {
+				return nil, fmt.Errorf("invalid remaining width part %q in %q: offset must be finite", value, expr)
+			}
 			width -= number
 		}
 		return width, nil

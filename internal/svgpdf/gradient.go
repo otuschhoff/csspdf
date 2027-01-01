@@ -1,8 +1,9 @@
 package svgpdf
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/otuschhoff/gofpdf"
@@ -75,10 +76,9 @@ func buildColorStops(stops []GradientStop) []gofpdf.ColorStop {
 	if len(stops) == 0 {
 		return nil
 	}
-	sorted := make([]GradientStop, len(stops))
-	copy(sorted, stops)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		return sorted[i].Offset < sorted[j].Offset
+	sorted := slices.Clone(stops)
+	slices.SortStableFunc(sorted, func(a, b GradientStop) int {
+		return cmp.Compare(a.Offset, b.Offset)
 	})
 	out := make([]gofpdf.ColorStop, 0, len(sorted)+2)
 	if sorted[0].Offset > 0 {
@@ -142,7 +142,7 @@ func (r *renderer) emitLinearGradient(grad *Gradient, bounds Rect, stops []gofpd
 	if grad.HasY2 {
 		y2 = grad.Y2
 	}
-	if strings.EqualFold(grad.Units, "userSpaceOnUse") {
+	if strings.EqualFold(grad.Units, unitsUserSpaceOnUse) {
 		if grad.HasTransform {
 			x1, y1 = grad.Transform.Apply(x1, y1)
 			x2, y2 = grad.Transform.Apply(x2, y2)
@@ -190,7 +190,14 @@ func (r *renderer) emitRadialGradient(grad *Gradient, bounds Rect, stops []gofpd
 	if grad.HasFY {
 		fy = grad.FY
 	}
-	if strings.EqualFold(grad.Units, "userSpaceOnUse") {
+	if grad.HasTransform {
+		cx, cy = grad.Transform.Apply(cx, cy)
+		fx, fy = grad.Transform.Apply(fx, fy)
+		if scale := math.Hypot(grad.Transform.A, grad.Transform.B); scale > 0 {
+			rad *= scale
+		}
+	}
+	if strings.EqualFold(grad.Units, unitsUserSpaceOnUse) {
 		maxDim := math.Max(bounds.width(), bounds.height())
 		cx = (cx - bounds.MinX) / bounds.width()
 		cy = (cy - bounds.MinY) / bounds.height()
