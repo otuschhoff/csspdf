@@ -15,7 +15,7 @@ func CaptureAttrNames(root *html.Node) map[*html.Node]map[string]struct{} {
 		if n == nil {
 			return
 		}
-		if n.Type == html.ElementNode {
+		if n.Type == html.ElementNode && len(n.Attr) > 0 {
 			names := make(map[string]struct{}, len(n.Attr))
 			for _, attr := range n.Attr {
 				names[attr.Key] = struct{}{}

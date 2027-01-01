@@ -3,6 +3,7 @@ package pdfrender
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -184,4 +185,61 @@ func textY(t *testing.T, content, marker string) float64 {
 		t.Fatalf("parse y coordinate for %q: %v", marker, err)
 	}
 	return value
+}
+
+func TestInlineSpanPaddingBorderRadiusDashedAndChildIsolation(t *testing.T) {
+	t.Parallel()
+
+	cssText := `
+.badge { background-color: #059669; color: #ffffff; padding: 4pt 8pt; border-radius: 4pt; border: 1pt dashed #047857; }
+.outline { border: 1.5pt dotted #1d4ed8; padding: 2pt 5pt; }
+`
+	sheet, err := templateload.PrepareStylesheet(cssText)
+	if err != nil {
+		t.Fatalf("PrepareStylesheet failed: %v", err)
+	}
+	elements, err := pdfdom.ParseHTMLDocFlowPrepared(
+		`<div><span class="badge"><strong>PASS</strong></span> <span class="outline">TAG</span></div>`,
+		sheet,
+	)
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlowPrepared failed: %v", err)
+	}
+
+	layout := newFlowTestLayout(t)
+	if rErr := RenderDocTemplateFlow(t.Context(), layout, elements); rErr != nil {
+		t.Fatalf("RenderDocTemplateFlow failed: %v", rErr)
+	}
+	var out bytes.Buffer
+	if oErr := layout.PDF.Output(&out); oErr != nil {
+		t.Fatalf("PDF.Output failed: %v", oErr)
+	}
+	pages := validateAndExtractPDF(t, out.Bytes(), 1)
+	stream := pages[0]
+	for _, wantOp := range []string{"(PASS)", "(TAG)", " c \n", "] 0.00 d\n", "[] 0.00 d\n"} {
+		if !strings.Contains(stream, wantOp) {
+			t.Fatalf("expected inline span stream to contain %q, got:\n%s", wantOp, stream)
+		}
+	}
+
+	// Verify child <strong> inside .badge did NOT inherit background/border/padding,
+	// and verify renderPlan honors context cancellation.
+	engine := layout.newTextEngine(layout.PDF, layout.I18n)
+	badgeNode := elements[0].ElementChildren()[0].(*pdfdom.PDFTextNode)
+	plan, metrics, err := engine.layoutNode(badgeNode, engine.defaultStyle, pdfdom.PDFTextBox{X: 20, Y: 20, Width: 200, Fit: pdfdom.TextFitWrap})
+	if err != nil {
+		t.Fatalf("layoutNode(badge) failed: %v", err)
+	}
+	if plan.borders.Radius != 4 || !plan.borders.All.active() || plan.backgroundWidth != metrics.Width || plan.backgroundHeight != metrics.Height {
+		t.Fatalf("unexpected badge plan decoration: radius=%v borders=%+v bg=%vx%v metrics=%+v", plan.borders.Radius, plan.borders, plan.backgroundWidth, plan.backgroundHeight, metrics)
+	}
+	if len(plan.children) != 1 || plan.children[0].backgroundColor != "" || plan.children[0].borders.anyActive() {
+		t.Fatalf("child <strong> inside .badge leaked box decoration: %+v", plan.children)
+	}
+
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if cErr := engine.renderPlan(canceledCtx, plan); !errors.Is(cErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled from renderPlan, got %v", cErr)
+	}
 }

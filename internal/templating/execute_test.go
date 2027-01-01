@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -123,5 +124,26 @@ func TestPreparedTemplatesConcurrentDirectAndDynamicExecution(t *testing.T) {
 	close(errs)
 	for wErr := range errs {
 		t.Fatal(wErr)
+	}
+}
+
+func TestOutputLimitErrorReportsActualBytesWithoutOverflow(t *testing.T) {
+	t.Parallel()
+
+	prepared, err := PrepareTemplates([]string{`{{define "doc"}}0123456789ABCDEF{{end}}`}, nil)
+	if err != nil {
+		t.Fatalf("PrepareTemplates failed: %v", err)
+	}
+	_, err = prepared.Execute(context.Background(), "doc", nil, nil, ExecuteOptions{MaxOutputBytes: 5, StaticFuncs: true})
+	var limitErr *OutputLimitError
+	if !errors.As(err, &limitErr) || limitErr.Limit != 5 || limitErr.Actual != 16 {
+		t.Fatalf("OutputLimitError = %+v (err=%v), want Limit=5 Actual=16", limitErr, err)
+	}
+
+	// Overflow guard when writtenSoFar + chunk > math.MaxInt64.
+	w := &executionWriter{limit: math.MaxInt64, remaining: 2}
+	_, wErr := w.Write([]byte("12345"))
+	if !errors.As(wErr, &limitErr) || limitErr.Actual != math.MaxInt64 {
+		t.Fatalf("overflow OutputLimitError = %+v (err=%v), want Actual=MaxInt64", limitErr, wErr)
 	}
 }

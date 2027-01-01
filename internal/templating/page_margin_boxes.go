@@ -399,22 +399,10 @@ func applyMarginBoxSpacingAndBorder(rule *PageMarginBoxRule, prop, val string) {
 }
 
 func applyMarginBoxPaddingShorthand(rule *PageMarginBoxRule, raw string) {
-	parts := strings.Fields(strings.TrimSpace(raw))
-	if len(parts) == 0 || len(parts) > marginShorthandMax {
-		return
+	if top, _, bottom, _, ok := ParseBoxShorthand(raw); ok {
+		rule.PaddingTop = top
+		rule.PaddingBottom = bottom
 	}
-	top, okTop := ParseLengthValue(parts[0])
-	if !okTop || top < 0 {
-		return
-	}
-	bottom := top
-	if len(parts) >= marginShorthandThree {
-		if b, okB := ParseLengthValue(parts[2]); okB && b >= 0 {
-			bottom = b
-		}
-	}
-	rule.PaddingTop = top
-	rule.PaddingBottom = bottom
 }
 
 func parseMarginContentTokens(raw string) []MarginContentToken {

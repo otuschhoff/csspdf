@@ -26,7 +26,9 @@ depth, pages, and output bytes. Table column inference and `<colgroup>` parsing
 additionally cap tables at 1000 columns (matching HTML5 §4.9.11 `colspan`) and
 use overflow-safe span validation to prevent small-input `colspan` OOM DoS.
 Zero selects the default; negative limits fail. Over-limit rendering returns
-`*BudgetError` and file output remains atomic.
+`*BudgetError` (populating both `Limit` and overflow-safe `Actual` across
+source, template-output, complexity, and PDF-output stages) and file output
+remains atomic.
 
 ## Cancellation
 

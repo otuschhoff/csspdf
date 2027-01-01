@@ -73,17 +73,10 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}
-	width, height, err := resolvePageDimensions(input)
+	defaultPage, firstPage, err := resolveEffectivePageSettings(input, assets.CSS)
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}
-	defaults := templateload.PageSettings{Width: width, Height: height, Margins: toInternalPageMargins(input.DefaultMargins)}
-	defaultPage, firstPage, err := templateload.ParseCSSPageSettings(assets.CSS, defaults, templateload.ParseLengthValue)
-	if err != nil {
-		return nil, diagnostic(DiagnosticTemplate, "preparation", fmt.Errorf("failed to parse @page settings from template CSS: %w", err))
-	}
-	setPageDimensions(&defaultPage, width, height)
-	setPageDimensions(&firstPage, width, height)
 
 	locale := defaultString(input.DefaultLocale, DefaultLocale)
 	i18nInst, err := resolveI18nInputContext(ctx, locale, input, limits)
@@ -95,6 +88,14 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 	if err != nil {
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
 	}
+	funcs, staticFuncs := buildSectionFuncMap(input, locale, locale)
+	pageNumberDefined, warmErr := prepared.WarmTemplates(funcs, staticFuncs, assets.Flow.PageNumber.Template)
+	if warmErr != nil {
+		if !input.AllowPartialRender {
+			return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: warmErr}
+		}
+		pageNumberDefined = isPageNumberTemplateDefined(assets)
+	}
 	return &CompiledAssets{
 		input:             *input,
 		limits:            limits,
@@ -105,7 +106,7 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 		defaultPage:       defaultPage,
 		firstPage:         firstPage,
 		marginBoxes:       templateload.ParsePageMarginBoxes(assets.CSS),
-		pageNumberDefined: isPageNumberTemplateDefined(assets),
+		pageNumberDefined: pageNumberDefined,
 		svgDocCache:       pdfrender.NewSVGDocCache(0),
 		warnf:             warnf,
 	}, nil

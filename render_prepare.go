@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -127,18 +128,11 @@ func (b *artifactBuilder) warnResolvedCSS(ctx context.Context, assets Assets) {
 }
 
 func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {
-	width, height, err := resolvePageDimensions(&b.input)
+	defaultPage, firstPage, err := resolveEffectivePageSettings(&b.input, assets.CSS)
 	if err != nil {
 		return nil, err
 	}
 	locale := defaultString(b.input.DefaultLocale, DefaultLocale)
-	defaults := templateload.PageSettings{Width: width, Height: height, Margins: toInternalPageMargins(b.input.DefaultMargins)}
-	defaultPage, firstPage, err := templateload.ParseCSSPageSettings(assets.CSS, defaults, templateload.ParseLengthValue)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse @page settings from template CSS: %w", err)
-	}
-	setPageDimensions(&defaultPage, width, height)
-	setPageDimensions(&firstPage, width, height)
 	i18nInst, err := resolveI18nInputContext(ctx, locale, &b.input, b.limits)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize i18n: %w", err)
@@ -178,20 +172,11 @@ func newRenderLayout(ctx context.Context, input *RenderInput, limits RenderLimit
 	return layout, nil
 }
 
-func toInternalPageMargins(margins PageMargins) templateload.PageMargins {
-	return templateload.PageMargins{Top: margins.Top, Right: margins.Right, Bottom: margins.Bottom, Left: margins.Left}
-}
-
 func defaultString(value, fallback string) string {
 	if value = strings.TrimSpace(value); value != "" {
 		return value
 	}
 	return fallback
-}
-
-func setPageDimensions(page *templateload.PageSettings, width, height float64) {
-	page.Width = width
-	page.Height = height
 }
 
 func (b *artifactBuilder) prepareSourceData(assets Assets) (map[string]any, error) {
@@ -214,7 +199,10 @@ func (b *artifactBuilder) renderArtifact(ctx context.Context, layout *pdfrender.
 	if err != nil {
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
 	}
-	pageNumDefined := isPageNumberTemplateDefined(assets)
+	var pageNumDefined bool
+	if layout.HasPageCounterMarginBoxes() {
+		pageNumDefined = isPageNumberTemplateDefined(assets)
+	}
 	return b.renderArtifactWithPrepared(ctx, layout, assets, prepared, sourceData, pageNumDefined)
 }
 
@@ -231,6 +219,7 @@ func (b *artifactBuilder) renderArtifactWithPrepared(ctx context.Context, layout
 		assets:            assets,
 		source:            sourceData,
 		input:             b.input,
+		warnf:             b.warnf,
 		pageNumberDefined: pageNumDefined,
 	}
 	pageNumberRenderError := configurePageNumberRenderer(ctx, env, b.warnf)
@@ -272,31 +261,28 @@ func validateSourceSize(stage, source string, limit int64) error {
 }
 
 func combinedHTMLSourceBytes(assets Assets, limit int64) (int64, bool) {
-	parts := make([]string, 0, len(assets.HTMLLayers)+1)
+	var total int64
 	for _, layer := range assets.HTMLLayers {
-		parts = append(parts, layer.HTML)
+		total = addSaturatedInt64(total, int64(len(layer.HTML)))
 	}
-	return combinedSourceBytes(append(parts, assets.HTML), limit)
+	total = addSaturatedInt64(total, int64(len(assets.HTML)))
+	return total, total > limit
 }
 
 func combinedCSSSourceBytes(assets Assets, limit int64) (int64, bool) {
-	parts := make([]string, 0, len(assets.CSSLayers)+1)
+	var total int64
 	for _, layer := range assets.CSSLayers {
-		parts = append(parts, layer.CSS)
+		total = addSaturatedInt64(total, int64(len(layer.CSS)))
 	}
-	return combinedSourceBytes(append(parts, assets.CSS), limit)
+	total = addSaturatedInt64(total, int64(len(assets.CSS)))
+	return total, total > limit
 }
 
-func combinedSourceBytes(parts []string, limit int64) (int64, bool) {
-	var total int64
-	for _, part := range parts {
-		size := int64(len(part))
-		if size > limit-total {
-			return limit + 1, true
-		}
-		total += size
+func addSaturatedInt64(a, b int64) int64 {
+	if b > math.MaxInt64-a {
+		return math.MaxInt64
 	}
-	return total, false
+	return a + b
 }
 
 func formatResolvedCSSLayers(layers []CSSLayer, hasLegacyCSS bool) string {

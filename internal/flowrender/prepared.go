@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
@@ -19,6 +20,7 @@ import (
 type PreparedFlow struct {
 	templateSources  []string
 	stylesheet       *templateload.PreparedStylesheet
+	staticTemplates  atomic.Pointer[templateload.PreparedTemplates]
 	mu               sync.RWMutex
 	templates        map[string]*templateload.PreparedTemplates
 	templateParses   int
@@ -51,7 +53,7 @@ func (prepared *PreparedFlow) Build(ctx context.Context, templateName string, da
 	if prepared == nil {
 		return nil, errors.New("prepared flow is nil")
 	}
-	templates, err := prepared.templatesFor(funcs)
+	templates, err := prepared.templatesFor(funcs, options.StaticFuncs)
 	if err != nil {
 		return nil, err
 	}
@@ -89,11 +91,32 @@ func (prepared *PreparedFlow) Stats() PreparationStats {
 	return PreparationStats{TemplateParses: prepared.templateParses, StylesheetParses: prepared.stylesheetParses}
 }
 
-func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap) (*templateload.PreparedTemplates, error) {
+// WarmTemplates parses and caches the template set for funcs ahead of render
+// execution and reports whether namedTemplate is defined in that set.
+func (prepared *PreparedFlow) WarmTemplates(funcs htmltmpl.FuncMap, staticFuncs bool, namedTemplate string) (bool, error) {
+	if prepared == nil {
+		return false, errors.New("prepared flow is nil")
+	}
+	templates, err := prepared.templatesFor(funcs, staticFuncs)
+	if err != nil {
+		return false, err
+	}
+	return templates.HasTemplate(namedTemplate), nil
+}
+
+func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap, staticFuncs bool) (*templateload.PreparedTemplates, error) {
+	if staticFuncs {
+		if templates := prepared.staticTemplates.Load(); templates != nil {
+			return templates, nil
+		}
+	}
 	key := funcMapSignature(funcs)
 	prepared.mu.RLock()
 	if templates := prepared.templates[key]; templates != nil {
 		prepared.mu.RUnlock()
+		if staticFuncs {
+			prepared.staticTemplates.CompareAndSwap(nil, templates)
+		}
 		return templates, nil
 	}
 	prepared.mu.RUnlock()
@@ -101,6 +124,9 @@ func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap) (*templateloa
 	prepared.mu.Lock()
 	defer prepared.mu.Unlock()
 	if templates := prepared.templates[key]; templates != nil {
+		if staticFuncs {
+			prepared.staticTemplates.CompareAndSwap(nil, templates)
+		}
 		return templates, nil
 	}
 	templates, err := templateload.PrepareTemplates(prepared.templateSources, funcs)
@@ -109,6 +135,9 @@ func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap) (*templateloa
 	}
 	prepared.templates[key] = templates
 	prepared.templateParses++
+	if staticFuncs {
+		prepared.staticTemplates.CompareAndSwap(nil, templates)
+	}
 	return templates, nil
 }
 

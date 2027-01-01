@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"math"
 	"sync"
 
 	limitmarker "github.com/otuschhoff/csspdf/internal/limit"
@@ -58,7 +59,8 @@ type ExecuteOptions struct {
 }
 
 type OutputLimitError struct {
-	Limit int64
+	Limit  int64
+	Actual int64
 }
 
 func (e *OutputLimitError) Error() string {
@@ -165,7 +167,13 @@ func (w *executionWriter) Write(data []byte) (int, error) {
 		}
 	}
 	if w.limit > 0 && int64(len(data)) > w.remaining {
-		return 0, &OutputLimitError{Limit: w.limit}
+		writtenSoFar := w.limit - w.remaining
+		chunk := int64(len(data))
+		actual := int64(math.MaxInt64)
+		if chunk <= math.MaxInt64-writtenSoFar {
+			actual = writtenSoFar + chunk
+		}
+		return 0, &OutputLimitError{Limit: w.limit, Actual: actual}
 	}
 	written, err := w.buffer.Write(data)
 	if w.limit > 0 {

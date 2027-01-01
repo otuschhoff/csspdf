@@ -159,7 +159,7 @@ func TestCompiledAssetsConcurrentSharedWarningWriterIsRaceFree(t *testing.T) {
 	var sharedWarnBuf bytes.Buffer
 	compiled, err := CompileAssets(RenderInput{
 		Assets: Assets{
-			HTML: `{{define "doc"}}<div>Hi {{.Source.ID}}</div><svg viewBox="0 0 10 10"><unknown-tag/></svg>{{end}}`,
+			HTML: `{{define "doc"}}<div>Hi {{.Source.ID}} <span border-width="-1">bad</span></div><svg viewBox="0 0 10 10"><unknown-tag/></svg><div style="break-before: page">P2</div>{{end}}{{define "page-number"}}<div><span border-width="-2">{{.page.pageNumber}}</span></div>{{end}}`,
 			CSS:  `@page { size: A4; margin: 20pt; }`,
 			Flow: Flow{MainFlow: []Section{{
 				Template:    "doc",
@@ -167,7 +167,8 @@ func TestCompiledAssetsConcurrentSharedWarningWriterIsRaceFree(t *testing.T) {
 				Payload:     PayloadConfig{IncludeSource: true},
 			}}},
 		},
-		WarningWriter: &sharedWarnBuf,
+		AllowPartialRender: true,
+		WarningWriter:      &sharedWarnBuf,
 	})
 	if err != nil {
 		t.Fatalf("CompileAssets failed: %v", err)
@@ -192,5 +193,75 @@ func TestCompiledAssetsConcurrentSharedWarningWriterIsRaceFree(t *testing.T) {
 	}
 	if sharedWarnBuf.Len() == 0 {
 		t.Fatal("expected SVG warnings in shared WarningWriter")
+	}
+	if !strings.Contains(sharedWarnBuf.String(), "border-width") {
+		t.Fatalf("expected span border-width warning in shared WarningWriter, got %q", sharedWarnBuf.String())
+	}
+}
+
+func TestCompileAssetsTemplateValidationAndBudgetActualBytes(t *testing.T) {
+	t.Parallel()
+
+	// 1. CompileAssets rejects undefined template functions up-front in strict mode,
+	// while AllowPartialRender defers recoverable template issues to render time.
+	unknownFuncInput := RenderInput{
+		Assets: Assets{
+			HTML: `{{define "doc"}}<div>{{nonexistentHelper}}</div>{{end}}`,
+			CSS:  `@page { size: A4; margin: 20pt; }`,
+			Flow: Flow{MainFlow: []Section{{Template: "doc", Transformer: "generic"}}},
+		},
+	}
+	_, err := CompileAssets(unknownFuncInput)
+	var diagErr *DiagnosticError
+	if !errors.As(err, &diagErr) || diagErr.Code != DiagnosticTemplate || diagErr.Stage != "flow-preparation" {
+		t.Fatalf("expected CompileAssets strict DiagnosticTemplate/flow-preparation error, got %T: %v", err, err)
+	}
+	unknownFuncInput.AllowPartialRender = true
+	if _, pErr := CompileAssets(unknownFuncInput); pErr != nil {
+		t.Fatalf("expected AllowPartialRender CompileAssets to tolerate unknown template func, got %v", pErr)
+	}
+
+	// 2. BudgetError reports exact Actual bytes for template output and combined HTML/CSS sources.
+	htmlDoc := `{{define "doc"}}<div>0123456789ABCDEF</div>{{end}}`
+	_, err = RenderToBytes(RenderInput{
+		Assets: Assets{
+			HTML: htmlDoc,
+			CSS:  `@page { size: A4; margin: 20pt; }`,
+			Flow: Flow{MainFlow: []Section{{Template: "doc", Transformer: "generic"}}},
+		},
+		SourceData: map[string]any{},
+		Limits:     RenderLimits{TemplateOutputBytes: 8},
+	})
+	var budgetErr *BudgetError
+	if !errors.As(err, &budgetErr) || budgetErr.Stage != "template output bytes" || budgetErr.Limit != 8 || budgetErr.Actual <= 8 {
+		t.Fatalf("unexpected template output BudgetError: %+v (err=%v)", budgetErr, err)
+	}
+
+	_, err = RenderToBytes(RenderInput{
+		Assets: Assets{
+			HTMLLayers: []HTMLLayer{{Name: "a", HTML: strings.Repeat(" ", 30)}},
+			HTML:       htmlDoc,
+			CSS:        `@page { size: A4; }`,
+			Flow:       Flow{MainFlow: []Section{{Template: "doc", Transformer: "generic"}}},
+		},
+		SourceData: map[string]any{},
+		Limits:     RenderLimits{SourceBytes: 10},
+	})
+	if !errors.As(err, &budgetErr) || budgetErr.Stage != "template HTML source bytes" || budgetErr.Actual != int64(30+len(htmlDoc)) {
+		t.Fatalf("unexpected HTML source BudgetError: %+v (err=%v)", budgetErr, err)
+	}
+
+	// 3. emitArtifactContext nil/canceled/unlimited guards.
+	var out bytes.Buffer
+	if eErr := emitArtifactContext(context.Background(), nil, &out, 1024); eErr == nil {
+		t.Fatal("expected error for nil artifact")
+	}
+	if eErr := emitArtifactContext(context.Background(), &renderArtifact{}, &out, 1024); eErr == nil {
+		t.Fatal("expected error for nil layout")
+	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if eErr := emitArtifactContext(canceledCtx, &renderArtifact{}, &out, 1024); !errors.Is(eErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled from emitArtifactContext, got %v", eErr)
 	}
 }

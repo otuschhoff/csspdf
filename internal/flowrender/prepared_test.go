@@ -105,4 +105,59 @@ func TestPreparedFlowConcurrentBuildDoesNotCorruptCache(t *testing.T) {
 	if s := nilPrepared.Stats(); s != (PreparationStats{}) {
 		t.Fatalf("nil *PreparedFlow.Stats() = %+v, want zero", s)
 	}
+	if _, err := nilPrepared.WarmTemplates(nil, true, "doc"); err == nil {
+		t.Fatal("expected error from nil *PreparedFlow.WarmTemplates")
+	}
+}
+
+func TestPreparedFlowStaticFastPathAndWarmTemplates(t *testing.T) {
+	t.Parallel()
+
+	staticFuncs := htmltmpl.FuncMap{"upper": strings.ToUpper}
+	prepared, err := PrepareFlow(
+		[]string{`{{define "doc"}}<div>{{upper .Name}}</div>{{end}}`},
+		`div { color: #112233; }`,
+	)
+	if err != nil {
+		t.Fatalf("PrepareFlow failed: %v", err)
+	}
+	hasDoc, err := prepared.WarmTemplates(staticFuncs, true, "doc")
+	if err != nil || !hasDoc {
+		t.Fatalf("WarmTemplates(doc) = (%v, %v), want (true, nil)", hasDoc, err)
+	}
+	hasMissing, err := prepared.WarmTemplates(staticFuncs, true, "page-number")
+	if err != nil || hasMissing {
+		t.Fatalf("WarmTemplates(page-number) = (%v, %v), want (false, nil)", hasMissing, err)
+	}
+
+	errs := make(chan error, 8)
+	for i := range 8 {
+		go func(id int) {
+			elems, bErr := prepared.Build(
+				context.Background(),
+				"doc",
+				map[string]any{"Name": fmt.Sprintf("w%d", id)},
+				staticFuncs,
+				BuildOptions{MaxTemplateOutputBytes: 1024, MaxNodes: 50, MaxDepth: 10, StaticFuncs: true},
+			)
+			if bErr != nil {
+				errs <- bErr
+				return
+			}
+			got := elems[0].ElementChildren()[0].(*pdfdom.PDFTextNode).Text
+			if want := fmt.Sprintf("W%d", id); got != want {
+				errs <- fmt.Errorf("got %q, want %q", got, want)
+				return
+			}
+			errs <- nil
+		}(i)
+	}
+	for range 8 {
+		if wErr := <-errs; wErr != nil {
+			t.Fatal(wErr)
+		}
+	}
+	if stats := prepared.Stats(); stats.TemplateParses != 1 || stats.StylesheetParses != 1 {
+		t.Fatalf("Stats() = %+v, want 1 template parse and 1 stylesheet parse", stats)
+	}
 }

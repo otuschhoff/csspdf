@@ -290,3 +290,75 @@ func TestSupportedCSSPropertiesParityWithParserAndAnalyzer(t *testing.T) {
 		t.Fatalf("SupportedCSSProperties produced unexpected CSS001 diagnostics: %+v", diags)
 	}
 }
+
+func TestParseBoxShorthandAndPrecompiledCSSAndZeroAttrNodes(t *testing.T) {
+	validCases := []struct {
+		raw                   string
+		top, right, bot, left float64
+	}{
+		{"6pt", 6, 6, 6, 6},
+		{"0", 0, 0, 0, 0},
+		{"4pt 8pt", 4, 8, 4, 8},
+		{"2pt 6pt 10pt", 2, 6, 10, 6},
+		{"1pt 2pt 3pt 4pt", 1, 2, 3, 4},
+		{"1in 0pt", 72, 0, 72, 0},
+	}
+	for _, tc := range validCases {
+		gotT, gotR, gotB, gotL, ok := ParseBoxShorthand(tc.raw)
+		if !ok || gotT != tc.top || gotR != tc.right || gotB != tc.bot || gotL != tc.left {
+			t.Fatalf("ParseBoxShorthand(%q) = (%v,%v,%v,%v,%v), want (%v,%v,%v,%v,true)", tc.raw, gotT, gotR, gotB, gotL, ok, tc.top, tc.right, tc.bot, tc.left)
+		}
+	}
+	for _, bad := range []string{"", "   ", "-1pt", "4pt -2pt", "4pt bogus", "1 2 3 4 5", "NaN", "1e999pt"} {
+		if _, _, _, _, ok := ParseBoxShorthand(bad); ok {
+			t.Fatalf("ParseBoxShorthand(%q) unexpectedly succeeded", bad)
+		}
+	}
+
+	// PrepareStylesheet must still reject invalid selectors even when all declarations in the rule are unsupported.
+	if _, err := PrepareStylesheet(`div[unclosed { unknown-prop: 1; }`); err == nil {
+		t.Fatal("expected PrepareStylesheet to reject invalid selector on rule with unsupported declaration")
+	}
+
+	// CaptureAttrNames omits elements without inline attributes while preserving inline overrides.
+	sheet, err := PrepareStylesheet(`td { padding: 4pt; unknown-prop: 1; }`)
+	if err != nil {
+		t.Fatalf("PrepareStylesheet failed: %v", err)
+	}
+	doc, err := html.Parse(strings.NewReader(`<html><body><table><tr><td>plain</td><td padding="9pt">override</td></tr></table></body></html>`))
+	if err != nil {
+		t.Fatalf("html.Parse failed: %v", err)
+	}
+	captured := CaptureAttrNames(doc)
+	if len(captured) != 1 {
+		t.Fatalf("CaptureAttrNames map len = %d, want 1 (only element with inline attribute)", len(captured))
+	}
+	if aErr := ApplyPreparedStylesheet(doc, sheet); aErr != nil {
+		t.Fatalf("ApplyPreparedStylesheet failed: %v", aErr)
+	}
+	firstTD := FindFirst(doc, "td")
+	if firstTD == nil || firstTD.NextSibling == nil {
+		t.Fatal("expected two td elements in parsed document")
+	}
+	secondTD := firstTD.NextSibling
+	if AttrVal(firstTD, "padding") != "4pt" || AttrVal(secondTD, "padding") != "9pt" {
+		t.Fatalf("unexpected td padding attrs: first=%q second=%q", AttrVal(firstTD, "padding"), AttrVal(secondTD, "padding"))
+	}
+
+	// Inline style="..." overrides stylesheet rules, honors !important suffix, works with nil stylesheet, and skips <svg>.
+	styledDoc, err := ParsePreparedStyledFragment(
+		`<div id="box" style="color: #ef4444 !important; break-before: page; bogus"><svg style="color: #00ff00"><rect style="fill: #123456"/></svg></div>`,
+		sheet,
+	)
+	if err != nil {
+		t.Fatalf("ParsePreparedStyledFragment(inline style) failed: %v", err)
+	}
+	box := FindFirstByID(styledDoc, "div", "box")
+	svgElem := FindFirst(styledDoc, "svg")
+	if box == nil || AttrVal(box, "font-color") != "#ef4444" || AttrVal(box, "break-before") != "page" {
+		t.Fatalf("inline style attribute was not mapped onto div: %+v", box)
+	}
+	if svgElem == nil || AttrVal(svgElem, "font-color") != "" {
+		t.Fatalf("inline style mapper must skip <svg> subtrees, got attrs=%+v", svgElem)
+	}
+}

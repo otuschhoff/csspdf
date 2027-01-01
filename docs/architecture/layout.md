@@ -16,7 +16,11 @@ flow.
 
 Page dimensions and margins must be finite and non-negative, page dimensions
 must be positive, and every first/default page must have a positive content
-width and height. Invalid geometry fails before PDF construction.
+width and height. Invalid geometry fails before PDF construction. CSS `@page`
+and `@page :first` `size` declarations (named formats, orientation keywords,
+and explicit `<width> <height>` lengths) determine the PDF `/MediaBox` unless
+overridden programmatically on `RenderInput` (`WithPageFormat`,
+`WithPageOrientation`, `WithPageSize`, `WithPageWidth`, `WithPageHeight`).
 
 Absolute blocks and tables must remain inside the physical page. Unsplittable
 normal-flow content, such as an image taller than an empty content box, returns
@@ -60,10 +64,12 @@ page fails instead of looping or overflowing.
 - **Spacing & visibility**: `margin` and `padding` support 1-, 2-, 3-, and
   4-value CSS shorthands as well as per-side overrides (including explicit `0`
   overrides on headings such as `h1 { margin: 0 }` and horizontal `margin: auto`
-  centering/right-alignment). Explicit `0` offsets (`top: 0`, `left: 0`,
-  `right: 0`) on `position: absolute` elements anchor to the page edge rather
-  than falling back to the flow cursor. Elements with `display: none` are
-  excluded from document flow, flex containers, running headers/footers, and
+  centering/right-alignment), and HTML5 inline `style="..."` declarations
+  cascade over stylesheet rules (while skipping `<svg>` subtrees, which apply
+  SVG-native `style="..."` cascade rules). Explicit `0` offsets (`top: 0`,
+  `left: 0`, `right: 0`) on `position: absolute` elements anchor to the page
+  edge rather than falling back to the flow cursor. Elements with `display: none`
+  are excluded from document flow, flex containers, running headers/footers, and
   keep-with-next lookahead with zero height and zero margins.
 - **Typography**: `line-height` accepts unitless multipliers, percentages, and
   explicit length units (`pt`, `px`, `mm`, `cm`, `in`) on both flow blocks and
@@ -97,7 +103,11 @@ page fails instead of looping or overflowing.
   (`border-top: 0 solid #333` → none), render `dashed` and `dotted` stroke
   patterns with immediate dash-pattern reset, and temporarily use `"square"`
   line caps on per-side borders (immediately restoring `"butt"`) so adjacent
-  perpendicular hairlines meet cleanly at corners.
+  perpendicular hairlines meet cleanly at corners. Inline `<span>` boxes
+  similarly honor 1/2/3/4-value `padding`, `border-radius`, `background-color`,
+  and `solid`/`dashed`/`dotted` `border` (including border-only and
+  child-bearing spans) without inheriting non-inherited box properties onto
+  nested inline descendants.
 
 ## Paged Media Margin Boxes & Running Elements
 
