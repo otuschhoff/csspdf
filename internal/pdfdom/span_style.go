@@ -220,17 +220,17 @@ func applySpanBorderAttribute(style *PDFTextStyle, attribute html.Attribute) (bo
 func applySpanPaddingAttribute(style *PDFTextStyle, attribute html.Attribute) {
 	switch attribute.Key {
 	case "padding":
-		if value, ok := tmpl.ParseLengthValue(attribute.Val); ok && value > 0 {
-			style.PaddingTop, style.PaddingRight, style.PaddingBottom, style.PaddingLeft = value, value, value, value
+		if top, right, bottom, left, ok := tmpl.ParseBoxShorthand(attribute.Val); ok {
+			style.PaddingTop, style.PaddingRight, style.PaddingBottom, style.PaddingLeft = top, right, bottom, left
 		}
 	case "padding-top", "paddingTop":
-		assignPositiveLength(attribute.Val, &style.PaddingTop)
+		assignNonNegativeLength(attribute.Val, &style.PaddingTop)
 	case "padding-right", "paddingRight":
-		assignPositiveLength(attribute.Val, &style.PaddingRight)
+		assignNonNegativeLength(attribute.Val, &style.PaddingRight)
 	case "padding-bottom", "paddingBottom":
-		assignPositiveLength(attribute.Val, &style.PaddingBottom)
+		assignNonNegativeLength(attribute.Val, &style.PaddingBottom)
 	case "padding-left", "paddingLeft":
-		assignPositiveLength(attribute.Val, &style.PaddingLeft)
+		assignNonNegativeLength(attribute.Val, &style.PaddingLeft)
 	}
 }
 
@@ -240,8 +240,19 @@ func assignPositiveLength(raw string, dst *float64) {
 	}
 }
 
+func assignNonNegativeLength(raw string, dst *float64) {
+	if value, ok := tmpl.ParseLengthValue(raw); ok && value >= 0 {
+		*dst = value
+	}
+}
+
 func applySpanBorder(style *PDFTextStyle, value string) {
-	width, borderStyle, color := tmpl.ParseBorderShorthand(value)
+	width, widthSet, borderStyle, color := tmpl.ParseBorderShorthandWithWidth(value)
+	if widthSet && width <= 0 {
+		style.BorderWidth = 0
+		style.BorderStyle = "none"
+		return
+	}
 	if width > 0 {
 		style.BorderWidth = width
 	}

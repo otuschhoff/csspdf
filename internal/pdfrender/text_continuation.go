@@ -131,13 +131,15 @@ func (e *PDFTextEngine) renderPlanWindow(ctx context.Context, plan *textPlan, or
 	}
 
 	e.applyStyle(plan.style)
+	contentX := plan.box.X + plan.style.PaddingLeft
+	contentW := max(0, plan.box.Width-plan.style.PaddingLeft-plan.style.PaddingRight)
 	for line, text := range plan.lines {
-		top := plan.box.Y + float64(line)*plan.lineHeight
+		top := plan.box.Y + plan.style.PaddingTop + float64(line)*plan.lineHeight
 		if top < windowTop || top+plan.lineHeight > windowBottom {
 			continue
 		}
 		lineWidth := e.measureLineWidth(text, plan.style)
-		x := alignedX(plan.style.Align, plan.box.X, plan.box.Width, lineWidth)
+		x := alignedX(plan.style.Align, contentX, contentW, lineWidth)
 		e.drawStyledTextLine(x, top+shiftY+plan.style.FontSize, text, lineWidth, plan.style)
 	}
 	for _, child := range plan.children {
@@ -182,13 +184,6 @@ func (e *PDFTextEngine) renderPlanWindowDecoration(plan *textPlan, windowTop, wi
 	}
 	if plan.borders.anyActive() {
 		drawBoxStroke(e.pdf, hexToRGB, plan.box.X, drawY, width, drawH, plan.borders)
-		return
-	}
-	if plan.borderWidth > 0 && plan.borderStyle != cssKeywordNone {
-		r, g, b := hexToRGB(plan.borderColor)
-		e.pdf.SetDrawColor(r, g, b)
-		e.pdf.SetLineWidth(plan.borderWidth)
-		e.pdf.Rect(plan.box.X, drawY, width, drawH, "D")
 	}
 }
 

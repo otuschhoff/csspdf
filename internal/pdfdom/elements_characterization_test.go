@@ -3,6 +3,8 @@ package pdfdom
 import (
 	"strings"
 	"testing"
+
+	tmpl "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 type invalidPDFNode struct{}
@@ -225,5 +227,23 @@ func TestPreparedParserAndComplexSpanAttributes(t *testing.T) {
 	elements, err = ParseHTMLDocFlowPreparedWithOptions(`<p><span border-width="-1">legacy</span></p>`, nil, ParseOptions{AllowInvalidSpanAttributes: true, Warnf: func(format string, _ ...any) { warnings = append(warnings, format) }})
 	if err != nil || len(elements) != 1 || len(warnings) != 1 || !strings.Contains(warnings[0], "ignored") {
 		t.Fatalf("legacy parse = %#v warnings=%#v err=%v", elements, warnings, err)
+	}
+
+	// 2/4-value CSS padding shorthands, explicit 0 side override, and explicit 0-width border shorthand on <span>.
+	sheet, sErr := tmpl.PrepareStylesheet(`.pill { padding: 2pt 6pt 4pt 8pt; padding-left: 0; border-radius: 5pt; } .zero-border { border: 0 solid #333; }`)
+	if sErr != nil {
+		t.Fatalf("PrepareStylesheet failed: %v", sErr)
+	}
+	elements, err = ParseHTMLDocFlowPrepared(`<div><span class="pill">A</span><span class="zero-border">B</span></div>`, sheet)
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlowPrepared(pill/zero-border) failed: %v", err)
+	}
+	pill := elements[0].ElementChildren()[0].(*PDFTextNode)
+	if pill.Style == nil || pill.Style.PaddingTop != 2 || pill.Style.PaddingRight != 6 || pill.Style.PaddingBottom != 4 || pill.Style.PaddingLeft != 0 || pill.Style.BorderRadius != 5 {
+		t.Fatalf("unexpected pill style: %+v", pill.Style)
+	}
+	zeroBorder := elements[0].ElementChildren()[1].(*PDFTextNode)
+	if zeroBorder.Style == nil || zeroBorder.Style.BorderWidth != 0 || zeroBorder.Style.BorderStyle != "none" {
+		t.Fatalf("expected explicit 0-width span border to disable border, got %+v", zeroBorder.Style)
 	}
 }

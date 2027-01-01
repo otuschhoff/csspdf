@@ -16,8 +16,13 @@ type PreparedStylesheet struct {
 }
 
 type preparedCSSRule struct {
-	selector     cascadia.SelectorGroup
-	declarations []*css.Declaration
+	selector cascadia.SelectorGroup
+	attrs    []preparedCSSAttr
+}
+
+type preparedCSSAttr struct {
+	name  string
+	value string
 }
 
 // ParseStyledFragment parses cssText and applies matching rules to htmlStr.
@@ -43,15 +48,31 @@ func PrepareStylesheet(cssText string) (*PreparedStylesheet, error) {
 		if len(rule.Selectors) == 0 || len(rule.Declarations) == 0 {
 			continue
 		}
+		attrs := compileCSSDeclarations(rule.Declarations)
 		for _, selectorText := range rule.Selectors {
 			selector, err := cascadia.ParseGroup(selectorText)
 			if err != nil {
 				return nil, fmt.Errorf("css selector parse %q: %w", selectorText, err)
 			}
-			prepared.rules = append(prepared.rules, preparedCSSRule{selector: selector, declarations: rule.Declarations})
+			if len(attrs) > 0 {
+				prepared.rules = append(prepared.rules, preparedCSSRule{selector: selector, attrs: attrs})
+			}
 		}
 	}
 	return prepared, nil
+}
+
+func compileCSSDeclarations(declarations []*css.Declaration) []preparedCSSAttr {
+	attrs := make([]preparedCSSAttr, 0, len(declarations))
+	for _, decl := range declarations {
+		if decl == nil {
+			continue
+		}
+		if name, value, ok := CSSDeclarationToAttr(decl); ok {
+			attrs = append(attrs, preparedCSSAttr{name: name, value: value})
+		}
+	}
+	return attrs
 }
 
 // ParsePreparedStyledFragment parses an HTML fragment and applies stylesheet.
@@ -66,24 +87,104 @@ func ParsePreparedStyledFragment(htmlStr string, stylesheet *PreparedStylesheet)
 	return doc, nil
 }
 
-// ApplyPreparedStylesheet applies pre-compiled CSS rules onto root without
-// overwriting attributes explicitly declared inline in HTML.
+// ApplyPreparedStylesheet applies pre-compiled CSS rules and HTML inline
+// style="..." declarations onto root without overwriting attributes explicitly
+// declared directly as HTML attributes.
 func ApplyPreparedStylesheet(root *html.Node, stylesheet *PreparedStylesheet) error {
-	if root == nil || stylesheet == nil || len(stylesheet.rules) == 0 {
+	if root == nil {
+		return nil
+	}
+	hasRules := stylesheet != nil && len(stylesheet.rules) > 0
+	hasInlineStyle := hasInlineStyleAttr(root)
+	if !hasRules && !hasInlineStyle {
 		return nil
 	}
 	inlineAttrs := CaptureAttrNames(root)
-	for _, rule := range stylesheet.rules {
-		for _, node := range cascadia.QueryAll(root, rule.selector) {
-			if node.Type != html.ElementNode {
+	if hasRules {
+		for _, rule := range stylesheet.rules {
+			applyPreparedRule(root, rule, inlineAttrs)
+		}
+	}
+	if hasInlineStyle {
+		applyInlineStyleAttrs(root, inlineAttrs)
+	}
+	return nil
+}
+
+func applyPreparedRule(root *html.Node, rule preparedCSSRule, inlineAttrs map[*html.Node]map[string]struct{}) {
+	for _, node := range cascadia.QueryAll(root, rule.selector) {
+		if node.Type != html.ElementNode {
+			continue
+		}
+		nodeInline := inlineAttrs[node]
+		for _, attr := range rule.attrs {
+			if _, exists := nodeInline[attr.name]; exists {
 				continue
 			}
-			for _, declaration := range rule.declarations {
-				ApplyCSSDeclaration(node, declaration, inlineAttrs[node])
+			SetOrReplaceAttr(node, attr.name, attr.value)
+		}
+	}
+}
+
+func hasInlineStyleAttr(n *html.Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.Type == html.ElementNode {
+		if strings.EqualFold(n.Data, "svg") {
+			return false
+		}
+		for _, attr := range n.Attr {
+			if attr.Key == "style" && strings.TrimSpace(attr.Val) != "" {
+				return true
 			}
 		}
 	}
-	return nil
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if hasInlineStyleAttr(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func applyInlineStyleAttrs(n *html.Node, inlineAttrs map[*html.Node]map[string]struct{}) {
+	if n == nil {
+		return
+	}
+	if n.Type == html.ElementNode {
+		if strings.EqualFold(n.Data, "svg") {
+			return
+		}
+		if rawStyle := AttrVal(n, "style"); strings.TrimSpace(rawStyle) != "" {
+			applyNodeInlineStyle(n, rawStyle, inlineAttrs[n])
+		}
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		applyInlineStyleAttrs(c, inlineAttrs)
+	}
+}
+
+func applyNodeInlineStyle(node *html.Node, rawStyle string, nodeInline map[string]struct{}) {
+	for segment := range strings.SplitSeq(rawStyle, ";") {
+		prop, val, ok := strings.Cut(segment, ":")
+		if !ok {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		const importantSuffix = "!important"
+		if len(val) >= len(importantSuffix) && strings.EqualFold(val[len(val)-len(importantSuffix):], importantSuffix) {
+			val = strings.TrimSpace(val[:len(val)-len(importantSuffix)])
+		}
+		attrName, attrValue, mapped := CSSDeclarationToAttr(&css.Declaration{Property: prop, Value: val})
+		if !mapped {
+			continue
+		}
+		if _, exists := nodeInline[attrName]; exists {
+			continue
+		}
+		SetOrReplaceAttr(node, attrName, attrValue)
+	}
 }
 
 // ApplyCSSDeclaration maps a single CSS declaration to an HTML attribute on

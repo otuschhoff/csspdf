@@ -10,6 +10,10 @@ const (
 	pointsPerInch = 72.0
 	cmPerInch     = 2.54
 	mmPerInch     = 25.4
+
+	boxShorthandTwoValues   = 2
+	boxShorthandThreeValues = 3
+	boxShorthandMaxValues   = 4
 )
 
 // ParseLengthValue parses a CSS length into PDF points. Unitless numbers and
@@ -74,4 +78,39 @@ func ParseBorderShorthandWithWidth(value string) (float64, bool, string, string)
 		}
 	}
 	return width, widthSet, style, color
+}
+
+// ParseBoxShorthand parses a 1-, 2-, 3-, or 4-value CSS non-negative length
+// shorthand (such as padding) into top, right, bottom, and left values in PDF
+// points per CSS Box Model Level 3 without heap allocations.
+func ParseBoxShorthand(raw string) (float64, float64, float64, float64, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, 0, 0, 0, false
+	}
+	var vals [boxShorthandMaxValues]float64
+	count := 0
+	for part := range strings.FieldsSeq(trimmed) {
+		if count >= boxShorthandMaxValues {
+			return 0, 0, 0, 0, false
+		}
+		v, ok := ParseLengthValue(part)
+		if !ok || v < 0 {
+			return 0, 0, 0, 0, false
+		}
+		vals[count] = v
+		count++
+	}
+	switch count {
+	case 1:
+		return vals[0], vals[0], vals[0], vals[0], true
+	case boxShorthandTwoValues:
+		return vals[0], vals[1], vals[0], vals[1], true
+	case boxShorthandThreeValues:
+		return vals[0], vals[1], vals[2], vals[1], true
+	case boxShorthandMaxValues:
+		return vals[0], vals[1], vals[2], vals[3], true
+	default:
+		return 0, 0, 0, 0, false
+	}
 }

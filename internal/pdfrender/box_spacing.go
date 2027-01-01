@@ -214,36 +214,15 @@ func applyMarginSide(node PDFElementNode, camel, kebab string, dst *float64, aut
 func parsePaddingBox(node PDFElementNode) (float64, float64, float64, float64) {
 	var top, right, bottom, left float64
 	if raw, ok := node.Attribute("padding"); ok {
-		top, right, bottom, left = parseFourSideLengthShorthand(raw)
+		if t, r, b, l, valid := templateload.ParseBoxShorthand(raw); valid {
+			top, right, bottom, left = t, r, b, l
+		}
 	}
 	applyNonNegativeSideLength(node, "paddingTop", "padding-top", &top)
 	applyNonNegativeSideLength(node, "paddingRight", "padding-right", &right)
 	applyNonNegativeSideLength(node, "paddingBottom", "padding-bottom", &bottom)
 	applyNonNegativeSideLength(node, "paddingLeft", "padding-left", &left)
 	return top, right, bottom, left
-}
-
-func parseFourSideLengthShorthand(raw string) (float64, float64, float64, float64) {
-	parts := strings.Fields(strings.TrimSpace(raw))
-	if len(parts) == 0 || len(parts) > shorthandFourValues {
-		return 0, 0, 0, 0
-	}
-	vals := make([]float64, len(parts))
-	for i, part := range parts {
-		if v, ok := templateload.ParseLengthValue(part); ok && v >= 0 {
-			vals[i] = v
-		}
-	}
-	switch len(vals) {
-	case 1:
-		return vals[0], vals[0], vals[0], vals[0]
-	case 2:
-		return vals[0], vals[1], vals[0], vals[1]
-	case shorthandThreeValues:
-		return vals[0], vals[1], vals[2], vals[1]
-	default:
-		return vals[0], vals[1], vals[2], vals[3]
-	}
 }
 
 func applyNonNegativeSideLength(node PDFElementNode, camel, kebab string, dst *float64) {

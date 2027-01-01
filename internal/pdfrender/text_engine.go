@@ -183,9 +183,6 @@ type textPlan struct {
 	backgroundColor  string
 	backgroundHeight float64
 	backgroundWidth  float64
-	borderColor      string
-	borderStyle      string
-	borderWidth      float64
 	borders          boxBorders
 }
 
@@ -341,11 +338,6 @@ func (e *PDFTextEngine) layoutElementNode(node PDFElementNode, parentStyle PDFTe
 func applyElementDecoration(plan *textPlan, node PDFElementNode) {
 	plan.backgroundColor = firstElementAttribute(node, "backgroundColor", "background-color")
 	plan.borders = parseBoxBorders(node)
-	if plan.borders.All.active() {
-		plan.borderWidth = plan.borders.All.resolvedWidth()
-		plan.borderStyle = plan.borders.All.Style
-		plan.borderColor = plan.borders.All.resolvedColor()
-	}
 }
 
 func firstElementAttribute(node PDFElementNode, names ...string) string {
@@ -358,9 +350,10 @@ func firstElementAttribute(node PDFElementNode, names ...string) string {
 }
 
 func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
-	style := parentStyle.Merge(node.Style)
+	style := withoutBoxStyle(parentStyle).Merge(node.Style)
 	e.applyStyle(style)
 
+	contentBox := insetTextPaddingBox(box, style)
 	resolvedText := applyTextTransform(e.resolveText(node), style.TextTransform)
 	encodedText := resolvedText
 	if !e.pdf.CurrentFontIsUTF8() {
@@ -368,7 +361,7 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 	}
 	e.glyphs.Record(style.FontFace, resolvedText)
 
-	lines, textWidth, wasClipped := e.layoutTextLines(encodedText, style, box)
+	lines, textWidth, wasClipped := e.layoutTextLines(encodedText, style, contentBox)
 	lineHeight := resolvedLineHeight(style)
 	textHeight := lineHeight * float64(len(lines))
 	lastLineWidth := 0.0
@@ -381,37 +374,63 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 		box:        box,
 		lines:      lines,
 		lineHeight: lineHeight,
-		metrics: PDFTextMetrics{
-			Width:      textWidth,
-			Height:     textHeight,
-			LineCount:  len(lines),
-			WasClipped: wasClipped,
-		},
-		children: []*textPlan{},
+		children:   []*textPlan{},
 	}
-	if style.BackgroundColor != "" {
-		plan.backgroundColor = strings.TrimSpace(style.BackgroundColor)
-		plan.backgroundWidth = textWidth
-		plan.backgroundHeight = textHeight
-	}
-	if style.BorderStyle != "" && strings.ToLower(strings.TrimSpace(style.BorderStyle)) != cssKeywordNone {
-		bw := style.BorderWidth
-		if bw <= 0 {
-			bw = 1
-		}
-		plan.borderWidth = bw
-		plan.borderStyle = style.BorderStyle
-		if strings.TrimSpace(style.BorderColor) != "" {
-			plan.borderColor = strings.TrimSpace(style.BorderColor)
-		} else {
-			plan.borderColor = defaultTextColorHex
-		}
-	}
-
-	metrics, err := e.layoutChildren(plan, style, box, node.Children, node.ChildLineBreaks, textWidth, textHeight, lastLineWidth, len(lines), wasClipped)
+	metrics, err := e.layoutChildren(plan, withoutBoxStyle(style), contentBox, node.Children, node.ChildLineBreaks, textWidth, textHeight, lastLineWidth, len(lines), wasClipped)
 	if err != nil {
 		return nil, PDFTextMetrics{}, err
 	}
+	if metrics.LineCount > 0 || metrics.Width > 0 || metrics.Height > 0 {
+		metrics.Width += style.PaddingLeft + style.PaddingRight
+		metrics.Height += style.PaddingTop + style.PaddingBottom
+	}
 	plan.metrics = metrics
+	applySpanDecoration(plan, style, metrics)
 	return plan, metrics, nil
+}
+
+func withoutBoxStyle(style PDFTextStyle) PDFTextStyle {
+	style.BackgroundColor = ""
+	style.BorderColor = ""
+	style.BorderStyle = ""
+	style.BorderWidth = 0
+	style.BorderRadius = 0
+	style.PaddingTop = 0
+	style.PaddingRight = 0
+	style.PaddingBottom = 0
+	style.PaddingLeft = 0
+	return style
+}
+
+func insetTextPaddingBox(box PDFTextBox, style PDFTextStyle) PDFTextBox {
+	inset := box
+	inset.X += style.PaddingLeft
+	inset.Y += style.PaddingTop
+	if inset.Width > 0 {
+		inset.Width = max(0, inset.Width-style.PaddingLeft-style.PaddingRight)
+	}
+	if inset.Height > 0 {
+		inset.Height = max(0, inset.Height-style.PaddingTop-style.PaddingBottom)
+	}
+	return inset
+}
+
+func applySpanDecoration(plan *textPlan, style PDFTextStyle, metrics PDFTextMetrics) {
+	plan.borders.Radius = style.BorderRadius
+	if bg := strings.TrimSpace(style.BackgroundColor); bg != "" {
+		plan.backgroundColor = bg
+		plan.backgroundWidth = metrics.Width
+		plan.backgroundHeight = metrics.Height
+	}
+	borderStyle := strings.ToLower(strings.TrimSpace(style.BorderStyle))
+	if borderStyle != "" && borderStyle != cssKeywordNone {
+		plan.borders.All = borderSide{
+			Width:    style.BorderWidth,
+			WidthSet: style.BorderWidth > 0,
+			Style:    borderStyle,
+			Color:    strings.TrimSpace(style.BorderColor),
+		}
+		plan.backgroundWidth = metrics.Width
+		plan.backgroundHeight = metrics.Height
+	}
 }

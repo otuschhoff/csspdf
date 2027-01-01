@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 
 	"github.com/otuschhoff/csspdf/internal/flowrender"
@@ -14,10 +15,22 @@ import (
 )
 
 func emitArtifactContext(ctx context.Context, artifact *renderArtifact, out io.Writer, outputLimit int64) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("render canceled before emission: %w", err)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("render canceled before emission: %w", err)
+		}
 	}
-	limited := &budgetWriter{writer: out, remaining: outputLimit, limit: outputLimit, stage: "PDF output bytes", ctx: ctx}
+	if artifact == nil || artifact.layout == nil || artifact.layout.PDF == nil {
+		return errors.New("render artifact PDF layout is nil")
+	}
+	if out == nil {
+		return errors.New("output writer is required")
+	}
+	remaining := outputLimit
+	if outputLimit <= 0 {
+		remaining = math.MaxInt64
+	}
+	limited := &budgetWriter{writer: out, remaining: remaining, limit: outputLimit, stage: "PDF output bytes", ctx: ctx}
 	if err := artifact.layout.PDF.Output(limited); err != nil {
 		return fmt.Errorf("failed to output PDF: %w", err)
 	}
@@ -32,7 +45,15 @@ type flowRenderEnv struct {
 	assets            Assets
 	source            map[string]any
 	input             RenderInput
+	warnf             func(string, ...any)
 	pageNumberDefined bool
+}
+
+func (env *flowRenderEnv) resolvedWarnf() func(string, ...any) {
+	if env.warnf != nil {
+		return env.warnf
+	}
+	return warningFunc(&env.input)
 }
 
 func renderMainFlow(renderCtx context.Context, limits RenderLimits, complexity *flowrender.ComplexityBudget, layout *pdfrender.LayoutPDF, assets Assets, source map[string]any, input *RenderInput) error {
@@ -55,6 +76,7 @@ func renderMainFlow(renderCtx context.Context, limits RenderLimits, complexity *
 		assets:     assets,
 		source:     source,
 		input:      *input,
+		warnf:      warningFunc(input),
 	})
 }
 
@@ -85,7 +107,7 @@ func renderMainFlowSection(renderCtx context.Context, env *flowRenderEnv, sectio
 
 	elements, err := env.prepared.Build(renderCtx, section.Template, jsonData, funcs, flowrender.BuildOptions{
 		MaxTemplateOutputBytes: env.limits.TemplateOutputBytes, MaxNodes: env.limits.Nodes, MaxDepth: env.limits.Depth, MaxRows: env.limits.Rows, Complexity: env.complexity,
-		AllowInvalidAttributes: env.input.AllowPartialRender, StaticFuncs: staticFuncs, Warnf: warningFunc(&env.input),
+		AllowInvalidAttributes: env.input.AllowPartialRender, StaticFuncs: staticFuncs, Warnf: env.resolvedWarnf(),
 	})
 	if err != nil {
 		return classifySectionBuildError(section.Template, err)
@@ -115,13 +137,20 @@ func buildSectionJSONPayload(ctx context.Context, section Section, tctx *transfo
 }
 
 func classifySectionBuildError(sectionName string, err error) error {
-	if outputLimit, ok := errors.AsType[*templateload.OutputLimitError](err); ok {
-		return &BudgetError{Stage: "template output bytes", Limit: outputLimit.Limit}
-	}
-	if complexityLimit, ok := errors.AsType[*flowrender.ComplexityLimitError](err); ok {
-		return &BudgetError{Stage: complexityLimit.Kind, Limit: int64(complexityLimit.Limit), Actual: int64(complexityLimit.Actual)}
+	if budgetErr, ok := asFlowBuildBudgetError(err); ok {
+		return budgetErr
 	}
 	return &DiagnosticError{Code: diagnosticCode(err, DiagnosticTemplate), Stage: "template", Section: sectionName, Err: err}
+}
+
+func asFlowBuildBudgetError(err error) (*BudgetError, bool) {
+	if outputLimit, ok := errors.AsType[*templateload.OutputLimitError](err); ok {
+		return &BudgetError{Stage: "template output bytes", Limit: outputLimit.Limit, Actual: outputLimit.Actual}, true
+	}
+	if complexityLimit, ok := errors.AsType[*flowrender.ComplexityLimitError](err); ok {
+		return &BudgetError{Stage: complexityLimit.Kind, Limit: int64(complexityLimit.Limit), Actual: int64(complexityLimit.Actual)}, true
+	}
+	return nil, false
 }
 
 func pageNumberTemplateFlowElements(renderCtx context.Context, limits RenderLimits, complexity *flowrender.ComplexityBudget, layout *pdfrender.LayoutPDF, assets Assets, source map[string]any, page, total int, input *RenderInput) error {
@@ -144,6 +173,7 @@ func pageNumberTemplateFlowElements(renderCtx context.Context, limits RenderLimi
 		assets:     assets,
 		source:     source,
 		input:      *input,
+		warnf:      warningFunc(input),
 	}, page, total)
 	return err
 }
@@ -163,14 +193,11 @@ func pageNumberTemplateFlowElementsPrepared(renderCtx context.Context, env *flow
 
 	elements, err := env.prepared.Build(renderCtx, env.assets.Flow.PageNumber.Template, data, funcs, flowrender.BuildOptions{
 		MaxTemplateOutputBytes: env.limits.TemplateOutputBytes, MaxNodes: env.limits.Nodes, MaxDepth: env.limits.Depth, MaxRows: env.limits.Rows, Complexity: env.complexity,
-		AllowInvalidAttributes: env.input.AllowPartialRender, StaticFuncs: staticFuncs, Warnf: warningFunc(&env.input),
+		AllowInvalidAttributes: env.input.AllowPartialRender, StaticFuncs: staticFuncs, Warnf: env.resolvedWarnf(),
 	})
 	if err != nil {
-		if outputLimit, ok := errors.AsType[*templateload.OutputLimitError](err); ok {
-			return nil, &BudgetError{Stage: "template output bytes", Limit: outputLimit.Limit}
-		}
-		if complexityLimit, ok := errors.AsType[*flowrender.ComplexityLimitError](err); ok {
-			return nil, &BudgetError{Stage: complexityLimit.Kind, Limit: int64(complexityLimit.Limit), Actual: int64(complexityLimit.Actual)}
+		if budgetErr, ok := asFlowBuildBudgetError(err); ok {
+			return nil, budgetErr
 		}
 		return nil, fmt.Errorf("build page-number template %q: %w", env.assets.Flow.PageNumber.Template, err)
 	}

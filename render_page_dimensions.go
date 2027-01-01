@@ -8,6 +8,44 @@ import (
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
+func resolveEffectivePageSettings(input *RenderInput, cssText string) (templateload.PageSettings, templateload.PageSettings, error) {
+	baseWidth, baseHeight, err := resolvePageDimensions(input)
+	if err != nil {
+		return templateload.PageSettings{}, templateload.PageSettings{}, err
+	}
+	defaults := templateload.PageSettings{
+		Width:   baseWidth,
+		Height:  baseHeight,
+		Margins: templateload.PageMargins{Top: input.DefaultMargins.Top, Right: input.DefaultMargins.Right, Bottom: input.DefaultMargins.Bottom, Left: input.DefaultMargins.Left},
+	}
+	defaultPage, firstPage, err := templateload.ParseCSSPageSettings(cssText, defaults, templateload.ParseLengthValue)
+	if err != nil {
+		return templateload.PageSettings{}, templateload.PageSettings{}, &DiagnosticError{
+			Code:  DiagnosticTemplate,
+			Stage: "preparation",
+			Err:   fmt.Errorf("failed to parse @page settings from template CSS: %w", err),
+		}
+	}
+	applyExplicitPageOverrides(&defaultPage, input, baseWidth, baseHeight)
+	applyExplicitPageOverrides(&firstPage, input, baseWidth, baseHeight)
+	return defaultPage, firstPage, nil
+}
+
+func applyExplicitPageOverrides(page *templateload.PageSettings, input *RenderInput, baseWidth, baseHeight float64) {
+	if strings.TrimSpace(input.PageFormat) != "" {
+		page.Width = baseWidth
+		page.Height = baseHeight
+	} else if rawOrientation := strings.TrimSpace(input.PageOrientation); rawOrientation != "" {
+		page.Width, page.Height = orientPageDimensions(page.Width, page.Height, strings.ToLower(rawOrientation))
+	}
+	if input.PageWidth > 0 {
+		page.Width = input.PageWidth
+	}
+	if input.PageHeight > 0 {
+		page.Height = input.PageHeight
+	}
+}
+
 func resolvePageDimensions(input *RenderInput) (float64, float64, error) {
 	if err := validatePageDimensionOverride("pageWidth", input.PageWidth); err != nil {
 		return 0, 0, err

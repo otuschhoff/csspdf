@@ -19,6 +19,11 @@ func (e *PDFTextEngine) renderPlan(ctx context.Context, plan *textPlan) error {
 	if plan == nil {
 		return nil
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err //nolint:wrapcheck // propagate context cancellation directly within internal layout traversal
+		}
+	}
 	e.renderPlanBackground(plan)
 	e.renderPlanBorder(plan)
 	e.drawPlanImage(plan, 0)
@@ -46,26 +51,14 @@ func (e *PDFTextEngine) renderPlanBackground(plan *textPlan) {
 }
 
 func (e *PDFTextEngine) renderPlanBorder(plan *textPlan) {
-	if plan.backgroundHeight <= 0 {
+	if plan.backgroundHeight <= 0 || !plan.borders.anyActive() {
 		return
 	}
 	width := plan.backgroundWidth
 	if width <= 0 {
 		width = plan.metrics.Width
 	}
-	if plan.borders.anyActive() {
-		drawBoxStroke(e.pdf, hexToRGB, plan.box.X, plan.box.Y, width, plan.backgroundHeight, plan.borders)
-		return
-	}
-	if plan.borderWidth <= 0 || plan.borderStyle == cssKeywordNone {
-		return
-	}
-	r, g, b := hexToRGB(plan.borderColor)
-	e.pdf.SetDrawColor(r, g, b)
-	e.pdf.SetLineWidth(plan.borderWidth)
-	if width > 0 {
-		e.pdf.Rect(plan.box.X, plan.box.Y, width, plan.backgroundHeight, "D")
-	}
+	drawBoxStroke(e.pdf, hexToRGB, plan.box.X, plan.box.Y, width, plan.backgroundHeight, plan.borders)
 }
 
 func (e *PDFTextEngine) drawPlanImage(plan *textPlan, shiftY float64) {
@@ -81,10 +74,12 @@ func (e *PDFTextEngine) drawPlanImage(plan *textPlan, shiftY float64) {
 
 func (e *PDFTextEngine) renderPlanText(plan *textPlan) {
 	e.applyStyle(plan.style)
-	y := plan.box.Y + plan.style.FontSize
+	y := plan.box.Y + plan.style.PaddingTop + plan.style.FontSize
+	contentX := plan.box.X + plan.style.PaddingLeft
+	contentW := max(0, plan.box.Width-plan.style.PaddingLeft-plan.style.PaddingRight)
 	for _, line := range plan.lines {
 		lineWidth := e.measureLineWidth(line, plan.style)
-		x := alignedX(plan.style.Align, plan.box.X, plan.box.Width, lineWidth)
+		x := alignedX(plan.style.Align, contentX, contentW, lineWidth)
 		e.drawStyledTextLine(x, y, line, lineWidth, plan.style)
 		y += plan.lineHeight
 	}

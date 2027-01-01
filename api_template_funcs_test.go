@@ -1,6 +1,7 @@
 package csspdf
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"math"
@@ -216,6 +217,9 @@ body { font-family: Helvetica; font-size: 9pt; }
 	}
 	if len(pdfBytes) == 0 {
 		t.Fatalf("expected non-empty PDF")
+	}
+	if !bytes.Contains(pdfBytes, []byte("/MediaBox [0 0 841.89 595.28]")) {
+		t.Fatalf("expected @page { size: A4 landscape } to produce 841.89x595.28 MediaBox")
 	}
 }
 
