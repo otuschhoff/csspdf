@@ -40,11 +40,12 @@ Quoted strings, comments, and valid at-rule terminators are unaffected.
 
 Inline `<svg>` parsing and rendering enforce `svgpdf.Limits` for element nodes,
 tree depth, `<style>` bytes, `<use>`/`<marker>` cycles and expansion count,
-`<pattern>` tile count, `<image>` bytes/pixels, and path/polygon/polyline
-command counts (`MaxPathCommands` bounds both `<path d="...">` and
-`<polygon>`/`<polyline>` `points` lists). Numeric template value elements
-(`<currency-value>`, `<duration-value>`, `<man-days-value>`) and CSS length
-parsers reject non-finite values (`NaN`, `±Inf`).
+`<pattern>` tile count and overflow-safe tile ranges, `<image>` bytes/pixels,
+and path/polygon/polyline command counts (`MaxPathCommands` bounds both
+`<path d="...">` and `<polygon>`/`<polyline>` `points` lists). Numeric template
+value elements (`<currency-value>`, `<duration-value>`, `<man-days-value>`),
+table/column/element widths and percentages, SVG color/opacity/gradient/marker
+parsers, and CSS length parsers reject non-finite values (`NaN`, `±Inf`).
 
 ## PDF Inspection
 

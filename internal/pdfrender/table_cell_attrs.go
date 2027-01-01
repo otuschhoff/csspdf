@@ -2,7 +2,6 @@ package pdfrender
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
@@ -24,21 +23,18 @@ func parseTableWidthAttr(node pdfdom.PDFElementNode, availableWidth float64) (fl
 		return 0, fmt.Errorf("missing required width attribute on %s", node.ElementType())
 	}
 	raw := strings.TrimSpace(value)
-	if before, ok0 := strings.CutSuffix(raw, "%"); ok0 {
-		percentage, err := strconv.ParseFloat(strings.TrimSpace(before), 64)
-		if err != nil {
+	if strings.HasSuffix(raw, "%") {
+		percentage, valid := parsePositivePercent(raw)
+		if !valid {
 			return 0, fmt.Errorf("invalid width percentage on %s: %q", node.ElementType(), value)
-		}
-		if percentage <= 0 {
-			return 0, fmt.Errorf("width percentage must be greater than zero on %s: %q", node.ElementType(), value)
 		}
 		if availableWidth <= 0 {
 			return 0, fmt.Errorf("cannot resolve width %q on %s without positive available width", value, node.ElementType())
 		}
 		return availableWidth * percentage / percentScale, nil
 	}
-	var parsed float64
-	if _, err := fmt.Sscanf(raw, "%f", &parsed); err != nil {
+	parsed, valid := templateload.ParseLengthValue(raw)
+	if !valid {
 		return 0, fmt.Errorf("invalid width attribute on %s: %q", node.ElementType(), value)
 	}
 	return parsed, nil
@@ -129,13 +125,15 @@ func columnDefFromCell(cell pdfdom.PDFElementNode) ColumnDef {
 
 func parseColumnWidthAttr(raw string, column *ColumnDef) {
 	trimmed := strings.TrimSpace(raw)
-	if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
-		if pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64); err == nil && pct > 0 {
+	if strings.HasSuffix(trimmed, "%") {
+		if pct, valid := parsePositivePercent(trimmed); valid {
 			column.WidthPct = pct
 		}
 		return
 	}
-	scanFloatAttribute(trimmed, &column.Width)
+	if v, ok := templateload.ParseLengthValue(trimmed); ok && v > 0 {
+		column.Width = v
+	}
 }
 
 // scanFloatAttribute leaves target unchanged when raw has no leading number.

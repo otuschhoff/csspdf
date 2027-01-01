@@ -385,3 +385,71 @@ func TestTableRowZebraPerSideBordersRadiusAndVAlign(t *testing.T) {
 		t.Fatalf("RenderTable failed: %v", err)
 	}
 }
+
+func TestTableWidthsColWidthsAndCellFontSizeHonorCSSUnitsAndRejectNonFinite(t *testing.T) {
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	layout := &LayoutPDF{PDF: pdf, tableRenderer: NewTableRenderer(pdf, nil)}
+
+	table := pdfdom.NewElemTable()
+	table.SetAttribute("width", "360pt")
+	cg := pdfdom.NewElemColgroup()
+	c1 := pdfdom.NewElemCol()
+	c1.SetAttribute("width", "120pt")
+	c2 := pdfdom.NewElemCol()
+	c2.SetAttribute("width", "50%")
+	mustAddNode(t, cg, c1)
+	mustAddNode(t, cg, c2)
+	mustAddNode(t, table, cg)
+
+	tr := pdfdom.NewElemTr()
+	td1 := pdfdom.NewElemTd()
+	td1.SetAttribute("font-size", "8pt")
+	mustAddNode(t, td1, &pdfdom.PDFTextNode{Text: "Alpha"})
+	td2 := pdfdom.NewElemTd()
+	td2.SetAttribute("font-size", "NaN")
+	mustAddNode(t, td2, &pdfdom.PDFTextNode{Text: "Beta"})
+	mustAddNode(t, tr, td1)
+	mustAddNode(t, tr, td2)
+	mustAddNode(t, table, tr)
+
+	def, err := layout.TableDefFromElement(table, 500)
+	if err != nil {
+		t.Fatalf("TableDefFromElement with pt units failed: %v", err)
+	}
+	if def.Width != 360 || def.Columns[0].Width != 120 || def.Columns[1].WidthPct != 50 {
+		t.Fatalf("unexpected table/col dimensions: width=%v cols=%+v", def.Width, def.Columns)
+	}
+	if def.Rows[0].Cells[0].FontSize != 8 {
+		t.Fatalf("cell[0].FontSize = %v, want 8 (from font-size: 8pt)", def.Rows[0].Cells[0].FontSize)
+	}
+	if def.Rows[0].Cells[1].FontSize != 0 {
+		t.Fatalf("cell[1].FontSize for NaN = %v, want 0 (fallback)", def.Rows[0].Cells[1].FontSize)
+	}
+
+	// Non-finite percentage or length widths must be rejected.
+	for _, badW := range []string{"Inf%", "NaN%", "-10%", "NaN", "Inf"} {
+		badTable := pdfdom.NewElemTable()
+		badTable.SetAttribute("width", badW)
+		if _, wErr := layout.TableDefFromElement(badTable, 500); wErr == nil {
+			t.Errorf("expected TableDefFromElement to reject table width=%q", badW)
+		}
+	}
+	for _, badCol := range []string{"Inf%", "NaN%", "-5pt", "NaN"} {
+		badTable := pdfdom.NewElemTable()
+		badTable.SetAttribute("width", "300pt")
+		badCG := pdfdom.NewElemColgroup()
+		badC := pdfdom.NewElemCol()
+		badC.SetAttribute("width", badCol)
+		mustAddNode(t, badCG, badC)
+		mustAddNode(t, badTable, badCG)
+		if _, cErr := layout.TableDefFromElement(badTable, 500); cErr == nil {
+			t.Errorf("expected TableDefFromElement to reject col width=%q", badCol)
+		}
+	}
+	div := pdfdom.NewElemDiv()
+	div.SetAttribute("width", "Inf%")
+	if _, ok := resolveElementWidth(div, 500); ok {
+		t.Error("expected resolveElementWidth to reject Inf%")
+	}
+}

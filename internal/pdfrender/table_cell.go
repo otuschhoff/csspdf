@@ -3,7 +3,6 @@ package pdfrender
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
@@ -115,16 +114,16 @@ func parseColgroupColumns(group *pdfdom.ElemColgroup) ([]ColumnDef, error) {
 			continue
 		}
 		trimmed := strings.TrimSpace(width)
-		if pctRaw, isPct := strings.CutSuffix(trimmed, "%"); isPct {
-			pct, err := strconv.ParseFloat(strings.TrimSpace(pctRaw), 64)
-			if err != nil || pct <= 0 {
+		if strings.HasSuffix(trimmed, "%") {
+			pct, valid := parsePositivePercent(trimmed)
+			if !valid {
 				return nil, newInvalidColWidthError(column, len(columns)+1, width)
 			}
 			columns = append(columns, ColumnDef{WidthPct: pct})
 			continue
 		}
-		var parsed float64
-		if _, err := fmt.Sscanf(trimmed, "%f", &parsed); err != nil {
+		parsed, valid := templateload.ParseLengthValue(trimmed)
+		if !valid || parsed < 0 {
 			return nil, newInvalidColWidthError(column, len(columns)+1, width)
 		}
 		columns = append(columns, ColumnDef{Width: parsed})

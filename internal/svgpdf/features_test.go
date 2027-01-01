@@ -323,4 +323,24 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if got := resolveMarkerAngle("Inf", markerVertex{}, false); got != 0 {
 		t.Fatalf("resolveMarkerAngle(Inf) = %v, want 0", got)
 	}
+
+	// Microscopic SVG pattern tiles and extreme arc radii must terminate safely without overflow or DoS.
+	if _, _, ok := computePatternTileRange(0, 100, 0, 1e-20, 64); ok {
+		t.Fatal("expected computePatternTileRange to reject overflowing microscopic tile size")
+	}
+	if segs := splitArcToCubics(0, 0, 10, 10, 1, 0, 0, math.NaN()); len(segs) != 0 {
+		t.Fatalf("expected nil segments for NaN dTheta, got %d", len(segs))
+	}
+	if segs := arcToCubicSegments(0, 0, 1e308, 1e308, 0, false, true, 10, 10); len(segs) > 4 {
+		t.Fatalf("unexpected arc segment count for extreme radius: %d", len(segs))
+	}
+	tinyPatSVG := `<svg viewBox="0 0 100 100"><defs><pattern id="tp" patternUnits="userSpaceOnUse" width="1e-20" height="1e-20"><rect width="1" height="1" fill="#000"/></pattern></defs><rect width="100" height="100" fill="url(#tp)"/></svg>`
+	tinyPatDoc, err := ParseString(tinyPatSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString tinyPatSVG failed: %v", err)
+	}
+	pdf5 := newTestPDF()
+	if renderErr := RenderToBox(context.Background(), pdf5, tinyPatDoc, 0, 0, 100, 100, Options{}); renderErr != nil {
+		t.Fatalf("RenderToBox microscopic pattern failed: %v", renderErr)
+	}
 }
