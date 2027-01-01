@@ -1,8 +1,10 @@
 package pdfrender
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/otuschhoff/gofpdf"
 )
@@ -82,6 +84,9 @@ func CreateRingLogoTemplate(pdf *gofpdf.Fpdf, r, cx, cy float64) gofpdf.Template
 }
 
 func CreateRingLogoTemplateWithLayers(pdf *gofpdf.Fpdf, r, cx, cy float64, renderBg, renderFg bool) gofpdf.Template {
+	if pdf == nil || math.IsNaN(r) || math.IsInf(r, 0) || r <= 0 {
+		return nil
+	}
 	name := "RingLogo"
 	switch {
 	case renderBg && !renderFg:
@@ -126,6 +131,9 @@ func calculateLogoGeometry(r, cx, cy float64) logoGeometry {
 }
 
 func drawShadowRing(d logoDrawer, g logoGeometry) {
+	if g.outerShadowRadius <= 0 {
+		return
+	}
 	d.ClipCircle(g.shadowX, g.shadowY, g.outerShadowRadius, false)
 	d.RadialGradientMultiStop(
 		g.shadowX-g.outerShadowRadius,
@@ -145,6 +153,9 @@ func drawShadowRing(d logoDrawer, g logoGeometry) {
 }
 
 func drawMainRing(d logoDrawer, cx, cy float64, g logoGeometry) {
+	if g.outerMainRadius <= 0 {
+		return
+	}
 	d.TransformBegin()
 	clipDonut(d, cx, cy, g.outerMainRadius, g.innerMainRadius)
 	d.LinearGradientMultiStop(
@@ -169,30 +180,29 @@ func drawMainRing(d logoDrawer, cx, cy float64, g logoGeometry) {
 }
 
 func clipDonut(d logoDrawer, cx, cy, rOuter, rInner float64) {
-	const kappa = 0.552284749831
-
-	ko := rOuter * kappa
-	d.MoveTo(cx, cy-rOuter)
-	d.CurveBezierCubicTo(cx+ko, cy-rOuter, cx+rOuter, cy-ko, cx+rOuter, cy)
-	d.CurveBezierCubicTo(cx+rOuter, cy+ko, cx+ko, cy+rOuter, cx, cy+rOuter)
-	d.CurveBezierCubicTo(cx-ko, cy+rOuter, cx-rOuter, cy+ko, cx-rOuter, cy)
-	d.CurveBezierCubicTo(cx-rOuter, cy-ko, cx-ko, cy-rOuter, cx, cy-rOuter)
-	d.ClosePath()
-
+	appendCubicCircle(d, cx, cy, rOuter)
 	if rInner > 0 {
-		ki := rInner * kappa
-		d.MoveTo(cx, cy-rInner)
-		d.CurveBezierCubicTo(cx+ki, cy-rInner, cx+rInner, cy-ki, cx+rInner, cy)
-		d.CurveBezierCubicTo(cx+rInner, cy+ki, cx+ki, cy+rInner, cx, cy+rInner)
-		d.CurveBezierCubicTo(cx-ki, cy+rInner, cx-rInner, cy+ki, cx-rInner, cy)
-		d.CurveBezierCubicTo(cx-rInner, cy-ki, cx-ki, cy-rInner, cx, cy-rInner)
-		d.ClosePath()
+		appendCubicCircle(d, cx, cy, rInner)
 	}
-
 	d.DrawPath("W* n")
 }
 
+func appendCubicCircle(d logoDrawer, cx, cy, radius float64) {
+	const kappa = 0.552284749831
+
+	k := radius * kappa
+	d.MoveTo(cx, cy-radius)
+	d.CurveBezierCubicTo(cx+k, cy-radius, cx+radius, cy-k, cx+radius, cy)
+	d.CurveBezierCubicTo(cx+radius, cy+k, cx+k, cy+radius, cx, cy+radius)
+	d.CurveBezierCubicTo(cx-k, cy+radius, cx-radius, cy+k, cx-radius, cy)
+	d.CurveBezierCubicTo(cx-radius, cy-k, cx-k, cy-radius, cx, cy-radius)
+	d.ClosePath()
+}
+
 func drawRingLogoCore(d logoDrawer, r, cx, cy float64, renderBg, renderFg bool) {
+	if math.IsNaN(r) || math.IsInf(r, 0) || r <= 0 {
+		return
+	}
 	g := calculateLogoGeometry(r, cx, cy)
 	if renderBg {
 		drawShadowRing(d, g)
@@ -203,6 +213,17 @@ func drawRingLogoCore(d logoDrawer, r, cx, cy float64, renderBg, renderFg bool) 
 }
 
 func RenderLogoPDF(outputPath string, pageWidth, pageHeight, x, y, r float64, renderBg, renderFg bool) error {
+	if strings.TrimSpace(outputPath) == "" {
+		return errors.New("logo output path is required")
+	}
+	for _, v := range []float64{pageWidth, pageHeight, x, y, r} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return errors.New("logo PDF parameters must be finite")
+		}
+	}
+	if pageWidth <= 0 || pageHeight <= 0 || r <= 0 {
+		return errors.New("logo page dimensions and radius must be positive")
+	}
 	pdf := gofpdf.New("P", "pt", "A4", "")
 	pdf.SetMargins(0, 0, 0)
 	pdf.SetAutoPageBreak(false, 0)
