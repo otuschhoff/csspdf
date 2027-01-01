@@ -328,10 +328,18 @@ func (d *Document) IntrinsicSize() (float64, float64) {
 
 func intrinsicFromViewBox(vb ViewBox, w, h float64, hasW, hasH bool) (float64, float64) {
 	if hasW {
-		return w, w * (vb.Height / vb.Width)
+		scaledH := w * (vb.Height / vb.Width)
+		if isFiniteFloat(scaledH) && scaledH > 0 {
+			return w, scaledH
+		}
+		return defaultSVGWidth, defaultSVGHeight
 	}
 	if hasH {
-		return h * (vb.Width / vb.Height), h
+		scaledW := h * (vb.Width / vb.Height)
+		if isFiniteFloat(scaledW) && scaledW > 0 {
+			return scaledW, h
+		}
+		return defaultSVGWidth, defaultSVGHeight
 	}
 	return vb.Width, vb.Height
 }

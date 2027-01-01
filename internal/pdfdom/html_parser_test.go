@@ -664,4 +664,14 @@ func TestParseHTMLDocFlow_RejectsNonFiniteValueElements(t *testing.T) {
 			t.Errorf("expected non-finite rejection for %q, got %v", htmlStr, err)
 		}
 	}
+
+	// Whitespace-padded numeric value attributes must parse cleanly.
+	elems, err := ParseHTMLDocFlow(`<div><currency-value v=" 42.50 "></currency-value></div>`, "")
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlow with padded numeric attr failed: %v", err)
+	}
+	cv, ok := elems[0].(*ElemDiv).ElementChildren()[0].(*ElemCurrencyValue)
+	if !ok || cv.Value != 42.5 {
+		t.Fatalf("expected ElemCurrencyValue(42.5), got %#v", elems[0].(*ElemDiv).ElementChildren())
+	}
 }

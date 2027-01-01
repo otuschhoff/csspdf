@@ -98,10 +98,13 @@ taller than an empty page fails instead of looping or overflowing.
 ignoring CSS comments (`/* ... */`) and unsupported named page preludes.
 
 - Text margin boxes evaluate string literals (with single-pass CSS backslash
-  unescaping), `counter(page)`, and `counter(pages)` after the total page count
-  is finalized, honoring `font-family`, `font-size`, `font-weight`,
-  `font-style`, `color`, `text-align`, `padding-top`, `padding-bottom`,
-  `border-top`, and `border-bottom`.
+  unescaping), `counter(page)` and `counter(pages)` (including CSS Counter
+  Styles `decimal`, `lower-roman`, `upper-roman`, `lower-alpha`/`lower-latin`,
+  and `upper-alpha`/`upper-latin`) after the total page count is finalized,
+  honoring `font-family`, `font-size`, `font-weight`, `font-style`, `color`,
+  `text-align`, `padding` shorthand, `padding-top`, `padding-bottom`,
+  `border-top`, and `border-bottom`. `@page` and `@top-*`/`@bottom-*` tokens
+  inside CSS string literals are ignored.
 - `content: none` inside `@page :first` suppresses the corresponding slot
   inherited from `@page` on page 1.
 - Running elements (`position: running(name)` referenced via
