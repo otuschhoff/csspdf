@@ -10,6 +10,7 @@ import (
 	"github.com/otuschhoff/gofpdf"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
+	"github.com/otuschhoff/csspdf/internal/svgpdf"
 )
 
 func TestTextEngineLayoutAndRenderSVG(t *testing.T) {
@@ -169,5 +170,23 @@ func TestSVGDocCacheBoundedAndNilSafe(t *testing.T) {
 	}
 	if cache.Len() != 1 {
 		t.Fatalf("bounded cache exceeded maxEntries=1: got %d", cache.Len())
+	}
+
+	// Shared SVGDocCache must isolate entries by structural parse limits so a
+	// stricter engine does not bypass MaxNodes via an entry parsed with looser limits.
+	strictCache := NewSVGDocCache(8)
+	looseEngine := NewPDFTextEngine(pdf, nil)
+	looseEngine.SetSharedSVGDocCache(strictCache)
+	if _, err := looseEngine.parseSVGCached(svg1); err != nil {
+		t.Fatalf("loose parseSVGCached failed: %v", err)
+	}
+	strictEngine := NewPDFTextEngine(pdf, nil)
+	strictEngine.SetSharedSVGDocCache(strictCache)
+	strictEngine.SetSVGLimits(svgpdf.Limits{MaxNodes: 1, MaxDepth: 1})
+	if _, err := strictEngine.parseSVGCached(svg1); err == nil {
+		t.Fatal("strict engine bypassed MaxNodes=1 via shared SVGDocCache")
+	}
+	if svgFontStyleCode("600", "italic") != "BI" {
+		t.Fatalf("svgFontStyleCode(600, italic) = %q, want BI", svgFontStyleCode("600", "italic"))
 	}
 }

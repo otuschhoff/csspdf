@@ -14,13 +14,30 @@ import (
 
 const defaultSVGDocCacheCap = 128
 
+type svgDocCacheKey struct {
+	raw           string
+	maxNodes      int
+	maxDepth      int
+	maxStyleBytes int64
+}
+
+func makeSVGDocCacheKey(raw string, limits svgpdf.Limits) svgDocCacheKey {
+	return svgDocCacheKey{
+		raw:           raw,
+		maxNodes:      limits.MaxNodes,
+		maxDepth:      limits.MaxDepth,
+		maxStyleBytes: limits.MaxStyleBytes,
+	}
+}
+
 // SVGDocCache is a bounded, concurrency-safe cache of immutable parsed SVG
-// documents keyed by raw SVG markup. Share one instance across renders of a
-// CompiledAssets configuration to avoid re-parsing static inline SVG logos.
+// documents keyed by raw SVG markup and structural parse limits. Share one
+// instance across renders of a CompiledAssets configuration to avoid
+// re-parsing static inline SVG logos.
 type SVGDocCache struct {
 	mu         sync.RWMutex
 	maxEntries int
-	docs       map[string]*svgpdf.Document
+	docs       map[svgDocCacheKey]*svgpdf.Document
 }
 
 // NewSVGDocCache creates a bounded SVG document cache. When maxEntries <= 0,
@@ -31,29 +48,38 @@ func NewSVGDocCache(maxEntries int) *SVGDocCache {
 	}
 	return &SVGDocCache{
 		maxEntries: maxEntries,
-		docs:       make(map[string]*svgpdf.Document),
+		docs:       make(map[svgDocCacheKey]*svgpdf.Document),
 	}
 }
 
-// Get returns a previously cached immutable SVG document, if present.
+// Get returns a previously cached immutable SVG document for default limits.
 func (c *SVGDocCache) Get(raw string) (*svgpdf.Document, bool) {
+	return c.getWithLimits(raw, svgpdf.Limits{})
+}
+
+func (c *SVGDocCache) getWithLimits(raw string, limits svgpdf.Limits) (*svgpdf.Document, bool) {
 	if c == nil {
 		return nil, false
 	}
 	c.mu.RLock()
-	doc, ok := c.docs[raw]
+	doc, ok := c.docs[makeSVGDocCacheKey(raw, limits)]
 	c.mu.RUnlock()
 	return doc, ok
 }
 
-// Put stores a parsed SVG document if the cache has remaining capacity.
+// Put stores a parsed SVG document under default limits if capacity remains.
 func (c *SVGDocCache) Put(raw string, doc *svgpdf.Document) {
+	c.putWithLimits(raw, svgpdf.Limits{}, doc)
+}
+
+func (c *SVGDocCache) putWithLimits(raw string, limits svgpdf.Limits, doc *svgpdf.Document) {
 	if c == nil || doc == nil {
 		return
 	}
+	key := makeSVGDocCacheKey(raw, limits)
 	c.mu.Lock()
-	if _, exists := c.docs[raw]; !exists && len(c.docs) < c.maxEntries {
-		c.docs[raw] = doc
+	if _, exists := c.docs[key]; !exists && len(c.docs) < c.maxEntries {
+		c.docs[key] = doc
 	}
 	c.mu.Unlock()
 }
@@ -93,7 +119,7 @@ func (e *PDFTextEngine) layoutSVGNode(node *pdfdom.ElemSVG, parentStyle PDFTextS
 	plan := &textPlan{
 		style:      style,
 		box:        PDFTextBox{X: x, Y: y, Width: width, Height: height, Fit: box.Fit},
-		lineHeight: style.FontSize * style.LineHeight,
+		lineHeight: resolvedLineHeight(style),
 		metrics:    PDFTextMetrics{Width: width, Height: marginTop + height + marginBottom, LineCount: 1},
 		children:   []*textPlan{},
 		svgRaw:     node.RawMarkup,
@@ -110,7 +136,7 @@ func (e *PDFTextEngine) parseSVGCached(raw string) (*svgpdf.Document, error) {
 			return cached, nil
 		}
 	}
-	if cached, ok := e.sharedSVGDocs.Get(raw); ok {
+	if cached, ok := e.sharedSVGDocs.getWithLimits(raw, e.svgLimits); ok {
 		if e.svgDocCache == nil {
 			e.svgDocCache = make(map[string]*svgpdf.Document)
 		}
@@ -125,7 +151,7 @@ func (e *PDFTextEngine) parseSVGCached(raw string) (*svgpdf.Document, error) {
 		e.svgDocCache = make(map[string]*svgpdf.Document)
 	}
 	e.svgDocCache[raw] = doc
-	e.sharedSVGDocs.Put(raw, doc)
+	e.sharedSVGDocs.putWithLimits(raw, e.svgLimits, doc)
 	return doc, nil
 }
 
@@ -216,7 +242,7 @@ func svgFontResolver(defaultStyle PDFTextStyle) svgpdf.FontResolver {
 }
 
 func svgFontStyleCode(weight, style string) string {
-	bold := weight == "bold" || weight == "bolder" || weight == "700" || weight == "800" || weight == "900"
+	bold := weight == "bold" || weight == "bolder" || weight == "600" || weight == "700" || weight == "800" || weight == "900"
 	italic := style == "italic" || style == "oblique"
 	switch {
 	case bold && italic:

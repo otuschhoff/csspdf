@@ -15,12 +15,25 @@ type I18n struct {
 	locale       string
 }
 
+func isGermanLocale(locale string) bool {
+	lower := strings.ToLower(strings.TrimSpace(locale))
+	return lower == "de" || strings.HasPrefix(lower, "de-") || strings.HasPrefix(lower, "de_")
+}
+
+func baseLanguageTag(locale string) string {
+	trimmed := strings.TrimSpace(locale)
+	if idx := strings.IndexAny(trimmed, "-_"); idx > 0 {
+		return strings.ToLower(trimmed[:idx])
+	}
+	return ""
+}
+
 // New creates a self-contained I18n instance with generic number separators.
 func New(locale string) (*I18n, error) {
 	i := newI18n(locale)
 	i.translations["_floatSeparator"] = "."
 	i.translations["_kiloSeparator"] = ","
-	if locale == "de" {
+	if isGermanLocale(locale) {
 		i.translations["_floatSeparator"] = ","
 		i.translations["_kiloSeparator"] = "."
 	}
@@ -72,14 +85,26 @@ func flattenTranslationNode(node any, prefix, locale string, out map[string]stri
 	}
 }
 
+func lookupLocalizedLeaf(typed map[string]any, locale string) (any, string, bool) {
+	if val, ok := typed[locale]; ok {
+		return val, locale, true
+	}
+	if base := baseLanguageTag(locale); base != "" {
+		if val, ok := typed[base]; ok {
+			return val, base, true
+		}
+	}
+	return nil, "", false
+}
+
 func flattenTranslationMap(typed map[string]any, prefix, locale string, out map[string]string) error {
-	if localizedValue, ok := typed[locale]; ok {
+	if localizedValue, matchedLocale, ok := lookupLocalizedLeaf(typed, locale); ok {
 		if prefix == "" {
-			return fmt.Errorf("locale leaf %q found at root", locale)
+			return fmt.Errorf("locale leaf %q found at root", matchedLocale)
 		}
 		text, isString := localizedValue.(string)
 		if !isString {
-			return fmt.Errorf("key %q locale %q is not a string", prefix, locale)
+			return fmt.Errorf("key %q locale %q is not a string", prefix, matchedLocale)
 		}
 		out[prefix] = text
 		return nil
@@ -181,7 +206,7 @@ func (i *I18n) FloatSeparator() string {
 		if val, ok := i.translations["_floatSeparator"]; ok && val != "" {
 			return val
 		}
-		if strings.EqualFold(strings.TrimSpace(i.locale), "de") {
+		if isGermanLocale(i.locale) {
 			return ","
 		}
 	}
@@ -195,7 +220,7 @@ func (i *I18n) KiloSeparator() string {
 		if val, ok := i.translations["_kiloSeparator"]; ok && val != "" {
 			return val
 		}
-		if strings.EqualFold(strings.TrimSpace(i.locale), "de") {
+		if isGermanLocale(i.locale) {
 			return "."
 		}
 	}

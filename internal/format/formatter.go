@@ -92,6 +92,17 @@ func (f *Formatter) kiloSeparator() string {
 	return f.i18n.KiloSeparator()
 }
 
+//nolint:gochecknoglobals // read-only German month names lookup table
+var germanMonths = [...]string{
+	"", "Januar", "Februar", "M\u00e4rz", "April", "Mai", "Juni",
+	"Juli", "August", "September", "Oktober", "November", "Dezember",
+}
+
+func (f *Formatter) isGermanLocale() bool {
+	loc := f.locale()
+	return loc == "de" || strings.HasPrefix(loc, "de-") || strings.HasPrefix(loc, "de_")
+}
+
 // FormatCurrency formats a float as currency with proper separators.
 func (f *Formatter) FormatCurrency(value float64) string {
 	currencyCode := ""
@@ -111,7 +122,7 @@ func (f *Formatter) FormatCurrency(value float64) string {
 		currency = displayCurrency("EUR")
 	}
 
-	if f.locale() == "de" {
+	if f.isGermanLocale() {
 		return result + " " + currency
 	}
 	return currency + " " + result
@@ -191,24 +202,22 @@ func (f *Formatter) FormatDate(dateStr string, longFormat bool) string {
 	}
 
 	if longFormat {
-		if f.locale() == "de" {
-			months := []string{
-				"", "Januar", "Februar", "M\u00e4rz", "April", "Mai", "Juni",
-				"Juli", "August", "September", "Oktober", "November", "Dezember",
-			}
-			return fmt.Sprintf("%d. %s %d", date.Day(), months[date.Month()], date.Year())
+		if f.isGermanLocale() {
+			return fmt.Sprintf("%d. %s %d", date.Day(), germanMonths[date.Month()], date.Year())
 		}
 		return date.Format("January 2, 2006")
 	}
 
-	if f.locale() == "de" {
+	if f.isGermanLocale() {
 		return date.Format("02.01.2006")
 	}
 	return date.Format("01/02/2006")
 }
 
+const maxSafeDurationMinutes = float64(1 << 52)
+
 // FormatDuration formats hours as "HH:MM", rounding to the nearest minute and
-// handling negative and non-finite inputs safely.
+// handling negative, extreme, and non-finite inputs without integer overflow.
 func (f *Formatter) FormatDuration(hours float64) string {
 	if math.IsNaN(hours) {
 		return "NaN"
@@ -219,7 +228,14 @@ func (f *Formatter) FormatDuration(hours float64) string {
 	if math.IsInf(hours, -1) {
 		return "-Inf"
 	}
-	totalMinutes := int(math.Round(math.Abs(hours) * minutesPerHour))
+	roundedMinutes := math.Round(math.Abs(hours) * minutesPerHour)
+	if math.IsInf(roundedMinutes, 0) || roundedMinutes > maxSafeDurationMinutes {
+		if hours < 0 {
+			return "-Inf"
+		}
+		return "+Inf"
+	}
+	totalMinutes := int64(roundedMinutes)
 	h := totalMinutes / minutesPerHour
 	m := totalMinutes % minutesPerHour
 	if hours < 0 && totalMinutes > 0 {

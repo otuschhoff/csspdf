@@ -143,4 +143,23 @@ func TestFormatterNilSafetyAndFallbackSeparators(t *testing.T) {
 	if got := deFmt.FormatWorkWeek("2026-03-01"); got != "9.7" {
 		t.Fatalf("FormatWorkWeek Sunday = %q, want 9.7", got)
 	}
+
+	// BCP-47 German locale tags (de-DE, de_AT) and extreme finite duration overflow protection.
+	deDE, err := i18n.New("de-DE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deDEFmt := New(deDE, "EUR")
+	if got := deDEFmt.FormatCurrency(1234.56); got != "1.234,56 \u20ac" {
+		t.Fatalf("de-DE FormatCurrency = %q, want 1.234,56 €", got)
+	}
+	if got := deDEFmt.FormatDate("2026-03-02", false); got != "02.03.2026" {
+		t.Fatalf("de-DE FormatDate short = %q, want 02.03.2026", got)
+	}
+	if got := deDEFmt.FormatDuration(1e20); got != "+Inf" {
+		t.Fatalf("FormatDuration(1e20) = %q, want +Inf", got)
+	}
+	if got := deDEFmt.FormatDuration(-1e20); got != "-Inf" {
+		t.Fatalf("FormatDuration(-1e20) = %q, want -Inf", got)
+	}
 }
