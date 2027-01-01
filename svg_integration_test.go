@@ -64,10 +64,14 @@ svg.banner { width: 240pt; margin-top: 8pt; margin-bottom: 12pt; }
 		t.Fatal("expected non-empty PDF output")
 	}
 
-	if valErr := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), nil, nil); valErr != nil {
+	conf, err := pdfcpuapi.LoadConfiguration(pdfcpuapi.ConfigurationOptions{Mode: pdfcpuapi.ConfigurationModeStateless})
+	if err != nil {
+		t.Fatalf("pdfcpu LoadConfiguration failed: %v", err)
+	}
+	if valErr := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), conf, nil); valErr != nil {
 		t.Fatalf("pdfcpu validation failed: %v", valErr)
 	}
-	pageCount, err := pdfcpuapi.PageCount(t.Context(), bytes.NewReader(pdfBytes), nil)
+	pageCount, err := pdfcpuapi.PageCount(t.Context(), bytes.NewReader(pdfBytes), conf)
 	if err != nil {
 		t.Fatalf("pdfcpu PageCount failed: %v", err)
 	}
@@ -128,7 +132,11 @@ func TestRenderInlineSVGTier2RichFeatures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("csspdf.RenderToBytesContext failed: %v", err)
 	}
-	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), nil, nil); err != nil {
+	conf, err := pdfcpuapi.LoadConfiguration(pdfcpuapi.ConfigurationOptions{Mode: pdfcpuapi.ConfigurationModeStateless})
+	if err != nil {
+		t.Fatalf("pdfcpu LoadConfiguration failed: %v", err)
+	}
+	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), conf, nil); err != nil {
 		t.Fatalf("pdfcpu validation failed: %v", err)
 	}
 	if bytes.Contains(pdfBytes, []byte("/Subtype /Image")) {

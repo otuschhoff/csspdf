@@ -152,7 +152,7 @@ func TestRenderTier2FeaturesToValidPDF(t *testing.T) {
 		t.Fatalf("pdf.Output failed: %v", err)
 	}
 	pdfBytes := out.Bytes()
-	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), nil, nil); err != nil {
+	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), statelessPDFCPUConfig(t), nil); err != nil {
 		t.Fatalf("pdfcpu validation failed: %v", err)
 	}
 	if !bytes.Contains(pdfBytes, []byte("/Subtype /Form")) {
@@ -489,7 +489,7 @@ func TestSVGSecurityBudgetsAndContextCancellation(t *testing.T) {
 	if outErr := pdfConf.Output(&confOut); outErr != nil {
 		t.Fatalf("pdfConf.Output failed: %v", outErr)
 	}
-	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(confOut.Bytes()), nil, nil); err != nil {
+	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(confOut.Bytes()), statelessPDFCPUConfig(t), nil); err != nil {
 		t.Fatalf("pdfcpu Validate failed on svgConformity PDF: %v", err)
 	}
 	stops := buildColorStops([]GradientStop{{Offset: 0, CurrentColor: true, Opacity: 0.5}}, Color{R: 0xAA, G: 0xBB, B: 0xCC, A: 1})

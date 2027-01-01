@@ -8,9 +8,19 @@ import (
 	"testing"
 
 	pdfcpuapi "github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 
 	"github.com/otuschhoff/gofpdf"
 )
+
+func statelessPDFCPUConfig(t *testing.T) *model.Configuration {
+	t.Helper()
+	conf, err := pdfcpuapi.LoadConfiguration(pdfcpuapi.ConfigurationOptions{Mode: pdfcpuapi.ConfigurationModeStateless})
+	if err != nil {
+		t.Fatalf("pdfcpu LoadConfiguration failed: %v", err)
+	}
+	return conf
+}
 
 func TestParseColorAndPaint(t *testing.T) {
 	t.Parallel()
@@ -245,7 +255,7 @@ func TestRenderComprehensiveTier1SVGToValidPDF(t *testing.T) {
 		t.Fatalf("pdf.Output failed: %v", err)
 	}
 	pdfBytes := out.Bytes()
-	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), nil, nil); err != nil {
+	if err := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), statelessPDFCPUConfig(t), nil); err != nil {
 		t.Fatalf("pdfcpu validation failed: %v", err)
 	}
 	for _, marker := range []string{"/Subtype /Form", "f*", "W n"} {
