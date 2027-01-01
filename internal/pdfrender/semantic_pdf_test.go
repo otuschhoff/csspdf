@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
-	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
@@ -141,8 +140,11 @@ func outputLayoutPDF(t *testing.T, layout *LayoutPDF) []byte {
 
 func validateAndExtractPDF(t *testing.T, pdfBytes []byte, wantPages int) []string {
 	t.Helper()
-	configuration := model.NewDefaultConfiguration()
-	if err := api.Validate(t.Context(), bytes.NewReader(pdfBytes), configuration, nil); err != nil {
+	configuration, err := api.LoadConfiguration(api.ConfigurationOptions{Mode: api.ConfigurationModeStateless})
+	if err != nil {
+		t.Fatalf("pdfcpu LoadConfiguration failed: %v", err)
+	}
+	if err = api.Validate(t.Context(), bytes.NewReader(pdfBytes), configuration, nil); err != nil {
 		t.Fatalf("pdfcpu validation failed: %v", err)
 	}
 	pageCount, err := api.PageCount(t.Context(), bytes.NewReader(pdfBytes), configuration)
