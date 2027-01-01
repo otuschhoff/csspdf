@@ -23,6 +23,9 @@ const (
 // a PDF Form XObject with no background rectangle, so it composites cleanly
 // over any surface while staying PDF/A-3b compliant.
 func CreateNoticeIconTemplate(pdf *gofpdf.Fpdf) gofpdf.Template {
+	if pdf == nil {
+		return nil
+	}
 	return pdf.CreateTemplateCustomNamed(
 		gofpdf.PointType{X: 0, Y: 0},
 		gofpdf.SizeType{Wd: NoticeIconSize, Ht: NoticeIconSize},

@@ -37,11 +37,9 @@ type baseElementNode struct {
 	attributes      []PDFNodeAttribute
 }
 
-func (b *baseElementNode) ElementStyle() *PDFTextStyle { return b.style }
-func (b *baseElementNode) ElementChildren() []PDFNode  { return b.children }
-func (b *baseElementNode) ElementChildLineBreaks() []bool {
-	return b.childLineBreaks
-}
+func (b *baseElementNode) ElementStyle() *PDFTextStyle           { return b.style }
+func (b *baseElementNode) ElementChildren() []PDFNode            { return b.children }
+func (b *baseElementNode) ElementChildLineBreaks() []bool        { return b.childLineBreaks }
 func (b *baseElementNode) ElementAttributes() []PDFNodeAttribute { return b.attributes }
 
 func (b *baseElementNode) SetAttribute(name, value string) PDFElementNode {
@@ -296,50 +294,20 @@ func NewElemManDaysValue(days float64) *ElemManDaysValue {
 
 // --- validateChild implementations ---
 
-func (e *ElemDiv) validateChild(child PDFNode) error {
+func validateFlowChild(tag string, child PDFNode) error {
 	switch child.(type) {
 	case PDFElementNode, *PDFTextNode:
 		return nil
 	default:
-		return errors.New("div child must be PDFElementNode or PDFTextNode")
+		return errors.New(tag + " child must be PDFElementNode or PDFTextNode")
 	}
 }
 
-func (e *ElemSpan) validateChild(child PDFNode) error {
-	switch child.(type) {
-	case PDFElementNode, *PDFTextNode:
-		return nil
-	default:
-		return errors.New("span child must be PDFElementNode or PDFTextNode")
-	}
-}
-
-func (e *ElemH1) validateChild(child PDFNode) error {
-	switch child.(type) {
-	case PDFElementNode, *PDFTextNode:
-		return nil
-	default:
-		return errors.New("h1 child must be PDFElementNode or PDFTextNode")
-	}
-}
-
-func (e *ElemH2) validateChild(child PDFNode) error {
-	switch child.(type) {
-	case PDFElementNode, *PDFTextNode:
-		return nil
-	default:
-		return errors.New("h2 child must be PDFElementNode or PDFTextNode")
-	}
-}
-
-func (e *ElemH3) validateChild(child PDFNode) error {
-	switch child.(type) {
-	case PDFElementNode, *PDFTextNode:
-		return nil
-	default:
-		return errors.New("h3 child must be PDFElementNode or PDFTextNode")
-	}
-}
+func (e *ElemDiv) validateChild(child PDFNode) error  { return validateFlowChild("div", child) }
+func (e *ElemSpan) validateChild(child PDFNode) error { return validateFlowChild("span", child) }
+func (e *ElemH1) validateChild(child PDFNode) error   { return validateFlowChild("h1", child) }
+func (e *ElemH2) validateChild(child PDFNode) error   { return validateFlowChild("h2", child) }
+func (e *ElemH3) validateChild(child PDFNode) error   { return validateFlowChild("h3", child) }
 
 func (e *ElemUl) validateChild(child PDFNode) error {
 	if _, ok := child.(*ElemLi); ok {
@@ -355,14 +323,7 @@ func (e *ElemOl) validateChild(child PDFNode) error {
 	return errors.New("ol child must be ElemLi")
 }
 
-func (e *ElemLi) validateChild(child PDFNode) error {
-	switch child.(type) {
-	case PDFElementNode, *PDFTextNode:
-		return nil
-	default:
-		return errors.New("li child must be PDFElementNode or PDFTextNode")
-	}
-}
+func (e *ElemLi) validateChild(child PDFNode) error { return validateFlowChild("li", child) }
 
 func (e *ElemBr) validateChild(_ PDFNode) error {
 	return errors.New("br may not have children")

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -96,6 +97,28 @@ func TestCreateNoticeIconTemplate(t *testing.T) {
 	}
 	if buf.Len() == 0 {
 		t.Fatal("emitted empty PDF")
+	}
+	if CreateNoticeIconTemplate(nil) != nil {
+		t.Fatal("CreateNoticeIconTemplate(nil) should return nil")
+	}
+	if CreateRingLogoTemplateWithLayers(nil, 10, 10, 10, true, true) != nil {
+		t.Fatal("CreateRingLogoTemplateWithLayers(nil, ...) should return nil")
+	}
+	if CreateRingLogoTemplateWithLayers(pdf, 0, 10, 10, true, true) != nil {
+		t.Fatal("CreateRingLogoTemplateWithLayers(..., r=0) should return nil")
+	}
+	if err := RenderLogoPDF("", 100, 100, 50, 50, 16, true, true); err == nil {
+		t.Fatal("RenderLogoPDF accepted empty outputPath")
+	}
+	if err := RenderLogoPDF(filepath.Join(t.TempDir(), "bad.pdf"), 100, 100, 50, 50, 0, true, true); err == nil {
+		t.Fatal("RenderLogoPDF accepted non-positive radius")
+	}
+	if err := RenderLogoPDF(filepath.Join(t.TempDir(), "nan.pdf"), 100, 100, math.NaN(), 50, 16, true, true); err == nil {
+		t.Fatal("RenderLogoPDF accepted NaN coordinate")
+	}
+	logoOut := filepath.Join(t.TempDir(), "logo.pdf")
+	if err := RenderLogoPDF(logoOut, 100, 100, 50, 50, LogoBaseRadius, true, true); err != nil {
+		t.Fatalf("RenderLogoPDF valid call failed: %v", err)
 	}
 }
 

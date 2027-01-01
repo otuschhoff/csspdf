@@ -121,20 +121,6 @@ func (e *ElemTr) validateChild(child PDFNode) error {
 	return errors.New("tr child must be ElemTd or ElemTh")
 }
 
-func (e *ElemTd) validateChild(child PDFNode) error {
-	switch child.(type) {
-	case PDFElementNode, *PDFTextNode:
-		return nil
-	default:
-		return errors.New("td child must be PDFElementNode or PDFTextNode")
-	}
-}
+func (e *ElemTd) validateChild(child PDFNode) error { return validateFlowChild("td", child) }
 
-func (e *ElemTh) validateChild(child PDFNode) error {
-	switch child.(type) {
-	case PDFElementNode, *PDFTextNode:
-		return nil
-	default:
-		return errors.New("th child must be PDFElementNode or PDFTextNode")
-	}
-}
+func (e *ElemTh) validateChild(child PDFNode) error { return validateFlowChild("th", child) }
