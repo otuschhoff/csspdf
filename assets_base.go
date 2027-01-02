@@ -26,7 +26,7 @@ func resolveRenderAssetsContext(ctx context.Context, input *RenderInput, limits 
 	}
 	assets := input.Assets
 	assets.Flow = cloneFlow(input.Assets.Flow)
-	if _, err := effectiveTemplateHTML(assets); err != nil {
+	if _, err := effectiveTemplateHTMLLength(assets); err != nil {
 		return Assets{}, err
 	}
 	if err := applyFlowDefaults(&assets.Flow, templateSourcesInRenderOrder(assets)); err != nil {

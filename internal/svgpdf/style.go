@@ -60,9 +60,9 @@ func inheritStyle(parent *renderStyle, node *Node, refSize float64) renderStyle 
 		s.hidden = raw == "hidden" || raw == "collapse"
 	}
 	applyColorAndPaint(&s, node)
+	applyTextStyle(&s, node)
 	applyStrokeStyle(&s, node, refSize)
 	applyMarkerStyle(&s, node)
-	applyTextStyle(&s, node, refSize)
 	return s
 }
 
@@ -131,7 +131,7 @@ func applyStrokePaint(s *renderStyle, node *Node) {
 
 func applyStrokeStyle(s *renderStyle, node *Node, refSize float64) {
 	if raw := node.prop("stroke-width"); raw != "" {
-		if w, ok := parseUserCoord(raw, refSize); ok && w >= 0 {
+		if w, ok := parseUserCoordWithFont(raw, refSize, s.fontSize); ok && w >= 0 {
 			s.strokeWidth = w
 		}
 	}
@@ -150,12 +150,12 @@ func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
 	if raw := node.prop("stroke-dasharray"); raw != "" {
 		if strings.EqualFold(raw, svgValueNone) {
 			s.dashArray = nil
-		} else if dashes, ok := parseValidDashArrayWithRef(raw, refSize); ok {
+		} else if dashes, ok := parseValidDashArrayWithFont(raw, refSize, s.fontSize); ok {
 			s.dashArray = dashes
 		}
 	}
 	if raw := node.prop("stroke-dashoffset"); raw != "" {
-		if off, ok := parseUserCoord(raw, refSize); ok {
+		if off, ok := parseUserCoordWithFont(raw, refSize, s.fontSize); ok {
 			s.dashOffset = off
 		}
 	}
@@ -163,15 +163,21 @@ func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
 
 // parseValidDashArray parses an SVG stroke-dasharray list with refSize=0.
 func parseValidDashArray(raw string) ([]float64, bool) {
-	return parseValidDashArrayWithRef(raw, 0)
+	return parseValidDashArrayWithFont(raw, 0, defaultFontSizePt)
 }
 
-// parseValidDashArrayWithRef parses an SVG stroke-dasharray list of <length>
+// parseValidDashArrayWithRef parses an SVG stroke-dasharray list resolving
+// percentages against refSize and em/ex against defaultFontSizePt.
+func parseValidDashArrayWithRef(raw string, refSize float64) ([]float64, bool) {
+	return parseValidDashArrayWithFont(raw, refSize, defaultFontSizePt)
+}
+
+// parseValidDashArrayWithFont parses an SVG stroke-dasharray list of <length>
 // or <percentage> tokens, rejecting negative or malformed tokens per SVG 1.1
 // §11.4, normalizing all-zero lists to (nil, true) so they render as "none"
 // without emitting invalid all-zero PDF dash arrays (ISO 32000-1 §8.4.3.6),
 // and bounding entry count.
-func parseValidDashArrayWithRef(raw string, refSize float64) ([]float64, bool) {
+func parseValidDashArrayWithFont(raw string, refSize, fontSize float64) ([]float64, bool) {
 	var dashes []float64
 	nonZero := false
 	for tok := range strings.FieldsFuncSeq(raw, func(r rune) bool {
@@ -180,7 +186,7 @@ func parseValidDashArrayWithRef(raw string, refSize float64) ([]float64, bool) {
 		if len(dashes) >= maxDashArrayEntries {
 			return nil, false
 		}
-		d, ok := parseUserCoord(tok, refSize)
+		d, ok := parseUserCoordWithFont(tok, refSize, fontSize)
 		if !ok || d < 0 {
 			return nil, false
 		}
@@ -201,12 +207,18 @@ func parseValidDashArrayWithRef(raw string, refSize float64) ([]float64, bool) {
 	return dashes, true
 }
 
-func applyTextStyle(s *renderStyle, node *Node, refSize float64) {
+func applyTextStyle(s *renderStyle, node *Node) {
 	if raw := node.prop("font-family"); raw != "" {
 		s.fontFamily = raw
 	}
 	if raw := node.prop("font-size"); raw != "" {
-		if sz, ok := parseUserCoord(raw, refSize); ok && sz > 0 {
+		// Per SVG 1.1 §10.10 & CSS Fonts Level 3 §3.5, both em/ex and percentage
+		// font-size values resolve against the inherited parent font-size.
+		parentFontSize := s.fontSize
+		if parentFontSize <= 0 {
+			parentFontSize = defaultFontSizePt
+		}
+		if sz, ok := parseUserCoordWithFont(raw, parentFontSize, parentFontSize); ok && sz > 0 {
 			s.fontSize = sz
 		}
 	}

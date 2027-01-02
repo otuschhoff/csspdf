@@ -17,22 +17,27 @@ var pdfCommandComments = map[string]string{
 	"q": "save graphics state", "Q": "restore graphics state",
 	"cm": "concatenate transformation matrix", "CS": "set stroking color space",
 	"SCN": "set stroking color/pattern", "w": "set line width",
-	"m": "move to start point", "c": "cubic Bezier curve segment",
-	"h": "close current path", "S": "stroke path",
-	"J": "set line cap style", "j": "set line join style",
+	"m": "move to start point", "l": "line segment", "c": "cubic Bezier curve segment",
+	"h": "close current path", "S": "stroke path", "s": "close and stroke path",
+	"J": "set line cap style", "j": "set line join style", "d": "set line dash pattern",
 	"G": "set stroking gray color", "g": "set non-stroking gray color",
-	"W": "clip using non-zero winding rule", "n": "end path without filling or stroking",
-	"re": "rectangle", "sh": "paint shading pattern",
+	"RG": "set stroking RGB color", "rg": "set non-stroking RGB color",
+	"W": "clip using non-zero winding rule", "W*": "clip using even-odd rule",
+	"n":  "end path without filling or stroking",
+	"re": "rectangle", "sh": "paint shading pattern", "Do": "invoke named XObject",
 	"f":  "fill path using non-zero winding rule",
+	"f*": "fill path using even-odd rule",
 	"BT": "begin text object", "ET": "end text object",
-	"Tm": "set text matrix", "Tf": "set text font and size",
+	"Td": "move text position", "TD": "move text position and set leading",
+	"Tm": "set text matrix", "T*": "move to start of next line",
+	"Tf": "set text font and size", "Tj": "show text",
 	"TJ": "show text with individual glyph positioning",
 	"cs": "set non-stroking color space", "scn": "set non-stroking color/pattern",
-	"B": "fill and stroke path",
+	"B": "fill and stroke path", "B*": "fill and stroke path using even-odd rule",
 }
 
 var (
-	objRe              = regexp.MustCompile(`(?s)(\d+)\s+0\s+obj\s*(.*?)\s*endobj`)
+	objRe              = regexp.MustCompile(`(?s)(\d+)\s+\d+\s+obj\s*(.*?)\s*endobj`)
 	dictBoundaryRe     = regexp.MustCompile(`>>\s*<<`)
 	objStreamHeaderRe  = regexp.MustCompile(`(\d+\s+\d+)\s*(<<)`)
 	objStreamIndexRe   = regexp.MustCompile(`^\s*((?:\d+\s+\d+\s+)+)(.*)$`)

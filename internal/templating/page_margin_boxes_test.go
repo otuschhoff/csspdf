@@ -157,9 +157,12 @@ func TestParseLengthValueUnitsAndFiniteValidation(t *testing.T) {
 	}{
 		{"12pt", 12, true},
 		{"12px", 12, true},
+		{"2pc", 24, true},
+		{"1.5rem", 18, true},
 		{"1in", 72, true},
 		{"2.54cm", 72, true},
 		{"25.4mm", 72, true},
+		{"101.6Q", 72, true},
 		{"0", 0, true},
 		{"-4pt", -4, true},
 		{"NaN", 0, false},
@@ -257,5 +260,37 @@ func TestPageMarginBoxesImportantHexEscapesAndBackgroundPadding(t *testing.T) {
 	}
 	if rules[2].PaddingLeft != 5 || rules[2].PaddingRight != 7 {
 		t.Fatalf("unexpected individual padding-left/right: %+v", rules[2])
+	}
+
+	// Verify wrappedHTMLReader handles 0-byte and 1-byte reads identically and
+	// ParseRunningFooterName exits in 0 allocs when "running(" is absent.
+	wr := &wrappedHTMLReader{prefix: "<html><body>", body: "<div>ok</div>", suffix: "</body></html>"}
+	if n, err := wr.Read(nil); n != 0 || err != nil {
+		t.Fatalf("wrappedHTMLReader 0-byte Read = (%d, %v)", n, err)
+	}
+	var got strings.Builder
+	var b [1]byte
+	for {
+		n, err := wr.Read(b[:])
+		if n > 0 {
+			got.Write(b[:n])
+		}
+		if err != nil {
+			break
+		}
+	}
+	if got.String() != "<html><body><div>ok</div></body></html>" {
+		t.Fatalf("wrappedHTMLReader 1-byte stream = %q", got.String())
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		if _, ok := ParseRunningFooterName("body { color: #111; font-size: 10pt; }"); ok {
+			t.Fatal("unexpected running footer match")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("ParseRunningFooterName(no running()) allocs = %v, want 0", allocs)
+	}
+	if name, ok := ParseRunningFooterName("FOOTER { POSITION: RUNNING(Site-Ftr); } @PAGE { @BOTTOM-CENTER { CONTENT: ELEMENT(Site-Ftr); } }"); !ok || name != "site-ftr" {
+		t.Fatalf("case-insensitive ParseRunningFooterName = (%q, %v), want (site-ftr, true)", name, ok)
 	}
 }

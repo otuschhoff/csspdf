@@ -137,7 +137,12 @@ page fails instead of looping or overflowing.
   border-only and child-bearing spans) without inheriting non-inherited box
   properties onto nested inline descendants. `<date-value>` accepts both
   `value="..."` and `v="..."` attributes with `YYYY-MM-DD` and RFC-3339
-  timestamps, ISO-4217 0/2/3-decimal minor units
+  timestamps, CSS Values & Units Level 3 §5.2 physical and root-relative
+  lengths (`pt`, `px`, `pc`, `in`, `cm`, `mm`, `Q`, `rem`) across HTML/CSS and
+  SVG, SVG font-relative `em`/`ex` lengths and percentage `font-size` resolved
+  against inherited/computed `font-size` (SVG 1.1 §7.10 & §10.10), SVG
+  `<text>`/`<tspan>` coordinate/offset lists (`x`, `y`, `dx`, `dy`), nested
+  `<tspan>` subtrees, and `<style><![CDATA[...]]>`, ISO-4217 0/2/3-decimal minor units
   govern currency rounding, and BCP-47 locale lookups are case-insensitive with
   `-`/`_` normalization.
 

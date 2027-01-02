@@ -2,6 +2,7 @@ package templating
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/andybalholm/cascadia"
@@ -176,9 +177,52 @@ func compileCSSDeclarations(declarations []*css.Declaration) ([]preparedCSSAttr,
 	return attrs, anyImportant
 }
 
+const htmlFragmentWrapStages = 3
+
+type wrappedHTMLReader struct {
+	prefix string
+	body   string
+	suffix string
+	stage  int
+	offset int
+}
+
+func (r *wrappedHTMLReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	total := 0
+	for total < len(p) && r.stage < htmlFragmentWrapStages {
+		cur := r.part(r.stage)
+		if r.offset >= len(cur) {
+			r.stage++
+			r.offset = 0
+			continue
+		}
+		n := copy(p[total:], cur[r.offset:])
+		r.offset += n
+		total += n
+	}
+	if total == 0 {
+		return 0, io.EOF
+	}
+	return total, nil
+}
+
+func (r *wrappedHTMLReader) part(stage int) string {
+	switch stage {
+	case 0:
+		return r.prefix
+	case 1:
+		return r.body
+	default:
+		return r.suffix
+	}
+}
+
 // ParsePreparedStyledFragment parses an HTML fragment and applies stylesheet.
 func ParsePreparedStyledFragment(htmlStr string, stylesheet *PreparedStylesheet) (*html.Node, error) {
-	doc, err := html.Parse(strings.NewReader("<html><body>" + htmlStr + "</body></html>"))
+	doc, err := html.Parse(&wrappedHTMLReader{prefix: "<html><body>", body: htmlStr, suffix: "</body></html>"})
 	if err != nil {
 		return nil, fmt.Errorf("html parse: %w", err)
 	}

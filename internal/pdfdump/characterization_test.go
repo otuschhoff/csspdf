@@ -257,6 +257,51 @@ func TestISO32000LiteralNestedParensHexStringsAndDelimiters(t *testing.T) {
 	if !strings.Contains(out, "in-use") {
 		t.Fatalf("newline-separated /Type /XRef stream did not dispatch to formatXRefStream: %q", out)
 	}
+
+	// ISO 32000-1 §7.3.10: indirect objects with non-zero generation numbers (e.g. "7 2 obj"),
+	// §7.4.4.3 Table 10 /Predictor validation (1, 10..15, array /DecodeParms, null, and rejection of 2/99/bad Columns),
+	// and expanded PDF operator commentary (Tj, Td, rg, Do, W*, f*, B*).
+	genPDF := []byte("%PDF-1.4\n7 2 obj\n<< /Type /Catalog >>\nendobj\n%%EOF")
+	genPath := filepath.Join(t.TempDir(), "nonzero-gen.pdf")
+	if err := os.WriteFile(genPath, genPDF, 0o600); err != nil {
+		t.Fatalf("write nonzero-gen.pdf: %v", err)
+	}
+	var genOut bytes.Buffer
+	if err := DumpPDFTo(genPath, &genOut, DefaultLimits()); err != nil {
+		t.Fatalf("DumpPDFTo(nonzero-gen.pdf) failed: %v", err)
+	}
+	if !strings.Contains(genOut.String(), "OBJECT: 7") {
+		t.Fatalf("DumpPDFTo missed non-zero generation object 7 2 obj:\n%s", genOut.String())
+	}
+
+	// Predictor 1 and array [<< /Predictor 12 /Columns 3 >>] succeed; Predictor 2 (TIFF), 99, non-int, and Columns 0 fail cleanly.
+	if passthrough := formatXRefStream(xrefData, "<< /W [1 1 1] /Size 1 /DecodeParms << /Predictor 1 >> >>"); !strings.Contains(passthrough, "in-use") {
+		t.Fatalf("Predictor 1 XRef failed: %q", passthrough)
+	}
+	if nullParms := formatXRefStream(xrefData, "<< /W [1 1 1] /Size 1 /DecodeParms [null] >>"); !strings.Contains(nullParms, "in-use") {
+		t.Fatalf("null array DecodeParms XRef failed: %q", nullParms)
+	}
+	predRow := []byte{0, 1, 16, 0}
+	if arrParms := formatXRefStream(predRow, "<< /W [1 1 1] /Size 1 /DecodeParms [<< /Predictor 12 /Columns 3 >>] >>"); !strings.Contains(arrParms, "in-use") {
+		t.Fatalf("array DecodeParms PNG Predictor 12 failed: %q", arrParms)
+	}
+	for _, badDict := range []string{
+		"<< /W [1 1 1] /Size 1 /DecodeParms << /Predictor 2 >> >>",
+		"<< /W [1 1 1] /Size 1 /DecodeParms << /Predictor 99 >> >>",
+		"<< /W [1 1 1] /Size 1 /DecodeParms << /Predictor bogus >> >>",
+		"<< /W [1 1 1] /Size 1 /DecodeParms << /Predictor 12 /Columns 0 >> >>",
+	} {
+		if got := formatXRefStream(predRow, badDict); !strings.Contains(got, "predictor decode failed") {
+			t.Errorf("expected predictor error for %q, got %q", badDict, got)
+		}
+	}
+
+	opsStream := formatStreamContent([]byte("BT 10 20 Td 0.1 0.2 0.3 rg (Hello) Tj ET /T1 Do"))
+	for _, wantComment := range []string{"move text position", "set non-stroking RGB color", "show text", "invoke named XObject"} {
+		if !strings.Contains(opsStream, wantComment) {
+			t.Errorf("formatStreamContent missing commentary %q:\n%s", wantComment, opsStream)
+		}
+	}
 }
 
 func compressFixture(t *testing.T, data []byte) []byte {

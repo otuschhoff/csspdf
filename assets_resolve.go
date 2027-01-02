@@ -55,7 +55,7 @@ func (r *assetInputResolver) resolveHTML(ctx context.Context, input *AssetInput)
 	if err != nil {
 		return "", nil, err
 	}
-	if _, err := composeTemplateHTML(layers, html); err != nil {
+	if _, err := composeTemplateHTMLLength(layers, html); err != nil {
 		return "", nil, err
 	}
 	return html, layers, nil

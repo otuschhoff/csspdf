@@ -2,6 +2,7 @@ package svgpdf
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -21,62 +22,216 @@ type svgTextChunk struct {
 	runs   []svgTextRun
 }
 
+const maxTextCoordListEntries = 1024
+
+type svgCoordList struct {
+	first    float64
+	rest     []float64
+	hasFirst bool
+}
+
+type svgTextPosAttrs struct {
+	x, y, dx, dy svgCoordList
+}
+
+func (p *svgTextPosAttrs) hasPerCharRest() bool {
+	return len(p.x.rest) > 0 || len(p.y.rest) > 0 || len(p.dx.rest) > 0 || len(p.dy.rest) > 0
+}
+
+func isCoordListRuneSep(r rune) bool {
+	return r == ',' || r == ' ' || r == '\t' || r == '\r' || r == '\n'
+}
+
+func parseUserCoordList(raw string, ref, fontSize float64) svgCoordList {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return svgCoordList{}
+	}
+	if !strings.ContainsAny(trimmed, ", \t\r\n") {
+		v, ok := parseUserCoordWithFont(trimmed, ref, fontSize)
+		return svgCoordList{first: v, hasFirst: ok}
+	}
+	var out svgCoordList
+	for tok := range strings.FieldsFuncSeq(trimmed, isCoordListRuneSep) {
+		v, ok := parseUserCoordWithFont(tok, ref, fontSize)
+		if !ok {
+			break
+		}
+		if !out.hasFirst {
+			out.first = v
+			out.hasFirst = true
+			continue
+		}
+		if len(out.rest) >= maxTextCoordListEntries {
+			break
+		}
+		out.rest = append(out.rest, v)
+	}
+	return out
+}
+
+func parseSVGTextPosAttrs(node *Node, refW, refH, fontSize float64) svgTextPosAttrs {
+	return svgTextPosAttrs{
+		x:  parseUserCoordList(node.Attrs["x"], refW, fontSize),
+		y:  parseUserCoordList(node.Attrs["y"], refH, fontSize),
+		dx: parseUserCoordList(node.Attrs["dx"], refW, fontSize),
+		dy: parseUserCoordList(node.Attrs["dy"], refH, fontSize),
+	}
+}
+
 func (r *renderer) renderText(node *Node, style *renderStyle, refW, refH float64) error {
-	x, _ := parseUserCoord(node.Attrs["x"], refW)
-	y, _ := parseUserCoord(node.Attrs["y"], refH)
-	dx, _ := parseUserCoord(node.Attrs["dx"], refW)
-	dy, _ := parseUserCoord(node.Attrs["dy"], refH)
+	pos := parseSVGTextPosAttrs(node, refW, refH, style.fontSize)
 
 	if len(node.Children) == 0 {
-		if text := collapseSVGWhitespace(node.Text, true, true); text != "" {
-			r.drawAnchoredTextRun(text, x+dx, y+dy, style.textAnchor, style)
+		if !pos.hasPerCharRest() {
+			if text := collapseSVGWhitespace(node.Text, true, true); text != "" {
+				r.drawAnchoredTextRun(text, pos.x.first+pos.dx.first, pos.y.first+pos.dy.first, style.textAnchor, style)
+			}
+			return nil
 		}
+		curChunk := svgTextChunk{x: pos.x.first, y: pos.y.first, anchor: style.textAnchor}
+		r.appendLeafTextWithCoordLists(&curChunk, node.Text, &pos, style)
+		r.flushSVGTextChunk(&curChunk)
 		return nil
 	}
 
-	curChunk := svgTextChunk{x: x + dx, y: y + dy, anchor: style.textAnchor}
-	refDiag := math.Hypot(refW, refH) / math.Sqrt2
-	for _, child := range node.Children {
-		if child.Tag == svgTagTextRun {
-			curChunk.runs = append(curChunk.runs, svgTextRun{text: child.Text, style: *style})
-			continue
-		}
-		spanStyle := inheritStyle(style, child, refDiag)
-		if spanStyle.displayNone || spanStyle.hidden {
-			continue
-		}
-		if child.Tag == "textpath" {
-			curX, curY := r.flushSVGTextChunk(&curChunk)
-			curChunk = svgTextChunk{x: curX, y: curY, anchor: style.textAnchor}
-			if err := r.renderTextPath(child, &spanStyle, refW, refH); err != nil {
-				return err
-			}
-			continue
-		}
-		if child.Tag == "tspan" {
-			r.appendTspanToChunk(&curChunk, child, &spanStyle, refW, refH)
-		}
+	curChunk := svgTextChunk{x: pos.x.first + pos.dx.first, y: pos.y.first + pos.dy.first, anchor: style.textAnchor}
+	if err := r.appendTextChildrenToChunk(&curChunk, node.Children, style, 0, 0, refW, refH); err != nil {
+		return err
 	}
 	r.flushSVGTextChunk(&curChunk)
 	return nil
 }
 
-func (r *renderer) appendTspanToChunk(curChunk *svgTextChunk, child *Node, spanStyle *renderStyle, refW, refH float64) {
-	tx, hasX := parseUserCoord(child.Attrs["x"], refW)
-	ty, hasY := parseUserCoord(child.Attrs["y"], refH)
-	if hasX || hasY {
-		endX, endY := r.flushSVGTextChunk(curChunk)
-		if !hasX {
-			tx = endX
+func (r *renderer) appendTextChildrenToChunk(curChunk *svgTextChunk, children []*Node, parentStyle *renderStyle, initDX, initDY, refW, refH float64) error {
+	refDiag := math.Hypot(refW, refH) / math.Sqrt2
+	pendingDX, pendingDY := initDX, initDY
+	for _, child := range children {
+		if child.Tag == svgTagTextRun {
+			curChunk.runs = append(curChunk.runs, svgTextRun{text: child.Text, dx: pendingDX, dy: pendingDY, style: *parentStyle})
+			pendingDX, pendingDY = 0, 0
+			continue
 		}
-		if !hasY {
-			ty = endY
+		spanStyle := inheritStyle(parentStyle, child, refDiag)
+		if spanStyle.displayNone || spanStyle.hidden {
+			continue
+		}
+		if child.Tag == svgTagTextPath {
+			curX, curY := r.flushSVGTextChunk(curChunk)
+			*curChunk = svgTextChunk{x: curX + pendingDX, y: curY + pendingDY, anchor: parentStyle.textAnchor}
+			pendingDX, pendingDY = 0, 0
+			if err := r.renderTextPath(child, &spanStyle, refW, refH); err != nil {
+				return err
+			}
+			continue
+		}
+		if child.Tag == svgTagTspan {
+			if pendingDX != 0 || pendingDY != 0 {
+				curChunk.runs = append(curChunk.runs, svgTextRun{dx: pendingDX, dy: pendingDY, style: *parentStyle})
+				pendingDX, pendingDY = 0, 0
+			}
+			if err := r.appendTspanToChunk(curChunk, child, &spanStyle, refW, refH); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *renderer) appendTspanToChunk(curChunk *svgTextChunk, child *Node, spanStyle *renderStyle, refW, refH float64) error {
+	pos := parseSVGTextPosAttrs(child, refW, refH, spanStyle.fontSize)
+	if pos.x.hasFirst || pos.y.hasFirst {
+		endX, endY := r.flushSVGTextChunk(curChunk)
+		tx, ty := endX, endY
+		if pos.x.hasFirst {
+			tx = pos.x.first
+		}
+		if pos.y.hasFirst {
+			ty = pos.y.first
 		}
 		*curChunk = svgTextChunk{x: tx, y: ty, anchor: spanStyle.textAnchor}
 	}
-	sdx, _ := parseUserCoord(child.Attrs["dx"], refW)
-	sdy, _ := parseUserCoord(child.Attrs["dy"], refH)
-	curChunk.runs = append(curChunk.runs, svgTextRun{text: child.Text, dx: sdx, dy: sdy, style: *spanStyle})
+	if len(child.Children) == 0 {
+		if !pos.hasPerCharRest() {
+			curChunk.runs = append(curChunk.runs, svgTextRun{text: child.Text, dx: pos.dx.first, dy: pos.dy.first, style: *spanStyle})
+			return nil
+		}
+		r.appendLeafTextWithCoordLists(curChunk, child.Text, &pos, spanStyle)
+		return nil
+	}
+	return r.appendTextChildrenToChunk(curChunk, child.Children, spanStyle, pos.dx.first, pos.dy.first, refW, refH)
+}
+
+func (r *renderer) appendLeafTextWithCoordLists(curChunk *svgTextChunk, rawText string, pos *svgTextPosAttrs, style *renderStyle) {
+	collapsed := collapseSVGWhitespace(rawText, chunkEndsWithSpace(curChunk), false)
+	if collapsed == "" {
+		if pos.dx.first != 0 || pos.dy.first != 0 {
+			curChunk.runs = append(curChunk.runs, svgTextRun{dx: pos.dx.first, dy: pos.dy.first, style: *style})
+		}
+		return
+	}
+	charIdx := 0
+	for byteIdx := 0; byteIdx < len(collapsed); {
+		_, width := utf8.DecodeRuneInString(collapsed[byteIdx:])
+		if charIdx == 0 {
+			curChunk.runs = append(curChunk.runs, svgTextRun{
+				text:  collapsed[byteIdx : byteIdx+width],
+				dx:    pos.dx.first,
+				dy:    pos.dy.first,
+				style: *style,
+			})
+		} else if !r.appendIndexedGlyphCoord(curChunk, collapsed, byteIdx, width, charIdx-1, pos, style) {
+			break
+		}
+		byteIdx += width
+		charIdx++
+	}
+}
+
+func (r *renderer) appendIndexedGlyphCoord(curChunk *svgTextChunk, collapsed string, byteIdx, width, restIdx int, pos *svgTextPosAttrs, style *renderStyle) bool {
+	hasX := restIdx < len(pos.x.rest)
+	hasY := restIdx < len(pos.y.rest)
+	hasDX := restIdx < len(pos.dx.rest)
+	hasDY := restIdx < len(pos.dy.rest)
+	if !hasX && !hasY && !hasDX && !hasDY {
+		last := &curChunk.runs[len(curChunk.runs)-1]
+		last.text += collapsed[byteIdx:]
+		return false
+	}
+	if hasX || hasY {
+		endX, endY := r.flushSVGTextChunk(curChunk)
+		nx, ny := endX, endY
+		if hasX {
+			nx = pos.x.rest[restIdx]
+		}
+		if hasY {
+			ny = pos.y.rest[restIdx]
+		}
+		*curChunk = svgTextChunk{x: nx, y: ny, anchor: style.textAnchor}
+	}
+	curChunk.runs = append(curChunk.runs, svgTextRun{
+		text:  collapsed[byteIdx : byteIdx+width],
+		dx:    coordRestAt(pos.dx.rest, restIdx),
+		dy:    coordRestAt(pos.dy.rest, restIdx),
+		style: *style,
+	})
+	return true
+}
+
+func coordRestAt(rest []float64, idx int) float64 {
+	if idx < len(rest) {
+		return rest[idx]
+	}
+	return 0
+}
+
+func chunkEndsWithSpace(chunk *svgTextChunk) bool {
+	for i := range slices.Backward(chunk.runs) {
+		if chunk.runs[i].text != "" {
+			return strings.HasSuffix(chunk.runs[i].text, " ")
+		}
+	}
+	return true
 }
 
 func (r *renderer) flushSVGTextChunk(chunk *svgTextChunk) (float64, float64) {

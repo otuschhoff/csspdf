@@ -7,9 +7,12 @@ import (
 )
 
 const (
-	pointsPerInch = 72.0
-	cmPerInch     = 2.54
-	mmPerInch     = 25.4
+	pointsPerInch     = 72.0
+	cmPerInch         = 2.54
+	mmPerInch         = 25.4
+	qPerMm            = 4.0
+	pointsPerPica     = 12.0
+	defaultRootFontPt = 12.0
 
 	boxShorthandTwoValues   = 2
 	boxShorthandThreeValues = 3
@@ -45,17 +48,24 @@ func NormalizeCSSFontWeight(raw string) (string, bool) {
 }
 
 // ParseLengthValue parses a CSS length into PDF points. Unitless numbers and
-// px map 1:1 to points for historical compatibility; pt, in, cm, and mm are
-// converted using CSS Values & Units Level 3 physical ratios (1in = 72pt).
-// Non-finite values (NaN, ±Inf) are rejected.
+// px map 1:1 to points for historical compatibility; pt, pc, in, cm, mm, and Q
+// are converted using CSS Values & Units Level 3 §5.2 physical ratios
+// (1in = 72pt, 1pc = 12pt, 1Q = 0.25mm), and rem resolves against the 12pt
+// default root font size. Non-finite values (NaN, ±Inf) are rejected.
 func ParseLengthValue(raw string) (float64, bool) {
 	v := strings.ToLower(strings.TrimSpace(raw))
 	scale := 1.0
 	switch {
+	case strings.HasSuffix(v, "rem"):
+		v = strings.TrimSuffix(v, "rem")
+		scale = defaultRootFontPt
 	case strings.HasSuffix(v, "pt"):
 		v = strings.TrimSuffix(v, "pt")
 	case strings.HasSuffix(v, "px"):
 		v = strings.TrimSuffix(v, "px")
+	case strings.HasSuffix(v, "pc"):
+		v = strings.TrimSuffix(v, "pc")
+		scale = pointsPerPica
 	case strings.HasSuffix(v, "in"):
 		v = strings.TrimSuffix(v, "in")
 		scale = pointsPerInch
@@ -65,6 +75,9 @@ func ParseLengthValue(raw string) (float64, bool) {
 	case strings.HasSuffix(v, "mm"):
 		v = strings.TrimSuffix(v, "mm")
 		scale = pointsPerInch / mmPerInch
+	case strings.HasSuffix(v, "q"):
+		v = strings.TrimSuffix(v, "q")
+		scale = pointsPerInch / (mmPerInch * qPerMm)
 	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {

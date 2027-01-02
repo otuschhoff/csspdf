@@ -109,8 +109,12 @@ func validatePayloadPathMap[T any](values map[string]T, kind string) error {
 }
 
 func validatePayloadTargetPaths(runtime map[string]string, static map[string]any) error {
-	paths := make([]string, 0, len(runtime))
-	owners := make(map[string]string, len(runtime))
+	total := len(runtime) + len(static)
+	if total == 0 {
+		return nil
+	}
+	paths := make([]string, 0, total)
+	owners := make(map[string]string, total)
 	for path := range runtime {
 		paths = append(paths, path)
 		owners[path] = "runtime"

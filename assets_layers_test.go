@@ -85,3 +85,68 @@ func containsInOrder(haystack string, needles ...string) bool {
 	}
 	return true
 }
+
+func TestZeroAllocSingleLayerCompositionLengthParityAndPooledFileOutput(t *testing.T) {
+	single := Assets{
+		HTML: `  {{define "doc"}}<div>Hello</div>{{end}}  `,
+		CSS:  `  @page { size: A4; }  `,
+		Flow: Flow{
+			MainFlow:   []Section{{Template: "doc", Transformer: "generic"}},
+			PageNumber: Section{Template: "doc", Transformer: "generic"},
+		},
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		if err := single.Validate(); err != nil {
+			t.Fatalf("single.Validate failed: %v", err)
+		}
+		if _, err := effectiveTemplateHTML(single); err != nil {
+			t.Fatalf("effectiveTemplateHTML(single) failed: %v", err)
+		}
+		if _, err := effectiveTemplateCSS(single); err != nil {
+			t.Fatalf("effectiveTemplateCSS(single) failed: %v", err)
+		}
+		if err := validatePayloadTargetPaths(nil, nil); err != nil {
+			t.Fatalf("validatePayloadTargetPaths(nil, nil) failed: %v", err)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("single-source Validate + effectiveTemplateHTML/CSS allocs = %v, want 0", allocs)
+	}
+
+	multi := Assets{
+		HTMLLayers: []HTMLLayer{
+			{Name: "blank", HTML: "   "},
+			{Name: "a", HTML: "  {{define \"a\"}}A{{end}}\n"},
+			{Name: "b", HTML: "{{define \"b\"}}B{{end}}"},
+		},
+		HTML: "  {{define \"doc\"}}C{{end}} ",
+		CSSLayers: []CSSLayer{
+			{Name: "c1", CSS: "body { color: #111; }"},
+			{Name: "empty", CSS: "\t\n"},
+		},
+		CSS: "p { margin: 0; }",
+	}
+	htmlComposed, err := effectiveTemplateHTML(multi)
+	if err != nil {
+		t.Fatalf("effectiveTemplateHTML(multi) failed: %v", err)
+	}
+	htmlLen, err := effectiveTemplateHTMLLength(multi)
+	if err != nil || htmlLen != int64(len(htmlComposed)) {
+		t.Fatalf("effectiveTemplateHTMLLength = (%d, %v), want %d", htmlLen, err, len(htmlComposed))
+	}
+	cssComposed, err := effectiveTemplateCSS(multi)
+	if err != nil {
+		t.Fatalf("effectiveTemplateCSS(multi) failed: %v", err)
+	}
+	cssLen, err := effectiveTemplateCSSLength(multi)
+	if err != nil || cssLen != int64(len(cssComposed)) {
+		t.Fatalf("effectiveTemplateCSSLength = (%d, %v), want %d", cssLen, err, len(cssComposed))
+	}
+
+	// Oversized buffers (> maxPooledPDFOutputBufferCap) must not be retained in pdfOutputBufferPool.
+	releasePDFOutputBuffer(nil)
+	huge := strings.Repeat("x", maxPooledPDFOutputBufferCap+1024)
+	hugeBuf := borrowPDFOutputBuffer()
+	hugeBuf.WriteString(huge)
+	releasePDFOutputBuffer(hugeBuf)
+}

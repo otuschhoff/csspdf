@@ -125,13 +125,24 @@ func appendStyleNodeText(n *html.Node, buf *strings.Builder, maxBytes int64) err
 		if c.Type != html.TextNode {
 			continue
 		}
-		if maxBytes > 0 && int64(buf.Len()+len(c.Data)+1) > maxBytes {
+		data := unwrapSVGStyleCDATA(c.Data)
+		if maxBytes > 0 && int64(buf.Len()+len(data)+1) > maxBytes {
 			return fmt.Errorf("svg <style> bytes limit exceeded: limit=%d", maxBytes)
 		}
-		buf.WriteString(c.Data)
+		buf.WriteString(data)
 		buf.WriteByte('\n')
 	}
 	return nil
+}
+
+func unwrapSVGStyleCDATA(raw string) string {
+	const cdataPrefix = "<![CDATA["
+	const cdataSuffix = "]]>"
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, cdataPrefix) && strings.HasSuffix(trimmed, cdataSuffix) {
+		return trimmed[len(cdataPrefix) : len(trimmed)-len(cdataSuffix)]
+	}
+	return raw
 }
 
 type normalizedSVGDecl struct {

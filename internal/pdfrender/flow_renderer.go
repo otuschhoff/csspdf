@@ -4,46 +4,64 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 )
 
-var runningPositionRe = regexp.MustCompile(`^running\(\s*([a-z0-9_-]+)\s*\)$`)
+func parseRunningPositionName(raw string) (string, bool) {
+	const runningPrefix = "running("
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) <= len(runningPrefix)+1 || !strings.EqualFold(trimmed[:len(runningPrefix)], runningPrefix) || trimmed[len(trimmed)-1] != ')' {
+		return "", false
+	}
+	ident := strings.TrimSpace(trimmed[len(runningPrefix) : len(trimmed)-1])
+	if ident == "" {
+		return "", false
+	}
+	for i := range len(ident) {
+		ch := ident[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' {
+			continue
+		}
+		return "", false
+	}
+	return strings.ToLower(ident), true
+}
 
 // ExtractRunningFooterElement finds the first element with
 // position="running(name)" and returns the matched name, the element, and a
 // filtered slice without it. When name is empty, the first element with any
 // position="running(...)" value is matched. Returns ("", nil, elements) when
-// no match is found.
+// no match is found without allocating a new slice.
 func ExtractRunningFooterElement(elements []pdfdom.PDFElementNode, name string) (string, pdfdom.PDFElementNode, []pdfdom.PDFElementNode) {
 	if len(elements) == 0 {
 		return "", nil, elements
 	}
 	want := strings.ToLower(strings.TrimSpace(name))
-	filtered := make([]pdfdom.PDFElementNode, 0, len(elements))
-	var footer pdfdom.PDFElementNode
+	matchIdx := -1
 	var foundName string
 
-	for _, el := range elements {
-		if footer == nil {
-			if raw, ok := el.Attribute("position"); ok {
-				match := runningPositionRe.FindStringSubmatch(strings.ToLower(strings.TrimSpace(raw)))
-				if len(match) == 2 && (want == "" || match[1] == want) {
-					foundName = match[1]
-					footer = el
-					continue
-				}
-			}
+	for i, el := range elements {
+		raw, ok := el.Attribute("position")
+		if !ok {
+			continue
 		}
-		filtered = append(filtered, el)
+		matched, valid := parseRunningPositionName(raw)
+		if valid && (want == "" || matched == want) {
+			matchIdx = i
+			foundName = matched
+			break
+		}
 	}
 
-	if footer == nil {
+	if matchIdx < 0 {
 		return "", nil, elements
 	}
-	return foundName, footer, filtered
+	filtered := make([]pdfdom.PDFElementNode, 0, len(elements)-1)
+	filtered = append(filtered, elements[:matchIdx]...)
+	filtered = append(filtered, elements[matchIdx+1:]...)
+	return foundName, elements[matchIdx], filtered
 }
 
 // RenderDocTemplateFlow renders a document flow from pre-built PDFDOM elements.

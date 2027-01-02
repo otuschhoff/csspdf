@@ -7,9 +7,38 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 
 	"github.com/otuschhoff/csspdf/internal/fileout"
 )
+
+const (
+	defaultPDFOutputBufferCap   = 8192
+	maxPooledPDFOutputBufferCap = 4 * 1024 * 1024
+)
+
+//nolint:gochecknoglobals // concurrency-safe sync.Pool for transient file-output PDF byte buffers
+var pdfOutputBufferPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, defaultPDFOutputBufferCap))
+	},
+}
+
+func borrowPDFOutputBuffer() *bytes.Buffer {
+	if buf, ok := pdfOutputBufferPool.Get().(*bytes.Buffer); ok && buf != nil {
+		buf.Reset()
+		return buf
+	}
+	return bytes.NewBuffer(make([]byte, 0, defaultPDFOutputBufferCap))
+}
+
+func releasePDFOutputBuffer(buf *bytes.Buffer) {
+	if buf == nil || buf.Cap() > maxPooledPDFOutputBufferCap {
+		return
+	}
+	buf.Reset()
+	pdfOutputBufferPool.Put(buf)
+}
 
 // Default render locale, currency, page format, and orientation values.
 const (
@@ -118,11 +147,12 @@ func RenderToFileContext(ctx context.Context, input RenderInput, outputPath stri
 	if strings.TrimSpace(outputPath) == "" {
 		return errors.New("output path is required")
 	}
-	pdf, err := RenderToBytesContext(ctx, input)
-	if err != nil {
+	buf := borrowPDFOutputBuffer()
+	defer releasePDFOutputBuffer(buf)
+	if err := RenderToWriterContext(ctx, input, buf); err != nil {
 		return fmt.Errorf("failed to render PDF for %s: %w", outputPath, err)
 	}
-	if err := fileout.WriteAtomically(outputPath, pdf); err != nil {
+	if err := fileout.WriteAtomically(outputPath, buf.Bytes()); err != nil {
 		return fmt.Errorf("write PDF %q atomically: %w", outputPath, err)
 	}
 	return nil

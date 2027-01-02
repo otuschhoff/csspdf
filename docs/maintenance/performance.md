@@ -61,7 +61,12 @@ template-name discovery when `Flow` sections are already configured). CSS
 `@page` rules, margin boxes, support diagnostics, declarations, and selectors
 are parsed once per stylesheet/layer (`CSSBundle` + `MergeCSSBundles`) and
 reused across CSS validation, `@page` layout setup, main sections, and
-page-number overlays without re-tokenizing concatenated layers.
+page-number overlays without re-tokenizing concatenated layers; single-layer
+HTML/CSS composition and byte-budget validation avoid concatenating or copying
+source strings, HTML/SVG fragment parsers stream `<html><body>...</body></html>`
+wrappers without copying markup, running-footer extraction skips slice and
+regex work when `running(...)` is absent, and `RenderToFileContext` pools
+bounded transient PDF output buffers.
 In-memory `map[string]any` `SourceData` payloads normalize directly without
 round-tripping through `json.Marshal`/`json.Decoder`, and implicit `page`
 section metadata is memoized across consecutive sections on the same page via

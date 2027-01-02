@@ -32,7 +32,9 @@ const (
 	bitsPerByte       = 8
 	maxXRefFieldBytes = 8
 	xrefWidthFields   = 3
+	noPredictor       = 1
 	minPNGPredictor   = 10
+	maxPNGPredictor   = 15
 	pngFilterNone     = 0
 	pngFilterSub      = 1
 	pngFilterUp       = 2
@@ -237,18 +239,44 @@ func parseXRefWidths(raw string) ([xrefWidthFields]int, bool) {
 	return out, true
 }
 
+func unwrapDecodeParmsDict(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+		trimmed = strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+	}
+	if trimmed == "" || trimmed == "null" {
+		return "", false
+	}
+	return trimmed, true
+}
+
 func decodeXRefPredictor(decoded []byte, raw string) ([]byte, error) {
-	if raw == "" {
+	dictText, ok := unwrapDecodeParmsDict(raw)
+	if !ok {
 		return decoded, nil
 	}
-	parameters := dictEntriesMap(raw)
-	predictor, _ := strconv.Atoi(parameters["Predictor"])
-	if predictor < minPNGPredictor {
+	parameters := dictEntriesMap(dictText)
+	rawPred := parameters["Predictor"]
+	if rawPred == "" {
 		return decoded, nil
 	}
-	columns, _ := strconv.Atoi(parameters["Columns"])
-	if columns <= 0 {
-		columns = 1
+	predictor, err := strconv.Atoi(rawPred)
+	if err != nil {
+		return nil, fmt.Errorf("invalid /Predictor %q", rawPred)
+	}
+	if predictor == noPredictor {
+		return decoded, nil
+	}
+	if predictor < minPNGPredictor || predictor > maxPNGPredictor {
+		return nil, fmt.Errorf("unsupported /Predictor %d", predictor)
+	}
+	columns := 1
+	if rawCols := parameters["Columns"]; rawCols != "" {
+		parsedCols, colErr := strconv.Atoi(rawCols)
+		if colErr != nil || parsedCols <= 0 {
+			return nil, fmt.Errorf("invalid /Columns %q", rawCols)
+		}
+		columns = parsedCols
 	}
 	return decodePNGPredictor(decoded, columns)
 }

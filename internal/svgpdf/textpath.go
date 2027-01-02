@@ -32,7 +32,7 @@ func (r *renderer) renderTextPath(node *Node, style *renderStyle, refW, refH flo
 	r.tpl.SetTextColor(int(fillCol.R), int(fillCol.G), int(fillCol.B))
 	encoded := encodeSVGTextForFont(r.tpl, text)
 
-	offset := resolveTextPathOffset(node.Attrs["startoffset"], totalLen, r.tpl.GetStringWidth(encoded), style.textAnchor)
+	offset := resolveTextPathOffset(node.Attrs["startoffset"], totalLen, r.tpl.GetStringWidth(encoded), style.fontSize, style.textAnchor)
 	return r.drawRunesAlongPath(encoded, samples, totalLen, offset, alpha)
 }
 
@@ -57,21 +57,31 @@ func (r *renderer) resolveTextPathSamples(node *Node, refW, refH float64) ([]pat
 
 func collectTextPathContent(node *Node) string {
 	var buf strings.Builder
-	buf.WriteString(node.Text)
+	appendTextPathSubtree(&buf, node)
+	return collapseSVGWhitespace(buf.String(), true, true)
+}
+
+func appendTextPathSubtree(buf *strings.Builder, node *Node) {
+	if len(node.Children) == 0 {
+		buf.WriteString(node.Text)
+		return
+	}
 	for _, c := range node.Children {
-		if c.Tag == "tspan" {
+		switch c.Tag {
+		case svgTagTextRun:
 			buf.WriteString(c.Text)
+		case svgTagTspan:
+			appendTextPathSubtree(buf, c)
 		}
 	}
-	return collapseSVGWhitespace(buf.String(), true, true)
 }
 
 const textPathSegmentEpsilon = 1e-9
 
-func resolveTextPathOffset(rawOffset string, totalLen, textWidth float64, textAnchor string) float64 {
+func resolveTextPathOffset(rawOffset string, totalLen, textWidth, fontSize float64, textAnchor string) float64 {
 	offset := 0.0
 	if rawOffset != "" {
-		if v, ok := parseUserCoord(rawOffset, totalLen); ok {
+		if v, ok := parseUserCoordWithFont(rawOffset, totalLen, fontSize); ok {
 			offset = v
 		}
 	}

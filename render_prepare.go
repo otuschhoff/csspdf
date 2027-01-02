@@ -56,7 +56,7 @@ func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, *templatel
 	if err = validateCombinedSourceBudgets(assets, b.limits.SourceBytes); err != nil {
 		return Assets{}, nil, err
 	}
-	effectiveHTML, err := effectiveTemplateHTML(assets)
+	effectiveHTMLLen, err := effectiveTemplateHTMLLength(assets)
 	if err != nil {
 		return Assets{}, nil, err
 	}
@@ -64,10 +64,10 @@ func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, *templatel
 	if err != nil {
 		return Assets{}, nil, err
 	}
-	if err = validateSourceSize("template HTML source bytes", effectiveHTML, b.limits.SourceBytes); err != nil {
+	if err = validateSourceByteCount("template HTML source bytes", effectiveHTMLLen, b.limits.SourceBytes); err != nil {
 		return Assets{}, nil, err
 	}
-	if err = validateSourceSize("template CSS source bytes", effectiveCSS, b.limits.SourceBytes); err != nil {
+	if err = validateSourceByteCount("template CSS source bytes", int64(len(effectiveCSS)), b.limits.SourceBytes); err != nil {
 		return Assets{}, nil, err
 	}
 	b.warnResolvedCSS(ctx, assets)
@@ -272,9 +272,9 @@ func validateCombinedSourceBudgets(assets Assets, limit int64) error {
 	return nil
 }
 
-func validateSourceSize(stage, source string, limit int64) error {
-	if int64(len(source)) > limit {
-		return &BudgetError{Stage: stage, Limit: limit, Actual: int64(len(source))}
+func validateSourceByteCount(stage string, actual, limit int64) error {
+	if actual > limit {
+		return &BudgetError{Stage: stage, Limit: limit, Actual: actual}
 	}
 	return nil
 }

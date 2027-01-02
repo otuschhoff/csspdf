@@ -11,13 +11,23 @@ const (
 	pointsPerInch     = 72.0
 	cmPerInch         = 2.54
 	mmPerInch         = 25.4
+	qPerMm            = 4.0
 	pointsPerPica     = 12.0
+	exHeightFactor    = 0.5 // CSS Values & Units Level 3 §5.1.1 fallback when x-height metrics are unavailable
 	remSuffixLen      = 3
 )
 
 // parseLength parses an SVG/CSS length into PDF points (1px = 0.75pt at 96dpi,
-// unitless = 1 user unit). Percentages resolve against ref when ref > 0.
+// unitless = 1 user unit) using defaultFontSizePt for font-relative em/ex units.
+// Percentages resolve against ref when ref > 0.
 func parseLength(raw string, ref float64) (float64, bool) {
+	return parseLengthWithFont(raw, ref, defaultFontSizePt)
+}
+
+// parseLengthWithFont parses an SVG/CSS length into PDF points resolving
+// font-relative em and ex units against fontSize (or defaultFontSizePt when
+// fontSize <= 0) per W3C SVG 1.1 §7.10 and CSS Values & Units Level 3 §5.1.1.
+func parseLengthWithFont(raw string, ref, fontSize float64) (float64, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return 0, false
@@ -37,7 +47,7 @@ func parseLength(raw string, ref float64) (float64, bool) {
 		}
 		return result, true
 	}
-	factor, numPart := splitLengthUnit(lower)
+	factor, numPart := splitLengthUnit(lower, fontSize)
 	v, err := strconv.ParseFloat(strings.TrimSpace(numPart), 64)
 	if err != nil || !isFiniteFloat(v) {
 		return 0, false
@@ -49,9 +59,15 @@ func parseLength(raw string, ref float64) (float64, bool) {
 	return result, true
 }
 
-func splitLengthUnit(lower string) (float64, string) {
+func splitLengthUnit(lower string, fontSize float64) (float64, string) {
+	if fontSize <= 0 || !isFiniteFloat(fontSize) {
+		fontSize = defaultFontSizePt
+	}
 	if strings.HasSuffix(lower, "rem") {
 		return defaultFontSizePt, lower[:len(lower)-remSuffixLen]
+	}
+	if strings.HasSuffix(lower, "q") {
+		return pointsPerInch / (mmPerInch * qPerMm), lower[:len(lower)-1]
 	}
 	if len(lower) < 2 {
 		return 1.0, lower
@@ -67,8 +83,12 @@ func splitLengthUnit(lower string) (float64, string) {
 		return pointsPerInch / cmPerInch, lower[:len(lower)-2]
 	case "mm":
 		return pointsPerInch / mmPerInch, lower[:len(lower)-2]
-	case "pc", "em":
+	case "pc":
 		return pointsPerPica, lower[:len(lower)-2]
+	case "em":
+		return fontSize, lower[:len(lower)-2]
+	case "ex":
+		return fontSize * exHeightFactor, lower[:len(lower)-2]
 	default:
 		return 1.0, lower
 	}
@@ -76,8 +96,14 @@ func splitLengthUnit(lower string) (float64, string) {
 
 // parseUserCoord parses an SVG coordinate in user units (unitless values stay
 // 1:1 in viewBox space; physical units convert to points; percentages resolve
-// against ref).
+// against ref) using defaultFontSizePt for em/ex units.
 func parseUserCoord(raw string, ref float64) (float64, bool) {
+	return parseUserCoordWithFont(raw, ref, defaultFontSizePt)
+}
+
+// parseUserCoordWithFont parses an SVG coordinate in user units while resolving
+// font-relative em and ex units against fontSize per W3C SVG 1.1 §7.10.
+func parseUserCoordWithFont(raw string, ref, fontSize float64) (float64, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return 0, false
@@ -101,7 +127,7 @@ func parseUserCoord(raw string, ref float64) (float64, bool) {
 		}
 		return v, true
 	}
-	return parseLength(trimmed, ref)
+	return parseLengthWithFont(trimmed, ref, fontSize)
 }
 
 const viewBoxValueCount = 4

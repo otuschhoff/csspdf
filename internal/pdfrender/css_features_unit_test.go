@@ -895,3 +895,33 @@ func TestHeightClipIntOverflowFlexStretchAndPostTableFontRestore(t *testing.T) {
 		t.Fatalf("expected 10pt Tf font restore between 7pt table and 10pt paragraph, got:\n%s", between)
 	}
 }
+
+func TestExtractRunningFooterElementZeroAllocMissAndSyntaxValidation(t *testing.T) {
+	d1 := textDiv(t, "Body 1")
+	d1.SetAttribute("position", "absolute")
+	d2 := textDiv(t, "Body 2")
+	elems := []pdfdom.PDFElementNode{d1, d2}
+
+	allocs := testing.AllocsPerRun(100, func() {
+		name, footer, out := ExtractRunningFooterElement(elems, "")
+		if name != "" || footer != nil || len(out) != 2 {
+			t.Fatalf("unexpected miss result: name=%q footer=%v len=%d", name, footer, len(out))
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("ExtractRunningFooterElement(miss) allocs = %v, want 0", allocs)
+	}
+
+	// Reject malformed running() syntax; accept whitespace-padded & uppercase identifiers.
+	bad := textDiv(t, "Bad")
+	bad.SetAttribute("position", "running(bad space)")
+	good := textDiv(t, "Good")
+	good.SetAttribute("position", "  RUNNING( Hdr_Footer-1 ) ")
+	matchedName, matchedFooter, remaining := ExtractRunningFooterElement([]pdfdom.PDFElementNode{d1, bad, good, d2}, "hdr_footer-1")
+	if matchedName != "hdr_footer-1" || matchedFooter != good || len(remaining) != 3 {
+		t.Fatalf("ExtractRunningFooterElement(match) = (%q, %v, len=%d)", matchedName, matchedFooter, len(remaining))
+	}
+	if _, ok := parseRunningPositionName("running()"); ok {
+		t.Fatal("parseRunningPositionName accepted empty running()")
+	}
+}

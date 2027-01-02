@@ -3,6 +3,7 @@ package svgpdf
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -10,13 +11,56 @@ import (
 	"golang.org/x/net/html"
 )
 
+const svgMarkupWrapStageCount = 3
+
+type svgMarkupWrapReader struct {
+	prefix string
+	body   string
+	suffix string
+	stage  int
+	offset int
+}
+
+func (r *svgMarkupWrapReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	total := 0
+	for total < len(p) && r.stage < svgMarkupWrapStageCount {
+		cur := r.part(r.stage)
+		if r.offset >= len(cur) {
+			r.stage++
+			r.offset = 0
+			continue
+		}
+		n := copy(p[total:], cur[r.offset:])
+		r.offset += n
+		total += n
+	}
+	if total == 0 {
+		return 0, io.EOF
+	}
+	return total, nil
+}
+
+func (r *svgMarkupWrapReader) part(stage int) string {
+	switch stage {
+	case 0:
+		return r.prefix
+	case 1:
+		return r.body
+	default:
+		return r.suffix
+	}
+}
+
 // ParseString parses raw SVG markup (or an HTML snippet containing an <svg>)
 // into a Document.
 func ParseString(raw string, limits Limits) (*Document, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, errors.New("svg markup is empty")
 	}
-	parsed, err := html.Parse(strings.NewReader("<html><body>" + raw + "</body></html>"))
+	parsed, err := html.Parse(&svgMarkupWrapReader{prefix: "<html><body>", body: raw, suffix: "</body></html>"})
 	if err != nil {
 		return nil, fmt.Errorf("parse svg html: %w", err)
 	}
@@ -108,24 +152,26 @@ func convertHTMLNode(n *html.Node, doc *Document, nodeMap map[*html.Node]*Node, 
 	return node, nil
 }
 
-const svgTagTextRun = "#text"
+const (
+	svgTagTextRun  = "#text"
+	svgTagTspan    = "tspan"
+	svgTagTextPath = "textpath"
+)
 
 func appendConvertedChild(parent *Node, child *html.Node, textBuf *strings.Builder, doc *Document, nodeMap map[*html.Node]*Node, lim Limits, count *int, depth int) error {
 	switch child.Type {
 	case html.TextNode:
 		switch parent.Tag {
-		case "text":
+		case "text", svgTagTspan, svgTagTextPath:
 			if len(parent.Children) > 0 {
 				parent.Children = append(parent.Children, &Node{Tag: svgTagTextRun, Text: child.Data})
 			} else {
 				textBuf.WriteString(child.Data)
 			}
-		case "tspan", "textpath":
-			textBuf.WriteString(child.Data)
 		}
 		return nil
 	case html.ElementNode:
-		if parent.Tag == "text" && textBuf.Len() > 0 {
+		if (parent.Tag == "text" || parent.Tag == svgTagTspan || parent.Tag == svgTagTextPath) && textBuf.Len() > 0 {
 			parent.Children = append(parent.Children, &Node{Tag: svgTagTextRun, Text: textBuf.String()})
 			textBuf.Reset()
 		}

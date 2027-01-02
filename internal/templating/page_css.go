@@ -367,13 +367,34 @@ var (
 	pageElementRe   = regexp.MustCompile(`(?is)@page(?:\s+[^\{]+)?\s*\{[\s\S]*?@bottom-center\s*\{[^}]*content\s*:\s*element\(\s*([a-z0-9_-]+)\s*\)\s*;?[^}]*\}`)
 )
 
+func containsASCIIFold(s, needleLower string) bool {
+	n := len(needleLower)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := needleLower[0]
+	for i := 0; i <= len(s)-n; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c == first && strings.EqualFold(s[i:i+n], needleLower) {
+			return true
+		}
+	}
+	return false
+}
+
 // ParseRunningFooterName returns the running footer name when both rules exist:
 //   - footer { position: running(name); }
 //   - @page { @bottom-center { content: element(name); } }
 //
 // and both names match.
 func ParseRunningFooterName(cssText string) (string, bool) {
-	if strings.TrimSpace(cssText) == "" {
+	if !containsASCIIFold(cssText, "running(") {
 		return "", false
 	}
 	cleaned := strings.ToLower(stripCSSComments(cssText))
