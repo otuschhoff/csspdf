@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 type pathSample struct {
@@ -29,9 +30,10 @@ func (r *renderer) renderTextPath(node *Node, style *renderStyle, refW, refH flo
 
 	r.selectFont(style)
 	r.tpl.SetTextColor(int(fillCol.R), int(fillCol.G), int(fillCol.B))
+	encoded := encodeSVGTextForFont(r.tpl, text)
 
-	offset := resolveTextPathOffset(node.Attrs["startoffset"], totalLen, r.tpl.GetStringWidth(text), style.textAnchor)
-	return r.drawRunesAlongPath(text, samples, totalLen, offset, alpha)
+	offset := resolveTextPathOffset(node.Attrs["startoffset"], totalLen, r.tpl.GetStringWidth(encoded), style.textAnchor)
+	return r.drawRunesAlongPath(encoded, samples, totalLen, offset, alpha)
 }
 
 func (r *renderer) resolveTextPathSamples(node *Node, refW, refH float64) ([]pathSample, bool) {
@@ -61,7 +63,7 @@ func collectTextPathContent(node *Node) string {
 			buf.WriteString(c.Text)
 		}
 	}
-	return strings.TrimSpace(buf.String())
+	return collapseSVGWhitespace(buf.String(), true, true)
 }
 
 const textPathSegmentEpsilon = 1e-9
@@ -88,12 +90,18 @@ func (r *renderer) drawRunesAlongPath(text string, samples []pathSample, totalLe
 		r.tpl.SetAlpha(alpha, blendModeNormal)
 		defer r.tpl.TransformEnd()
 	}
+	isUTF8 := r.tpl.CurrentFontIsUTF8()
 	pos := offset
-	for _, ch := range text {
+	for idx := 0; idx < len(text); {
 		if err := r.ctxErr(); err != nil {
 			return err
 		}
-		glyph := string(ch)
+		step := 1
+		if isUTF8 {
+			_, step = utf8.DecodeRuneInString(text[idx:])
+		}
+		glyph := text[idx : idx+step]
+		idx += step
 		w := r.tpl.GetStringWidth(glyph)
 		mid := pos + w/2
 		pos += w

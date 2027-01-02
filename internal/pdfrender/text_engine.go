@@ -269,6 +269,9 @@ func (e *PDFTextEngine) layoutImageNode(node *ElemImg, parentStyle PDFTextStyle,
 		path = resource.Name
 		imageType = resource.Type
 		imageData = resource.Data
+		if resource.IntrinsicWidth > 0 && resource.IntrinsicHeight > 0 {
+			width, height = resolveIntrinsicImageDimensions(node, float64(resource.IntrinsicWidth), float64(resource.IntrinsicHeight), box.Width)
+		}
 	}
 
 	align := TextAlignLeft

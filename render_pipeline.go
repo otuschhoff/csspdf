@@ -105,7 +105,7 @@ func buildSectionJSONPayload(ctx context.Context, section Section, tctx *transfo
 		}
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "payload", Section: section.Template, Err: err}
 	}
-	jsonData, err := normalizeSectionPayload(payload)
+	jsonData, err := tctx.normalizePayload(payload, section)
 	if err != nil {
 		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "payload", Section: section.Template, Err: err}
 	}
@@ -130,13 +130,14 @@ func asFlowBuildBudgetError(err error) (*BudgetError, bool) {
 }
 
 func pageNumberTemplateFlowElementsPrepared(renderCtx context.Context, env *flowRenderEnv, page, total int) ([]pdfdom.PDFElementNode, error) {
-	payload, err := transformSectionPayload(renderCtx, env.assets.Flow.PageNumber, &transformContext{
+	tctx := &transformContext{
 		Layout: env.layout, Source: env.source, Page: page, Total: total, Input: env.input, Limits: env.limits,
-	})
+	}
+	payload, err := transformSectionPayload(renderCtx, env.assets.Flow.PageNumber, tctx)
 	if err != nil {
 		return nil, err
 	}
-	data, err := normalizeSectionPayload(payload)
+	data, err := tctx.normalizePayload(payload, env.assets.Flow.PageNumber)
 	if err != nil {
 		return nil, err
 	}

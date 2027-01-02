@@ -234,17 +234,23 @@ func loadConfinedImageCandidates(ctx context.Context, resolver ResourceResolver,
 }
 
 func decodeConfinedImage(candidate string, data []byte, maxPixels int64) (pdfrender.ImageResource, error) {
-	imageType, pixels, ok := supportedImageType(data)
+	imageType, imgW, imgH, pixels, ok := supportedImageType(data)
 	if !ok {
 		return pdfrender.ImageResource{}, fmt.Errorf("image resource %q is not a supported PNG, JPEG, or GIF file", candidate)
 	}
 	if pixels > maxPixels {
 		return pdfrender.ImageResource{}, &BudgetError{Stage: "decoded image pixels", Limit: maxPixels, Actual: pixels}
 	}
-	return pdfrender.ImageResource{Name: "confined:" + candidate, Type: imageType, Data: data}, nil
+	return pdfrender.ImageResource{
+		Name:            "confined:" + candidate,
+		Type:            imageType,
+		Data:            data,
+		IntrinsicWidth:  imgW,
+		IntrinsicHeight: imgH,
+	}, nil
 }
 
-func supportedImageType(data []byte) (string, int64, bool) {
+func supportedImageType(data []byte) (string, int, int, int64, bool) {
 	var imageType string
 	switch {
 	case len(data) >= 8 && bytes.Equal(data[:8], []byte("\x89PNG\r\n\x1a\n")):
@@ -254,15 +260,15 @@ func supportedImageType(data []byte) (string, int64, bool) {
 	case len(data) >= 6 && (bytes.Equal(data[:6], []byte("GIF87a")) || bytes.Equal(data[:6], []byte("GIF89a"))):
 		imageType = "GIF"
 	default:
-		return "", 0, false
+		return "", 0, 0, 0, false
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width <= 0 || config.Height <= 0 {
-		return "", 0, false
+		return "", 0, 0, 0, false
 	}
 	width, height := int64(config.Width), int64(config.Height)
 	if width > math.MaxInt64/height {
-		return "", 0, false
+		return "", 0, 0, 0, false
 	}
-	return imageType, width * height, true
+	return imageType, config.Width, config.Height, width * height, true
 }

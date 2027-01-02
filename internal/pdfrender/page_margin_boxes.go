@@ -180,35 +180,71 @@ func (l *LayoutPDF) drawMarginBoxBorders(rule templateload.PageMarginBoxRule, x,
 	}
 }
 
+const (
+	slotIdxTopLeft = iota
+	slotIdxTopCenter
+	slotIdxTopRight
+	slotIdxBottomLeft
+	slotIdxBottomCenter
+	slotIdxBottomRight
+	marginBoxSlotCount
+)
+
+func marginBoxSlotIndex(slot templateload.PageMarginBox) (int, bool) {
+	switch slot {
+	case templateload.MarginBoxTopLeft:
+		return slotIdxTopLeft, true
+	case templateload.MarginBoxTopCenter:
+		return slotIdxTopCenter, true
+	case templateload.MarginBoxTopRight:
+		return slotIdxTopRight, true
+	case templateload.MarginBoxBottomLeft:
+		return slotIdxBottomLeft, true
+	case templateload.MarginBoxBottomCenter:
+		return slotIdxBottomCenter, true
+	case templateload.MarginBoxBottomRight:
+		return slotIdxBottomRight, true
+	default:
+		return 0, false
+	}
+}
+
 func (l *LayoutPDF) resolvedMarginBoxesForPage(page int) []templateload.PageMarginBoxRule {
-	bySlot := make(map[templateload.PageMarginBox]templateload.PageMarginBoxRule, len(l.pageMarginBoxes))
-	for _, r := range l.pageMarginBoxes {
-		if !r.FirstPageOnly {
-			bySlot[r.Slot] = r
-		}
-	}
+	var slots [marginBoxSlotCount]templateload.PageMarginBoxRule
+	var occupied [marginBoxSlotCount]bool
+	count := collectPageMarginSlotPass(&slots, &occupied, l.pageMarginBoxes, false)
 	if page == 1 {
-		for _, r := range l.pageMarginBoxes {
-			if r.FirstPageOnly {
-				bySlot[r.Slot] = r
-			}
-		}
+		count += collectPageMarginSlotPass(&slots, &occupied, l.pageMarginBoxes, true)
 	}
-	order := []templateload.PageMarginBox{
-		templateload.MarginBoxTopLeft,
-		templateload.MarginBoxTopCenter,
-		templateload.MarginBoxTopRight,
-		templateload.MarginBoxBottomLeft,
-		templateload.MarginBoxBottomCenter,
-		templateload.MarginBoxBottomRight,
-	}
-	out := make([]templateload.PageMarginBoxRule, 0, len(bySlot))
-	for _, slot := range order {
-		if r, ok := bySlot[slot]; ok {
-			out = append(out, r)
+	out := make([]templateload.PageMarginBoxRule, 0, count)
+	for idx := range marginBoxSlotCount {
+		if occupied[idx] {
+			out = append(out, slots[idx])
 		}
 	}
 	return out
+}
+
+func collectPageMarginSlotPass(
+	slots *[marginBoxSlotCount]templateload.PageMarginBoxRule,
+	occupied *[marginBoxSlotCount]bool,
+	rules []templateload.PageMarginBoxRule,
+	wantFirstPage bool,
+) int {
+	added := 0
+	for _, r := range rules {
+		if r.FirstPageOnly != wantFirstPage {
+			continue
+		}
+		if idx, ok := marginBoxSlotIndex(r.Slot); ok {
+			if !occupied[idx] {
+				occupied[idx] = true
+				added++
+			}
+			slots[idx] = r
+		}
+	}
+	return added
 }
 
 func (l *LayoutPDF) marginBoxOrigin(slot templateload.PageMarginBox, width, height float64, textAlign string) (float64, float64) {

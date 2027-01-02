@@ -40,8 +40,6 @@ type LayoutPDF struct {
 	currentMargins        templateload.PageMargins
 	defaultPage           templateload.PageSettings
 	firstPage             templateload.PageSettings
-	defaultAssets         layoutPageAssets
-	firstAssets           layoutPageAssets
 	runningFooterTemplate gofpdf.Template
 	runningFooterSize     gofpdf.SizeType
 	runningTemplates      map[string]runningTemplateEntry
@@ -52,11 +50,6 @@ type LayoutPDF struct {
 	maxPages              int
 	svgLimits             svgpdf.Limits
 	svgDocCache           *SVGDocCache
-}
-
-type layoutPageAssets struct {
-	pageWidth  float64
-	pageHeight float64
 }
 
 // NewLayoutPDF creates a LayoutPDF from page settings and locale/format helpers.
@@ -95,9 +88,6 @@ func NewLayoutPDFWithOptions(ctx context.Context, defaultPage, firstPage templat
 		return nil, err
 	}
 
-	defaultAssets := buildLayoutPageAssets(defaultPage.Width, defaultPage.Height)
-	firstAssets := buildLayoutPageAssets(firstPage.Width, firstPage.Height)
-
 	tableRenderer := NewTableRenderer(pdf, formatter)
 
 	return &LayoutPDF{
@@ -114,8 +104,6 @@ func NewLayoutPDFWithOptions(ctx context.Context, defaultPage, firstPage templat
 		currentMargins:     firstPage.Margins,
 		defaultPage:        defaultPage,
 		firstPage:          firstPage,
-		defaultAssets:      defaultAssets,
-		firstAssets:        firstAssets,
 		templateFactories:  normalizedTemplateFactories(options.TemplateFactories),
 		maxPages:           options.MaxPages,
 		svgLimits:          options.SVGLimits,
@@ -190,13 +178,6 @@ func (l *LayoutPDF) EnsureTotalPagesAtLeast(n int) {
 	}
 }
 
-func buildLayoutPageAssets(pageWidth, pageHeight float64) layoutPageAssets {
-	return layoutPageAssets{
-		pageWidth:  pageWidth,
-		pageHeight: pageHeight,
-	}
-}
-
 // BeginPage handles pagination (AddPage on page > 1) and stamps the running
 // footer template on every page.
 func (l *LayoutPDF) BeginPage(ctx context.Context, page int) error {
@@ -208,12 +189,12 @@ func (l *LayoutPDF) BeginPage(ctx context.Context, page int) error {
 	if l.maxPages > 0 && page > l.maxPages {
 		return &PageLimitError{Limit: l.maxPages, Requested: page}
 	}
-	settings, assets := l.pageConfigFor(page)
+	settings := l.pageConfigFor(page)
 	if page > 1 {
-		l.PDF.AddPageFormat("P", gofpdf.SizeType{Wd: assets.pageWidth, Ht: assets.pageHeight})
+		l.PDF.AddPageFormat("P", gofpdf.SizeType{Wd: settings.Width, Ht: settings.Height})
 	}
-	l.pageWidth = assets.pageWidth
-	l.pageHeight = assets.pageHeight
+	l.pageWidth = settings.Width
+	l.pageHeight = settings.Height
 	l.currentMargins = settings.Margins
 	l.renderRunningFooterTemplate()
 	l.renderPageElementMarginBoxes(page)
@@ -238,11 +219,11 @@ func (l *LayoutPDF) renderRunningFooterTemplate() {
 	l.PDF.UseTemplateScaled(l.runningFooterTemplate, gofpdf.PointType{X: x, Y: y}, l.runningFooterSize)
 }
 
-func (l *LayoutPDF) pageConfigFor(page int) (templateload.PageSettings, layoutPageAssets) {
+func (l *LayoutPDF) pageConfigFor(page int) templateload.PageSettings {
 	if page == 1 {
-		return l.firstPage, l.firstAssets
+		return l.firstPage
 	}
-	return l.defaultPage, l.defaultAssets
+	return l.defaultPage
 }
 
 // RenderFinalFlowPageNums re-renders page numbers on all non-first pages and
@@ -259,9 +240,9 @@ func (l *LayoutPDF) RenderFinalFlowPageNums(ctx context.Context) error {
 				return fmt.Errorf("render page numbers canceled at page %d: %w", page, err)
 			}
 		}
-		settings, assets := l.pageConfigFor(page)
-		l.pageWidth = assets.pageWidth
-		l.pageHeight = assets.pageHeight
+		settings := l.pageConfigFor(page)
+		l.pageWidth = settings.Width
+		l.pageHeight = settings.Height
 		l.currentMargins = settings.Margins
 		l.PDF.SetPage(page)
 		l.renderPageTextMarginBoxes(page, finalTotal)
@@ -280,30 +261,33 @@ func (l *LayoutPDF) renderPageNum(page, pageCount int) {
 	l.RenderPageNum(page, pageCount)
 }
 
-// PageTemplateData returns page/runtime metadata intended for template payloads.
-// Values are resolved from the current layout state and optional explicit
-// pageNumber/pageTotal overrides.
-func (l *LayoutPDF) PageTemplateData(pageNumber, pageTotal int) map[string]any {
-	data := map[string]any{
-		"pageNumber":      pageNumber,
-		"pageNumberTotal": pageTotal,
-		"width":           0.0,
-		"height":          0.0,
-		"orientation":     "portrait",
-		"marginLeft":      0.0,
-		"marginRight":     0.0,
-		"marginTop":       0.0,
-		"marginBottom":    0.0,
-		"contentX":        0.0,
-		"contentY":        0.0,
-		"contentWidth":    0.0,
-		"contentHeight":   0.0,
-		"contentBottom":   0.0,
-	}
-	if l == nil {
-		return data
-	}
+// PageStateSnapshot captures resolved page geometry and numbering without map allocation.
+type PageStateSnapshot struct {
+	PageNumber      int
+	PageNumberTotal int
+	Width           float64
+	Height          float64
+	Orientation     string
+	MarginLeft      float64
+	MarginRight     float64
+	MarginTop       float64
+	MarginBottom    float64
+	ContentX        float64
+	ContentY        float64
+	ContentWidth    float64
+	ContentHeight   float64
+	ContentBottom   float64
+}
 
+// PageTemplateState resolves page/runtime metadata into a stack-allocated snapshot.
+func (l *LayoutPDF) PageTemplateState(pageNumber, pageTotal int) PageStateSnapshot {
+	if l == nil {
+		return PageStateSnapshot{
+			PageNumber:      pageNumber,
+			PageNumberTotal: pageTotal,
+			Orientation:     "portrait",
+		}
+	}
 	if pageNumber <= 0 {
 		pageNumber = l.PDF.PageNo()
 	}
@@ -313,42 +297,57 @@ func (l *LayoutPDF) PageTemplateData(pageNumber, pageTotal int) map[string]any {
 	if pageNumber <= 0 {
 		pageNumber = 1
 	}
-
 	if pageTotal <= 0 {
 		pageTotal = l.totalPages
 	}
 	if pageTotal < pageNumber {
 		pageTotal = pageNumber
 	}
-
 	orientation := "portrait"
 	if l.pageWidth > l.pageHeight {
 		orientation = "landscape"
 	}
-
 	contentX, contentY, contentW := l.CurrentFlowBox()
 	contentBottom := l.CurrentFlowBottom()
-	contentH := contentBottom - contentY
-	if contentH < 0 {
-		contentH = 0
+	return PageStateSnapshot{
+		PageNumber:      pageNumber,
+		PageNumberTotal: pageTotal,
+		Width:           l.pageWidth,
+		Height:          l.pageHeight,
+		Orientation:     orientation,
+		MarginLeft:      l.currentMargins.Left,
+		MarginRight:     l.currentMargins.Right,
+		MarginTop:       l.currentMargins.Top,
+		MarginBottom:    l.currentMargins.Bottom,
+		ContentX:        contentX,
+		ContentY:        contentY,
+		ContentWidth:    contentW,
+		ContentHeight:   max(0, contentBottom-contentY),
+		ContentBottom:   contentBottom,
 	}
+}
 
-	data["pageNumber"] = pageNumber
-	data["pageNumberTotal"] = pageTotal
-	data["width"] = l.pageWidth
-	data["height"] = l.pageHeight
-	data["orientation"] = orientation
-	data["marginLeft"] = l.currentMargins.Left
-	data["marginRight"] = l.currentMargins.Right
-	data["marginTop"] = l.currentMargins.Top
-	data["marginBottom"] = l.currentMargins.Bottom
-	data["contentX"] = contentX
-	data["contentY"] = contentY
-	data["contentWidth"] = contentW
-	data["contentHeight"] = contentH
-	data["contentBottom"] = contentBottom
-
-	return data
+// PageTemplateData returns page/runtime metadata intended for template payloads.
+// Values are resolved from the current layout state and optional explicit
+// pageNumber/pageTotal overrides.
+func (l *LayoutPDF) PageTemplateData(pageNumber, pageTotal int) map[string]any {
+	s := l.PageTemplateState(pageNumber, pageTotal)
+	return map[string]any{
+		"pageNumber":      s.PageNumber,
+		"pageNumberTotal": s.PageNumberTotal,
+		"width":           s.Width,
+		"height":          s.Height,
+		"orientation":     s.Orientation,
+		"marginLeft":      s.MarginLeft,
+		"marginRight":     s.MarginRight,
+		"marginTop":       s.MarginTop,
+		"marginBottom":    s.MarginBottom,
+		"contentX":        s.ContentX,
+		"contentY":        s.ContentY,
+		"contentWidth":    s.ContentWidth,
+		"contentHeight":   s.ContentHeight,
+		"contentBottom":   s.ContentBottom,
+	}
 }
 
 const (
@@ -423,4 +422,16 @@ func parseOptionalLength(node pdfdom.PDFElementNode, key string) (float64, bool)
 // applying absolute positioning when declared.
 func (l *LayoutPDF) ResolveFlowPlacement(node pdfdom.PDFElementNode, flowX, flowY, flowW float64) (float64, float64, float64, bool) {
 	return resolveFlowPlacementWith(node, flowX, flowY, flowW, l.pageWidth)
+}
+
+// resolveAbsoluteBottomY anchors an absolute element to pageH - bottom - elemH
+// per CSS Positioned Layout Level 3 §3 when bottom is non-negative and top is unset.
+func resolveAbsoluteBottomY(node pdfdom.PDFElementNode, yPos, elemH, pageH float64) float64 {
+	if _, hasTop := parseOptionalLength(node, "top"); hasTop {
+		return yPos
+	}
+	if bottom, hasBottom := parseOptionalLength(node, "bottom"); hasBottom && bottom >= 0 {
+		return pageH - bottom - elemH
+	}
+	return yPos
 }

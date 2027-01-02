@@ -129,7 +129,7 @@ func parsePreserveAspectRatio(raw string) PreserveAspectRatio {
 	if strings.EqualFold(fields[0], "defer") {
 		idx = 1
 	}
-	if idx >= len(fields) {
+	if idx >= len(fields) || len(fields) > idx+2 {
 		return PreserveAspectRatio{Align: defaultAspectAlign}
 	}
 	align, ok := canonicalPreserveAspectAlign(fields[idx])
@@ -137,8 +137,16 @@ func parsePreserveAspectRatio(raw string) PreserveAspectRatio {
 		return PreserveAspectRatio{Align: defaultAspectAlign}
 	}
 	par := PreserveAspectRatio{Align: align}
-	if align != svgValueNone && idx+1 < len(fields) && strings.EqualFold(fields[idx+1], "slice") {
-		par.Slice = true
+	if idx+1 < len(fields) {
+		switch strings.ToLower(fields[idx+1]) {
+		case "meet":
+		case "slice":
+			if align != svgValueNone {
+				par.Slice = true
+			}
+		default:
+			return PreserveAspectRatio{Align: defaultAspectAlign}
+		}
 	}
 	return par
 }

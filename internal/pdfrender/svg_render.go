@@ -327,7 +327,13 @@ func svgImageLoader(loader ImageLoader) svgpdf.ImageLoader {
 		if err != nil {
 			return svgpdf.ImageResource{}, err
 		}
-		return svgpdf.ImageResource{Name: res.Name, Type: res.Type, Data: res.Data}, nil
+		return svgpdf.ImageResource{
+			Name:   res.Name,
+			Type:   res.Type,
+			Data:   res.Data,
+			Width:  res.IntrinsicWidth,
+			Height: res.IntrinsicHeight,
+		}, nil
 	}
 }
 

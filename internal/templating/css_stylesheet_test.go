@@ -468,3 +468,65 @@ func TestCSSFontsLevel4WeightsAndCascadeImportantPrecedence(t *testing.T) {
 		t.Fatalf("expected inline !important on #c to win, got %q", AttrVal(divC, "font-color"))
 	}
 }
+
+func TestCSSShorthandResetsEarlierLonghandsAcrossLayersAndInlineStyle(t *testing.T) {
+	t.Parallel()
+
+	cssText := `
+.base {
+  padding-top: 24pt;
+  margin-bottom: 18pt;
+  border-width: 3pt;
+  border-style: dashed;
+  border-color: #111111;
+  border-top: 2pt dotted #222222;
+}
+.shorthand-override {
+  padding: 6pt;
+  margin: 0;
+  border: 1pt solid #ef4444;
+}
+.longhand-after {
+  padding-top: 14pt;
+}
+`
+	sheet, err := PrepareStylesheet(cssText)
+	if err != nil {
+		t.Fatalf("PrepareStylesheet failed: %v", err)
+	}
+	doc, err := ParsePreparedStyledFragment(
+		`<div id="reset" class="base shorthand-override"></div>`+
+			`<div id="reoverride" class="base shorthand-override longhand-after"></div>`+
+			`<div id="html-inline" padding-top="30pt" class="base shorthand-override"></div>`+
+			`<div id="style-attr" class="base" style="padding: 4pt; border: none"></div>`,
+		sheet,
+	)
+	if err != nil {
+		t.Fatalf("ParsePreparedStyledFragment failed: %v", err)
+	}
+
+	resetDiv := FindFirstByID(doc, "div", "reset")
+	for _, cleared := range []string{"padding-top", "margin-bottom", "border-width", "border-style", "border-color", "border-top"} {
+		if got := AttrVal(resetDiv, cleared); got != "" {
+			t.Errorf("expected shorthand to clear CSS longhand %s on #reset, got %q", cleared, got)
+		}
+	}
+	if AttrVal(resetDiv, "padding") != "6pt" || AttrVal(resetDiv, "margin") != "0" || AttrVal(resetDiv, "border") != "1pt solid #ef4444" {
+		t.Fatalf("unexpected shorthand values on #reset: %+v", resetDiv.Attr)
+	}
+
+	reDiv := FindFirstByID(doc, "div", "reoverride")
+	if AttrVal(reDiv, "padding") != "6pt" || AttrVal(reDiv, "padding-top") != "14pt" {
+		t.Fatalf("expected longhand after shorthand on #reoverride, got %+v", reDiv.Attr)
+	}
+
+	htmlDiv := FindFirstByID(doc, "div", "html-inline")
+	if AttrVal(htmlDiv, "padding-top") != "30pt" {
+		t.Fatalf("expected explicit HTML attribute padding-top='30pt' to remain protected, got %q", AttrVal(htmlDiv, "padding-top"))
+	}
+
+	styleDiv := FindFirstByID(doc, "div", "style-attr")
+	if AttrVal(styleDiv, "padding-top") != "" || AttrVal(styleDiv, "padding") != "4pt" || AttrVal(styleDiv, "border-width") != "" || AttrVal(styleDiv, "border") != "none" {
+		t.Fatalf("expected inline style shorthand to clear earlier CSS longhands, got %+v", styleDiv.Attr)
+	}
+}

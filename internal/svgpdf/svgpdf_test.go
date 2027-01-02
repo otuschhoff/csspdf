@@ -9,6 +9,7 @@ import (
 
 	pdfcpuapi "github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"golang.org/x/image/font/gofont/goregular"
 
 	"github.com/otuschhoff/gofpdf"
 )
@@ -554,5 +555,82 @@ func TestPatternTransformInverseBoundsCoverShrunkAndSingularTiles(t *testing.T) 
 	// Singular scale(0) pattern must be skipped cleanly without emitting its red fill.
 	if strings.Contains(stream, "1.000 0.000 0.000 rg") || strings.Contains(stream, "1 0 0 rg") {
 		t.Fatal("singular patternTransform=scale(0) should be skipped without rendering")
+	}
+}
+
+func TestSVGGradientSingleStopGreenAspectRatioValidationAndCP1252Text(t *testing.T) {
+	// 1. buildColorStops clamps [-0.25, 1.5] to [0, 1] and preserves Green channel on NaN single-stop edge case.
+	stops := buildColorStops([]GradientStop{
+		{Offset: -0.25, Color: Color{R: 10, G: 200, B: 30, A: 1}, Opacity: 1},
+		{Offset: 1.5, Color: Color{R: 40, G: 50, B: 220, A: 1}, Opacity: 1},
+	}, Color{})
+	if len(stops) != 2 || stops[0].Position != 0 || stops[1].Position != 1 {
+		t.Fatalf("unexpected clamped stops: %+v", stops)
+	}
+	nanStops := buildColorStops([]GradientStop{
+		{Offset: math.NaN(), Color: Color{R: 12, G: 180, B: 45, A: 1}, Opacity: 1},
+	}, Color{})
+	if len(nanStops) < 2 || nanStops[1].G != 180 || nanStops[1].R != 12 || nanStops[1].B != 45 {
+		t.Fatalf("single-stop gradient corrupted RGB channels: %+v", nanStops)
+	}
+
+	// 2. SVG 1.1 §7.8 preserveAspectRatio validation.
+	if par := parsePreserveAspectRatio("defer xMinYMax slice"); par.Align != "xMinYMax" || !par.Slice {
+		t.Fatalf("unexpected valid preserveAspectRatio: %+v", par)
+	}
+	if par := parsePreserveAspectRatio("none slice"); par.Align != "none" || par.Slice {
+		t.Fatalf("expected 'none slice' to keep Slice=false, got %+v", par)
+	}
+	for _, invalid := range []string{"xMinYMin bogus", "xMidYMid slice extra", "defer"} {
+		if par := parsePreserveAspectRatio(invalid); par.Align != defaultAspectAlign || par.Slice {
+			t.Errorf("parsePreserveAspectRatio(%q) = %+v, want default xMidYMid meet", invalid, par)
+		}
+	}
+
+	// 3. Built-in non-UTF8 PDF font encodes € and ä via CP-1252 in <text> and <textPath>
+	// (including whitespace collapsing in <textPath>), while custom UTF-8 font keeps UTF-8.
+	svgText := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60">
+  <defs><path id="tp" d="M 10 45 L 190 45"/></defs>
+  <text x="10" y="20">100 € — März</text>
+  <text><textPath href="#tp">
+    €
+    ä
+  </textPath></text>
+</svg>`
+	doc, err := ParseString(svgText, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString failed: %v", err)
+	}
+	corePDF := newTestPDF()
+	if rErr := RenderToBox(t.Context(), corePDF, doc, 0, 0, 200, 60, Options{
+		DefaultFont: FontSelection{Family: "Helvetica"},
+	}); rErr != nil {
+		t.Fatalf("RenderToBox(core font) failed: %v", rErr)
+	}
+	var coreBuf bytes.Buffer
+	if oErr := corePDF.Output(&coreBuf); oErr != nil {
+		t.Fatalf("corePDF.Output failed: %v", oErr)
+	}
+	coreBytes := coreBuf.Bytes()
+	if bytes.Contains(coreBytes, []byte("\xe2\x82\xac")) {
+		t.Fatal("built-in core font emitted raw multi-byte UTF-8 for '€' instead of CP-1252 0x80")
+	}
+	if !bytes.Contains(coreBytes, []byte("100 \x80 \x97 M\xe4rz")) {
+		t.Fatal("expected CP-1252 encoded '100 € — März' in core-font SVG stream")
+	}
+
+	utf8PDF := newTestPDF()
+	utf8PDF.AddUTF8FontFromBytes("GoRegular", "", goregular.TTF)
+	if rErr := RenderToBox(t.Context(), utf8PDF, doc, 0, 0, 200, 60, Options{
+		DefaultFont: FontSelection{Family: "GoRegular"},
+	}); rErr != nil {
+		t.Fatalf("RenderToBox(UTF-8 font) failed: %v", rErr)
+	}
+	var utf8Buf bytes.Buffer
+	if oErr := utf8PDF.Output(&utf8Buf); oErr != nil {
+		t.Fatalf("utf8PDF.Output failed: %v", oErr)
+	}
+	if utf8Buf.Len() == 0 {
+		t.Fatal("expected non-empty UTF-8 SVG PDF output")
 	}
 }

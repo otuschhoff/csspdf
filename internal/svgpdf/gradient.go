@@ -94,10 +94,17 @@ func buildColorStops(stops []GradientStop, currentColor Color) []gofpdf.ColorSto
 	clamped := slices.Clone(stops)
 	maxOffset := 0.0
 	for i := range clamped {
-		if clamped[i].Offset < maxOffset {
+		off := clamped[i].Offset
+		if math.IsNaN(off) || off < 0 {
+			off = 0
+		} else if off > 1 {
+			off = 1
+		}
+		if off < maxOffset {
 			clamped[i].Offset = maxOffset
 		} else {
-			maxOffset = clamped[i].Offset
+			clamped[i].Offset = off
+			maxOffset = off
 		}
 	}
 	out := make([]gofpdf.ColorStop, 0, len(clamped)+2)
@@ -114,7 +121,7 @@ func buildColorStops(stops []GradientStop, currentColor Color) []gofpdf.ColorSto
 		out = append(out, gofpdf.ColorStop{Position: 1, R: int(last.R), G: int(last.G), B: int(last.B)})
 	}
 	if len(out) == 1 {
-		out = append(out, gofpdf.ColorStop{Position: 1, R: out[0].R, G: out[0].R, B: out[0].B})
+		out = append(out, gofpdf.ColorStop{Position: 1, R: out[0].R, G: out[0].G, B: out[0].B})
 	}
 	return out
 }

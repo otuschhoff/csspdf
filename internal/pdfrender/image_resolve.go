@@ -41,6 +41,32 @@ func resolveImageElement(node PDFElementNode, fallbackWidth float64, searchDirs 
 	return path, width, height, htmlLengthToFloat(node, "marginTop", "margin-top"), htmlLengthToFloat(node, "marginBottom", "margin-bottom"), nil
 }
 
+func resolveIntrinsicImageDimensions(node PDFElementNode, intrinsicW, intrinsicH, availableWidth float64) (float64, float64) {
+	explicitW := htmlLengthToFloat(node, "width")
+	explicitH := htmlLengthToFloat(node, "height")
+	aspect := intrinsicW / intrinsicH
+	var width, height float64
+	switch {
+	case explicitW > 0 && explicitH > 0:
+		width, height = explicitW, explicitH
+	case explicitW > 0:
+		width, height = explicitW, explicitW/aspect
+	case explicitH > 0:
+		width, height = explicitH*aspect, explicitH
+	default:
+		width, height = intrinsicW, intrinsicH
+		if availableWidth > 0 && width > availableWidth {
+			width = availableWidth
+			height = width / aspect
+		}
+	}
+	return clampDimensionsProportional(
+		width, height,
+		htmlLengthToFloat(node, "maxWidth", "max-width"),
+		htmlLengthToFloat(node, "maxHeight", "max-height"),
+	)
+}
+
 func clampDimensionsProportional(width, height, maxW, maxH float64) (float64, float64) {
 	if width <= 0 || height <= 0 {
 		return width, height

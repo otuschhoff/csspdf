@@ -14,13 +14,24 @@ import (
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
 )
 
+const (
+	payloadKeySource = "Source"
+	payloadKeyI18n   = "i18n"
+	payloadKeyLocale = "locale"
+	payloadKeyPage   = "page"
+)
+
 type transformContext struct {
-	Layout *pdfrender.LayoutPDF
-	Source map[string]any
-	Page   int
-	Total  int
-	Input  RenderInput
-	Limits RenderLimits
+	Layout            *pdfrender.LayoutPDF
+	Source            map[string]any
+	Page              int
+	Total             int
+	Input             RenderInput
+	Limits            RenderLimits
+	cachedPageValid   bool
+	cachedPageState   pdfrender.PageStateSnapshot
+	cachedRawPageMap  map[string]any
+	cachedNormPageMap map[string]any
 }
 
 func transformSectionPayload(ctx context.Context, section Section, tctx *transformContext) (map[string]any, error) {
@@ -35,9 +46,9 @@ func transformSectionPayload(ctx context.Context, section Section, tctx *transfo
 func transformGenericSection(ctx context.Context, section Section, tctx *transformContext) (map[string]any, error) {
 	payload := make(map[string]any, 6)
 	if section.Payload.IncludeSource {
-		payload["Source"] = tctx.Source
+		payload[payloadKeySource] = tctx.Source
 	}
-	payload["page"] = buildImplicitPagePayload(tctx)
+	payload[payloadKeyPage] = buildImplicitPagePayload(tctx, sectionMutatesRootKey(section, payloadKeyPage))
 	for path, value := range section.Payload.Static {
 		setNestedValue(payload, path, value)
 	}
@@ -50,16 +61,31 @@ func transformGenericSection(ctx context.Context, section Section, tctx *transfo
 	}
 
 	locale := resolvePayloadLocale(section.Payload.LocalePath, tctx)
-	payload["locale"] = locale
+	payload[payloadKeyLocale] = locale
 
 	if tctx.Layout != nil && tctx.Layout.I18n != nil {
 		i18nData, i18nErr := buildSectionI18nPayload(ctx, section, tctx, payload, locale)
 		if i18nErr != nil {
 			return nil, i18nErr
 		}
-		payload["i18n"] = i18nData
+		payload[payloadKeyI18n] = i18nData
 	}
 	return payload, nil
+}
+
+func sectionMutatesRootKey(section Section, rootKey string) bool {
+	prefix := rootKey + "."
+	for path := range section.Payload.Static {
+		if path == rootKey || strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	for path := range section.Payload.Runtime {
+		if path == rootKey || strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func buildSectionI18nPayload(ctx context.Context, section Section, tctx *transformContext, payload map[string]any, locale string) (map[string]any, error) {
@@ -74,7 +100,7 @@ func buildSectionI18nPayload(ctx context.Context, section Section, tctx *transfo
 	}
 	funcs := buildFuncMap(&tctx.Input, strings.TrimSpace(tctx.Input.DefaultLocale), locale)
 	rendered, err := renderI18nTemplateNodeWithOptions(ctx, i18nData, funcs, map[string]any{
-		"Source": tctx.Source, "Payload": macroPayload, "locale": locale,
+		payloadKeySource: tctx.Source, "Payload": macroPayload, payloadKeyLocale: locale,
 	}, tctx.Limits.TemplateOutputBytes)
 	if err != nil {
 		return nil, &DiagnosticError{Code: diagnosticCode(err, DiagnosticTemplate), Stage: "i18n-template", Section: section.Template, Err: fmt.Errorf("%w: %w", errI18nMacroExpansion, err)}
@@ -86,9 +112,21 @@ func buildSectionI18nPayload(ctx context.Context, section Section, tctx *transfo
 	return renderedMap, nil
 }
 
-func buildImplicitPagePayload(ctx *transformContext) map[string]any {
+func buildImplicitPagePayload(ctx *transformContext, mutable bool) map[string]any {
 	if ctx.Layout != nil {
-		return ctx.Layout.PageTemplateData(ctx.Page, ctx.Total)
+		if mutable {
+			return ctx.Layout.PageTemplateData(ctx.Page, ctx.Total)
+		}
+		state := ctx.Layout.PageTemplateState(ctx.Page, ctx.Total)
+		if ctx.cachedPageValid && ctx.cachedPageState == state && ctx.cachedRawPageMap != nil {
+			return ctx.cachedRawPageMap
+		}
+		raw := ctx.Layout.PageTemplateData(ctx.Page, ctx.Total)
+		ctx.cachedPageValid = true
+		ctx.cachedPageState = state
+		ctx.cachedRawPageMap = raw
+		ctx.cachedNormPageMap = nil
+		return raw
 	}
 	orientation := strings.ToLower(strings.TrimSpace(ctx.Input.PageOrientation))
 	if orientation == "" {
@@ -100,6 +138,67 @@ func buildImplicitPagePayload(ctx *transformContext) map[string]any {
 		"marginRight": 0.0, "marginTop": 0.0, "marginBottom": 0.0, "contentX": 0.0,
 		"contentY": 0.0, "contentWidth": 0.0, "contentHeight": 0.0, "contentBottom": 0.0,
 	}
+}
+
+func (ctx *transformContext) normalizePayload(payload map[string]any, section Section) (map[string]any, error) {
+	if ctx == nil || ctx.Layout == nil || sectionMutatesRootKey(section, payloadKeyPage) || !ctx.cachedPageValid {
+		return normalizeSectionPayload(payload)
+	}
+	if ctx.cachedNormPageMap == nil {
+		normPage, err := normalizePageSnapshot(ctx.cachedPageState)
+		if err != nil {
+			return nil, err
+		}
+		ctx.cachedNormPageMap = normPage
+	}
+	out := make(map[string]any, len(payload))
+	for key, val := range payload {
+		switch key {
+		case payloadKeyPage:
+			out[key] = ctx.cachedNormPageMap
+		case payloadKeySource, payloadKeyI18n, payloadKeyLocale:
+			out[key] = val
+		default:
+			norm, err := normalizeJSONValue(val)
+			if err != nil {
+				return nil, err
+			}
+			out[key] = norm
+		}
+	}
+	return out, nil
+}
+
+const pagePayloadFieldCount = 14
+
+func normalizePageSnapshot(s pdfrender.PageStateSnapshot) (map[string]any, error) {
+	out := make(map[string]any, pagePayloadFieldCount)
+	out["pageNumber"] = jsonNumInt(s.PageNumber)
+	out["pageNumberTotal"] = jsonNumInt(s.PageNumberTotal)
+	out["orientation"] = s.Orientation
+	for _, entry := range [...]struct {
+		key string
+		val float64
+	}{
+		{"width", s.Width},
+		{"height", s.Height},
+		{"marginLeft", s.MarginLeft},
+		{"marginRight", s.MarginRight},
+		{"marginTop", s.MarginTop},
+		{"marginBottom", s.MarginBottom},
+		{"contentX", s.ContentX},
+		{"contentY", s.ContentY},
+		{"contentWidth", s.ContentWidth},
+		{"contentHeight", s.ContentHeight},
+		{"contentBottom", s.ContentBottom},
+	} {
+		num, err := jsonNumberFloat(entry.val)
+		if err != nil {
+			return nil, err
+		}
+		out[entry.key] = num
+	}
+	return out, nil
 }
 
 func renderI18nTemplateNodeWithOptions(ctx context.Context, node any, funcs htmltmpl.FuncMap, data any, maxBytes int64) (any, error) {

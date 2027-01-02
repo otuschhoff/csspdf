@@ -195,7 +195,7 @@ func applyPreparedRule(root *html.Node, rule preparedCSSRule, inlineAttrs map[*h
 			if _, exists := nodeInline[attr.name]; exists {
 				continue
 			}
-			SetOrReplaceAttr(node, attr.name, attr.value)
+			setCSSAttributeOnNode(node, attr.name, attr.value, nodeInline)
 		}
 	}
 }
@@ -262,8 +262,46 @@ func applyNodeInlineStyle(node *html.Node, rawStyle string, nodeInline map[strin
 		if _, exists := nodeInline[attrName]; exists {
 			continue
 		}
-		SetOrReplaceAttr(node, attrName, attrValue)
+		setCSSAttributeOnNode(node, attrName, attrValue, nodeInline)
 	}
+}
+
+// setCSSAttributeOnNode writes a CSS-origin attribute onto node and clears any
+// earlier CSS-origin longhand attributes superseded by a shorthand (padding,
+// margin, or border) per W3C CSS Cascading and Inheritance Level 4 §7.2,
+// preserving attributes explicitly declared directly in HTML (nodeInline).
+func setCSSAttributeOnNode(node *html.Node, attrName, attrValue string, nodeInline map[string]struct{}) {
+	switch attrName {
+	case cssPropPadding:
+		removeNonInlineAttrs(node, nodeInline, "padding-top", "padding-right", "padding-bottom", "padding-left")
+	case cssPropMargin:
+		removeNonInlineAttrs(node, nodeInline, cssPropMarginTop, cssPropMarginRight, cssPropMarginBottom, cssPropMarginLeft)
+	case "border":
+		removeNonInlineAttrs(node, nodeInline, "border-width", "border-style", "border-color", "border-top", "border-right", "border-bottom", "border-left")
+	}
+	SetOrReplaceAttr(node, attrName, attrValue)
+}
+
+func removeNonInlineAttrs(node *html.Node, nodeInline map[string]struct{}, keys ...string) {
+	if node == nil || len(node.Attr) == 0 {
+		return
+	}
+	out := node.Attr[:0]
+	for _, a := range node.Attr {
+		drop := false
+		for _, k := range keys {
+			if a.Key == k {
+				if _, isHTMLInline := nodeInline[k]; !isHTMLInline {
+					drop = true
+				}
+				break
+			}
+		}
+		if !drop {
+			out = append(out, a)
+		}
+	}
+	node.Attr = out
 }
 
 // ApplyCSSDeclaration maps a single CSS declaration to an HTML attribute on
@@ -323,7 +361,7 @@ func lookupCSSAttributeMapping(property string) (cssAttributeMapping, bool) {
 	case "top", "right", "bottom", "left", "width", "height", "max-width", "max-height", "fill",
 		"border", "border-width", "border-style", "border-color", "border-spacing",
 		"border-top", "border-right", "border-bottom", "border-left", "border-radius",
-		"padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+		cssPropPadding, "padding-top", "padding-right", "padding-bottom", "padding-left",
 		"font-size", "font-style", "line-height", "letter-spacing", "background-color",
 		cssPropMargin, cssPropMarginTop, cssPropMarginRight, cssPropMarginBottom, cssPropMarginLeft,
 		"gap", "row-height-min":

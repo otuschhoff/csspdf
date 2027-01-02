@@ -12,6 +12,7 @@ const UnsupportedCSSPropertyCode = "CSS001"
 const (
 	cssPropDisplay      = "display"
 	cssPropFontWeight   = "font-weight"
+	cssPropPadding      = "padding"
 	cssPropMargin       = "margin"
 	cssPropMarginTop    = "margin-top"
 	cssPropMarginRight  = "margin-right"
@@ -70,7 +71,7 @@ func SupportedCSSProperties() []string {
 		cssPropMarginTop,
 		"max-height",
 		"max-width",
-		"padding",
+		cssPropPadding,
 		"padding-bottom",
 		"padding-left",
 		"padding-right",

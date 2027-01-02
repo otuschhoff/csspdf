@@ -72,10 +72,16 @@ page fails instead of looping or overflowing.
   centering/right-alignment), and stylesheet + HTML5 inline `style="..."`
   declarations cascade in W3C CSS Cascade Level 4 §6.1–6.2 origin and
   `!important` order (normal stylesheet < normal inline `style` < `!important`
-  stylesheet < `!important` inline `style`, while skipping `<svg>` subtrees,
-  which apply SVG-native `style="..."` cascade rules). Explicit `0` offsets (`top: 0`,
-  `left: 0`, `right: 0`) on `position: absolute` elements anchor to the page
-  edge rather than falling back to the flow cursor. Elements with `display: none`
+  stylesheet < `!important` inline `style`, with CSS shorthands `padding`,
+  `margin`, and `border` resetting earlier CSS-origin longhands while skipping
+  `<svg>` subtrees, which apply SVG-native `style="..."` cascade rules).
+  Headings (`<h1>`–`<h3>`), lists (`<ul>`, `<ol>`, `<li>`), and `<div>` blocks
+  all honor `padding` and per-side `padding-*`. Explicit `0` offsets (`top: 0`,
+  `bottom: 0`, `left: 0`, `right: 0`) and `bottom: <length>` on
+  `position: absolute` elements anchor accurately to the page edges rather than
+  falling back to the flow cursor. Replaced `<img>` elements preserve intrinsic
+  pixel aspect ratios when `width` and/or `height` is omitted. Elements with
+  `display: none`
   are excluded from document flow, flex containers, running headers/footers, and
   keep-with-next lookahead with zero height and zero margins.
 - **Typography**: `line-height` accepts unitless multipliers, percentages, and

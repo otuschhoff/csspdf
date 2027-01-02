@@ -158,7 +158,7 @@ func TestMarginShorthandAutoCenteringPaddingShorthandAndMaxSize(t *testing.T) {
 	div.SetAttribute("width", "100pt")
 	div.SetAttribute("maxWidth", "80pt")
 
-	spacing := divElementSpacing(div)
+	spacing := elementSpacingFor(div, PDFTextStyle{})
 	if spacing.marginTop != 10 || spacing.marginBottom != 14 || !spacing.marginLeftAuto || !spacing.marginRightAuto {
 		t.Fatalf("unexpected margin shorthand parsing: %+v", spacing)
 	}
@@ -724,5 +724,84 @@ func TestObliqueNumericWeightsTableHeaderWeightOverrideAndSVGCoreFont(t *testing
 	}
 	if sel, ok := coreSVGResolver("UnknownCustomFont", "400", "normal"); !ok || sel.Family != "Helvetica" || sel.Style != "" {
 		t.Fatalf("coreSVGResolver(UnknownCustomFont) = %+v, %v; want Helvetica/''", sel, ok)
+	}
+}
+
+func TestHeadingListPaddingIntrinsicImgAspectAndAbsoluteBottom(t *testing.T) {
+	// 1. Headings (h1, h2, h3) and lists (ul, ol, li) honor padding.
+	h1 := pdfdom.NewElemH1()
+	h1.SetAttribute("padding", "6pt 10pt")
+	spH1 := elementSpacingFor(h1, PDFTextStyle{FontSize: 20})
+	if spH1.paddingTop != 6 || spH1.paddingRight != 10 || spH1.paddingBottom != 6 || spH1.paddingLeft != 10 || spH1.marginTop <= 0 {
+		t.Fatalf("unexpected h1 spacing with padding: %+v", spH1)
+	}
+	h2 := pdfdom.NewElemH2()
+	h2.SetAttribute("padding-bottom", "8pt")
+	if spH2 := elementSpacingFor(h2, PDFTextStyle{FontSize: 16}); spH2.paddingBottom != 8 {
+		t.Fatalf("unexpected h2 paddingBottom: %+v", spH2)
+	}
+	ul := pdfdom.NewElemUl()
+	ul.SetAttribute("padding-left", "14pt")
+	if spUL := elementSpacingFor(ul, PDFTextStyle{FontSize: 10}); spUL.paddingLeft != 14 {
+		t.Fatalf("unexpected ul paddingLeft: %+v", spUL)
+	}
+
+	// 2. Intrinsic <img> aspect ratio when width and/or height is omitted.
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	engine := NewPDFTextEngine(pdf, nil)
+	engine.SetImageLoader(func(name string) (ImageResource, error) {
+		return ImageResource{
+			Name:            "confined:" + name,
+			Type:            "PNG",
+			IntrinsicWidth:  40,
+			IntrinsicHeight: 10,
+		}, nil
+	})
+
+	imgWOnly := pdfdom.NewElemImg()
+	imgWOnly.SetAttribute("src", "banner.png")
+	imgWOnly.SetAttribute("width", "120pt")
+	mW, err := engine.MeasureInBox(imgWOnly, &PDFTextBox{X: 0, Y: 0, Width: 400})
+	if err != nil || math.Abs(mW.Width-120) > 1e-4 || math.Abs(mW.Height-30) > 1e-4 {
+		t.Fatalf("width-only <img> metrics = %+v, err=%v; want 120x30", mW, err)
+	}
+
+	imgHOnly := pdfdom.NewElemImg()
+	imgHOnly.SetAttribute("src", "banner.png")
+	imgHOnly.SetAttribute("height", "25pt")
+	mH, err := engine.MeasureInBox(imgHOnly, &PDFTextBox{X: 0, Y: 0, Width: 400})
+	if err != nil || math.Abs(mH.Width-100) > 1e-4 || math.Abs(mH.Height-25) > 1e-4 {
+		t.Fatalf("height-only <img> metrics = %+v, err=%v; want 100x25", mH, err)
+	}
+
+	imgAuto := pdfdom.NewElemImg()
+	imgAuto.SetAttribute("src", "banner.png")
+	mAuto, err := engine.MeasureInBox(imgAuto, &PDFTextBox{X: 0, Y: 0, Width: 20})
+	if err != nil || math.Abs(mAuto.Width-20) > 1e-4 || math.Abs(mAuto.Height-5) > 1e-4 {
+		t.Fatalf("intrinsic clamped <img> metrics = %+v, err=%v; want 20x5", mAuto, err)
+	}
+
+	// 3. CSS position: absolute; bottom: <length> anchors from page bottom when top is unset.
+	bottomDiv := textDiv(t, "Bottom badge")
+	bottomDiv.SetAttribute("position", "absolute")
+	bottomDiv.SetAttribute("bottom", "20pt")
+	bottomDiv.SetAttribute("left", "30pt")
+	if gotY := resolveAbsoluteBottomY(bottomDiv, 100, 15, 800); math.Abs(gotY-765) > 1e-4 {
+		t.Fatalf("resolveAbsoluteBottomY(bottom=20, h=15, pageH=800) = %v, want 765", gotY)
+	}
+	bottomDiv.SetAttribute("top", "12pt")
+	if gotY := resolveAbsoluteBottomY(bottomDiv, 12, 15, 800); gotY != 12 {
+		t.Fatalf("resolveAbsoluteBottomY with top set = %v, want 12", gotY)
+	}
+
+	flowLayout := newFlowTestLayout(t)
+	absBottom := textDiv(t, "ABS_BOTTOM_BADGE")
+	absBottom.SetAttribute("position", "absolute")
+	absBottom.SetAttribute("bottom", "0")
+	absBottom.SetAttribute("left", "40pt")
+	absBottom.SetAttribute("width", "120pt")
+	if fErr := RenderDocTemplateFlow(t.Context(), flowLayout, []pdfdom.PDFElementNode{absBottom}); fErr != nil {
+		t.Fatalf("RenderDocTemplateFlow(position:absolute; bottom:0) failed: %v", fErr)
 	}
 }

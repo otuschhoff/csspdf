@@ -171,7 +171,7 @@ func normalizeSectionPayload(payload map[string]any) (map[string]any, error) {
 	out := make(map[string]any, len(payload))
 	for key, val := range payload {
 		switch key {
-		case "Source", "i18n", "locale":
+		case payloadKeySource, payloadKeyI18n, payloadKeyLocale:
 			out[key] = val
 		default:
 			norm, err := normalizeJSONValue(val)
@@ -245,6 +245,10 @@ func normalizeJSONValue(value any) (any, error) {
 		}
 		return marshalDecodeJSONValue(value)
 	}
+}
+
+func jsonNumInt(v int) json.Number {
+	return json.Number(strconv.Itoa(v))
 }
 
 func normalizeIntegerJSONNumber(value any) (json.Number, bool) {

@@ -397,7 +397,7 @@ func applyMarginBoxSpacingAndBorder(rule *PageMarginBoxRule, prop, val string) {
 		rule.BorderTop = val
 	case "border-bottom":
 		rule.BorderBottom = val
-	case "padding":
+	case cssPropPadding:
 		applyMarginBoxPaddingShorthand(rule, val)
 	case "padding-top":
 		if v, ok := ParseLengthValue(val); ok && v >= 0 {

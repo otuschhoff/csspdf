@@ -293,6 +293,7 @@ func (state *docFlowState) prepareFlowPlacement(ctx context.Context, node pdfdom
 		if err != nil {
 			return flowPlacement{skip: true}, state.layout.recoverableRenderError(measureErrMsg, err)
 		}
+		yPos = resolveAbsoluteBottomY(node, yPos, measured.Height, state.layout.pageHeight)
 		return flowPlacement{x: xPos, y: yPos, width: width, absolute: true, measured: measured}, nil
 	}
 	contentTop := state.currentY + interElementSpacing(state.pendingBottomMargin, topMargin, collapseMargins)
@@ -346,6 +347,7 @@ func (state *docFlowState) renderTable(ctx context.Context, node *pdfdom.ElemTab
 	if err != nil {
 		return fmt.Errorf("failed to measure absolute table: %w", err)
 	}
+	yPos = resolveAbsoluteBottomY(node, yPos, tableHeight, state.layout.pageHeight)
 	if err := validateAbsoluteElementBounds("table", xPos, yPos, width, tableHeight, state.layout.pageWidth, state.layout.pageHeight); err != nil {
 		return err
 	}

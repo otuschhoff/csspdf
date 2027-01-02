@@ -116,21 +116,17 @@ type elementSpacing struct {
 }
 
 func elementSpacingFor(node PDFElementNode, style PDFTextStyle) elementSpacing {
-	switch node.ElementType() {
-	case "div", "header", "footer":
-		return divElementSpacing(node)
-	case "h1":
-		s := parseBlockMargins(node)
+	s := parseBlockMargins(node)
+	if node.ElementType() == "h1" {
 		if !hasAnyAttribute(node, "margin", "marginTop", "margin-top") {
 			s.marginTop = style.FontSize * headingDefaultMarginRatio
 		}
 		if !hasAnyAttribute(node, "margin", "marginBottom", "margin-bottom") {
 			s.marginBottom = style.FontSize * headingDefaultMarginRatio
 		}
-		return s
-	default:
-		return parseBlockMargins(node)
 	}
+	s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft = parsePaddingBox(node)
+	return s
 }
 
 func parseBlockMargins(node PDFElementNode) elementSpacing {
@@ -236,12 +232,6 @@ func applyNonNegativeSideLength(node PDFElementNode, camel, kebab string, dst *f
 			return
 		}
 	}
-}
-
-func divElementSpacing(node PDFElementNode) elementSpacing {
-	spacing := parseBlockMargins(node)
-	spacing.paddingTop, spacing.paddingRight, spacing.paddingBottom, spacing.paddingLeft = parsePaddingBox(node)
-	return spacing
 }
 
 func (spacing elementSpacing) inset(box PDFTextBox) PDFTextBox {

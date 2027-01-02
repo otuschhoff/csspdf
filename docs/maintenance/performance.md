@@ -60,7 +60,9 @@ preallocation in `DefaultTemplateFuncMapWithContext`). CSS `@page` rules,
 margin boxes, declarations, and selectors are parsed in a single pass per
 render (`CSSBundle`) and reused across main sections and page-number overlays.
 In-memory `map[string]any` `SourceData` payloads normalize directly without
-round-tripping through `json.Marshal`/`json.Decoder`. Static `i18n` translation
+round-tripping through `json.Marshal`/`json.Decoder`, and implicit `page`
+section metadata is memoized across consecutive sections on the same page via
+`PageTemplateState`. Static `i18n` translation
 maps are built once per `*I18n` instance (`ReadOnlyTemplateData`), font files
 are validated and preloaded into memory once during `CompileAssets`, per-render
 image loading memoizes decoded `ImageResource` metadata across repeated

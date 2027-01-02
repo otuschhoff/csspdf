@@ -36,7 +36,7 @@ func isASCIIIdentCont(b byte) bool {
 
 func isReservedPayloadRoot(root string) bool {
 	switch root {
-	case "Payload", "Source", "i18n", "locale", "page":
+	case "Payload", payloadKeySource, payloadKeyI18n, payloadKeyLocale, payloadKeyPage:
 		return true
 	default:
 		return false

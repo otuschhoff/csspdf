@@ -93,11 +93,14 @@ func (l Limits) withDefaults() Limits {
 	return l
 }
 
-// ImageResource holds decoded image bytes for an <image> inside an <svg>.
+// ImageResource holds decoded image bytes and optional pre-validated pixel
+// dimensions for an <image> inside an <svg>.
 type ImageResource struct {
-	Name string
-	Type string // "PNG", "JPG", or "GIF"
-	Data []byte
+	Name   string
+	Type   string // "PNG", "JPG", or "GIF"
+	Data   []byte
+	Width  int
+	Height int
 }
 
 // ImageLoader resolves a relative/confined <image href="..."> inside an <svg>.

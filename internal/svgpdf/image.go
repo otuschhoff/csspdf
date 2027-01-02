@@ -81,10 +81,16 @@ func (r *renderer) resolveImageResource(href string) (ImageResource, image.Confi
 	if err != nil || !ok {
 		return ImageResource{}, image.Config{}, false, err
 	}
-	cfg, _, decErr := image.DecodeConfig(bytes.NewReader(res.Data))
-	if decErr != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-		r.warnf("svg <image> could not decode dimensions for %q", res.Name)
-		return ImageResource{}, image.Config{}, false, nil //nolint:nilerr // undecodable SVG <image> warns and is skipped without aborting the document
+	var cfg image.Config
+	if res.Width > 0 && res.Height > 0 {
+		cfg = image.Config{Width: res.Width, Height: res.Height}
+	} else {
+		var decErr error
+		cfg, _, decErr = image.DecodeConfig(bytes.NewReader(res.Data))
+		if decErr != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+			r.warnf("svg <image> could not decode dimensions for %q", res.Name)
+			return ImageResource{}, image.Config{}, false, nil //nolint:nilerr // undecodable SVG <image> warns and is skipped without aborting the document
+		}
 	}
 	if err := checkImagePixelBudget(cfg, res.Name, r.limits.MaxImagePixels); err != nil {
 		return ImageResource{}, image.Config{}, false, err

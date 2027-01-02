@@ -23,9 +23,11 @@ type FontRegistration struct {
 }
 
 type ImageResource struct {
-	Name string
-	Type string
-	Data []byte
+	Name            string
+	Type            string
+	Data            []byte
+	IntrinsicWidth  int
+	IntrinsicHeight int
 }
 
 type ImageLoader func(name string) (ImageResource, error)
