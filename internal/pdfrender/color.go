@@ -1,6 +1,10 @@
 package pdfrender
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/otuschhoff/csspdf/internal/svgpdf"
+)
 
 const (
 	hexShortLen    = 3
@@ -8,35 +12,39 @@ const (
 	hexNibbleScale = 17
 )
 
-// hexToRGB parses a CSS hex or named color string and returns r, g, b in [0,255].
-func hexToRGB(hex string) (int, int, int) {
-	hex = strings.ToLower(strings.TrimSpace(hex))
-	if hex == "" {
+// hexToRGB parses a CSS hex (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb()/rgba(),
+// or standard CSS/SVG named color string and returns r, g, b in [0,255].
+func hexToRGB(raw string) (int, int, int) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
 		return 0, 0, 0
 	}
-	if value, ok := tableNamedColors[hex]; ok {
-		return value.red, value.green, value.blue
-	}
-	if hex[0] == '#' {
-		hex = hex[1:]
-	}
-	if len(hex) == hexShortLen {
-		red, okRed := tableHexNibble(hex[0])
-		green, okGreen := tableHexNibble(hex[1])
-		blue, okBlue := tableHexNibble(hex[2])
-		if okRed && okGreen && okBlue {
-			return red * hexNibbleScale, green * hexNibbleScale, blue * hexNibbleScale
+	if trimmed[0] == '#' {
+		if r, g, b, ok := parseFastHexRGB(trimmed[1:]); ok {
+			return r, g, b
 		}
 	}
-	if len(hex) == hexFullLen {
-		red, okRed := tableHexByte(hex[0], hex[1])
-		green, okGreen := tableHexByte(hex[2], hex[3])
-		blue, okBlue := tableHexByte(hex[4], hex[5])
-		if okRed && okGreen && okBlue {
-			return red, green, blue
-		}
+	if parsed, ok := svgpdf.ParseColor(trimmed); ok {
+		return int(parsed.R), int(parsed.G), int(parsed.B)
 	}
 	return 0, 0, 0
+}
+
+func parseFastHexRGB(hex string) (int, int, int, bool) {
+	switch len(hex) {
+	case hexFullLen:
+		r, okR := tableHexByte(hex[0], hex[1])
+		g, okG := tableHexByte(hex[2], hex[3])
+		b, okB := tableHexByte(hex[4], hex[5])
+		return r, g, b, okR && okG && okB
+	case hexShortLen:
+		r, okR := tableHexNibble(hex[0])
+		g, okG := tableHexNibble(hex[1])
+		b, okB := tableHexNibble(hex[2])
+		return r * hexNibbleScale, g * hexNibbleScale, b * hexNibbleScale, okR && okG && okB
+	default:
+		return 0, 0, 0, false
+	}
 }
 
 func (tr *TableRenderer) tableColor(color string) (int, int, int) {
@@ -61,14 +69,8 @@ func tableHexNibble(value byte) (int, bool) {
 		return int(value - '0'), true
 	case value >= 'a' && value <= 'f':
 		return int(value-'a') + 10, true
+	case value >= 'A' && value <= 'F':
+		return int(value-'A') + 10, true
 	}
 	return 0, false
-}
-
-//nolint:gochecknoglobals // read-only CSS named color lookup table on hot rendering path
-var tableNamedColors = map[string]tableRGB{
-	"black": {0, 0, 0}, "white": {255, 255, 255}, "gray": {128, 128, 128}, "grey": {128, 128, 128},
-	"lightgray": {211, 211, 211}, "lightgrey": {211, 211, 211}, "darkgray": {169, 169, 169}, "darkgrey": {169, 169, 169},
-	"red": {255, 0, 0}, "green": {0, 128, 0}, "blue": {0, 0, 255},
-	"yellow": {255, 255, 0}, "orange": {255, 165, 0},
 }

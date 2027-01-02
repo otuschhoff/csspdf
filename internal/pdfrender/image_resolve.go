@@ -19,7 +19,7 @@ func resolveImageElement(node PDFElementNode, fallbackWidth float64, searchDirs 
 	var path string
 	if deferResolution {
 		path = strings.TrimSpace(source)
-	} else if path, ok = resolveImagePath(source, searchDirs); !ok {
+	} else if path, ok = ResolveImagePath(source, searchDirs); !ok {
 		return "", 0, 0, 0, 0, fmt.Errorf("image not found: %s", source)
 	}
 	width := htmlLengthToFloat(node, "width")
@@ -58,7 +58,9 @@ func clampDimensionsProportional(width, height, maxW, maxH float64) (float64, fl
 	return width, height
 }
 
-func resolveImagePath(source string, searchDirs []string) (string, bool) {
+// ResolveImagePath locates source in searchDirs and standard relative
+// fallback directories on the host filesystem.
+func ResolveImagePath(source string, searchDirs []string) (string, bool) {
 	trimmed := strings.TrimSpace(source)
 	if trimmed == "" {
 		return "", false

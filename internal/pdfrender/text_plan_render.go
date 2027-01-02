@@ -66,7 +66,7 @@ func (e *PDFTextEngine) drawPlanImage(plan *textPlan, shiftY float64) {
 		return
 	}
 	options := gofpdf.ImageOptions{ImageType: plan.imageType}
-	if len(plan.imageData) > 0 {
+	if len(plan.imageData) > 0 && e.pdf.GetImageInfo(plan.imagePath) == nil {
 		e.pdf.RegisterImageOptionsReader(plan.imagePath, options, bytes.NewReader(plan.imageData))
 	}
 	e.pdf.ImageOptions(plan.imagePath, plan.box.X, plan.box.Y+shiftY, plan.imageWidth, plan.imageHeight, false, options, 0, "")

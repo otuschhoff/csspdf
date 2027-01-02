@@ -108,7 +108,7 @@ func TestResolveImageElementAndSearchPaths(t *testing.T) {
 	if _, _, _, _, _, err := resolveImageElement(pdfdom.NewElemImg().SetAttribute("src", "missing.png"), 0, nil, true); err == nil {
 		t.Fatal("unsized image without fallback was accepted")
 	}
-	if _, ok := resolveImagePath("", nil); ok {
+	if _, ok := ResolveImagePath("", nil); ok {
 		t.Fatal("empty image path resolved")
 	}
 	if candidates := imagePathCandidates(filename, []string{"ignored"}); len(candidates) != 1 || candidates[0] != filename {

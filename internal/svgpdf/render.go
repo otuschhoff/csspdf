@@ -77,7 +77,6 @@ type renderer struct {
 	pageH         float64
 	unitScale     float64
 	useExpansions int
-	imageSeq      int
 	activeUseIDs  map[string]struct{}
 }
 
@@ -178,7 +177,7 @@ func (r *renderer) renderNode(node *Node, parentStyle *renderStyle, refW, refH f
 		if mask, exists := r.doc.Masks[maskID]; exists {
 			r.tpl.TransformBegin()
 			defer r.tpl.TransformEnd()
-			r.applyMask(mask, refW, refH)
+			r.applyMask(mask, node, refW, refH)
 		}
 	}
 
@@ -205,7 +204,7 @@ func (r *renderer) dispatchNode(node *Node, style *renderStyle, refW, refH float
 		return r.renderChildren(node.Children, style, refW, refH, depth+1)
 	case "svg":
 		return r.renderNestedSVG(node, style, refW, refH, depth+1)
-	case "use":
+	case svgTagUse:
 		return r.renderUse(node, style, refW, refH, depth+1)
 	case "image":
 		return r.renderImage(node, style, refW, refH)

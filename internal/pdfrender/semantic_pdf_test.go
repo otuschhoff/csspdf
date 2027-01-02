@@ -298,3 +298,44 @@ td.zero-left { padding-left: 0; }
 		t.Fatalf("expected %q to stay on 1 line when width > rawW + 2*cMargin, got %q", sample, wideLines)
 	}
 }
+
+func TestCSSColorFunctionsNamedColorsAndASCIIBitsetGlyphRegistry(t *testing.T) {
+	t.Parallel()
+
+	colorCases := []struct {
+		raw     string
+		r, g, b int
+	}{
+		{"#059669", 5, 150, 105},
+		{"#0F8", 0, 255, 136},
+		{"#059669cc", 5, 150, 105},
+		{"#0f8c", 0, 255, 136},
+		{"rgb(37, 99, 235)", 37, 99, 235},
+		{"rgba(220, 38, 38, 0.75)", 220, 38, 38},
+		{"rgb(100%, 50%, 0%)", 255, 128, 0},
+		{"navy", 0, 0, 128},
+		{"teal", 0, 128, 128},
+		{"crimson", 220, 20, 60},
+		{"rebeccapurple", 102, 51, 153},
+	}
+	for _, tc := range colorCases {
+		gotR, gotG, gotB := hexToRGB(tc.raw)
+		if gotR != tc.r || gotG != tc.g || gotB != tc.b {
+			t.Fatalf("hexToRGB(%q) = (%d,%d,%d), want (%d,%d,%d)", tc.raw, gotR, gotG, gotB, tc.r, tc.g, tc.b)
+		}
+	}
+
+	// Verify 128-bit ASCII bitset boundary runes (0, 63='?', 64='@', 127=DEL) + non-ASCII sorting.
+	var reg FontGlyphRegistry
+	reg.Record("Inter", "\x7f@?\x00€ä🚀")
+	got := reg.UsedGlyphs("Inter")
+	want := []rune{0, '?', '@', 0x7f, 'ä', '€', '🚀'}
+	if len(got) != len(want) {
+		t.Fatalf("UsedGlyphs len = %d (%v), want %v", len(got), got, want)
+	}
+	for idx := range want {
+		if got[idx] != want[idx] {
+			t.Fatalf("UsedGlyphs[%d] = %U, want %U", idx, got[idx], want[idx])
+		}
+	}
+}

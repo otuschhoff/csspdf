@@ -123,20 +123,51 @@ func parseViewBox(raw string) ViewBox {
 func parsePreserveAspectRatio(raw string) PreserveAspectRatio {
 	fields := strings.Fields(strings.TrimSpace(raw))
 	if len(fields) == 0 {
-		return PreserveAspectRatio{Align: "xMidYMid"}
+		return PreserveAspectRatio{Align: defaultAspectAlign}
 	}
 	idx := 0
-	if fields[0] == "defer" {
+	if strings.EqualFold(fields[0], "defer") {
 		idx = 1
 	}
 	if idx >= len(fields) {
-		return PreserveAspectRatio{Align: "xMidYMid"}
+		return PreserveAspectRatio{Align: defaultAspectAlign}
 	}
-	par := PreserveAspectRatio{Align: fields[idx]}
-	if idx+1 < len(fields) && strings.EqualFold(fields[idx+1], "slice") {
+	align, ok := canonicalPreserveAspectAlign(fields[idx])
+	if !ok {
+		return PreserveAspectRatio{Align: defaultAspectAlign}
+	}
+	par := PreserveAspectRatio{Align: align}
+	if align != svgValueNone && idx+1 < len(fields) && strings.EqualFold(fields[idx+1], "slice") {
 		par.Slice = true
 	}
 	return par
+}
+
+func canonicalPreserveAspectAlign(token string) (string, bool) {
+	switch strings.ToLower(token) {
+	case svgValueNone:
+		return svgValueNone, true
+	case "xminymin":
+		return "xMinYMin", true
+	case "xmidymin":
+		return "xMidYMin", true
+	case "xmaxymin":
+		return "xMaxYMin", true
+	case "xminymid":
+		return "xMinYMid", true
+	case "xmidymid":
+		return defaultAspectAlign, true
+	case "xmaxymid":
+		return "xMaxYMid", true
+	case "xminymax":
+		return "xMinYMax", true
+	case "xmidymax":
+		return "xMidYMax", true
+	case "xmaxymax":
+		return "xMaxYMax", true
+	default:
+		return "", false
+	}
 }
 
 // computeViewBoxTransform computes the affine transform mapping viewBox coords
@@ -151,7 +182,7 @@ func computeViewBoxTransform(vb ViewBox, par PreserveAspectRatio, targetW, targe
 		return IdentityMatrix()
 	}
 	var m Matrix
-	if strings.EqualFold(par.Align, "none") {
+	if strings.EqualFold(par.Align, svgValueNone) {
 		m = translateMatrix(-vb.MinX*sx, -vb.MinY*sy).Mul(scaleMatrix(sx, sy))
 	} else {
 		scale := math.Min(sx, sy)
@@ -172,17 +203,21 @@ func computeViewBoxTransform(vb ViewBox, par PreserveAspectRatio, targetW, targe
 }
 
 func aspectAlignFactors(align string) (float64, float64) {
-	ax, ay := 0.5, 0.5
+	canon, ok := canonicalPreserveAspectAlign(align)
+	if !ok || canon == svgValueNone {
+		return aspectCenterFactor, aspectCenterFactor
+	}
+	ax, ay := aspectCenterFactor, aspectCenterFactor
 	switch {
-	case strings.HasPrefix(align, "xMin"):
+	case strings.HasPrefix(canon, "xMin"):
 		ax = 0
-	case strings.HasPrefix(align, "xMax"):
+	case strings.HasPrefix(canon, "xMax"):
 		ax = 1
 	}
 	switch {
-	case strings.HasSuffix(align, "YMin"):
+	case strings.HasSuffix(canon, "YMin"):
 		ay = 0
-	case strings.HasSuffix(align, "YMax"):
+	case strings.HasSuffix(canon, "YMax"):
 		ay = 1
 	}
 	return ax, ay

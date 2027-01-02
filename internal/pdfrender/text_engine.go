@@ -56,7 +56,7 @@ type PDFTextEngine struct {
 	i18n            Translator
 	formatter       pdfdom.ValueFormatter
 	defaultStyle    PDFTextStyle
-	glyphs          *FontGlyphRegistry
+	glyphs          FontGlyphRegistry
 	imageSearchDirs []string
 	svgSeq          int
 	svgLimits       svgpdf.Limits
@@ -78,7 +78,6 @@ func NewPDFTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
 			Align:      TextAlignLeft,
 			LineHeight: defaultLineHeightRatio,
 		},
-		glyphs:      NewFontGlyphRegistry(),
 		svgDocCache: make(map[string]*svgpdf.Document),
 		svgTplCache: make(map[svgTemplateKey]gofpdf.Template),
 	}
@@ -125,7 +124,10 @@ func (e *PDFTextEngine) SetValueFormatter(formatter pdfdom.ValueFormatter) {
 }
 
 func (e *PDFTextEngine) GlyphRegistry() *FontGlyphRegistry {
-	return e.glyphs
+	if e == nil {
+		return nil
+	}
+	return &e.glyphs
 }
 
 func (e *PDFTextEngine) Measure(node PDFNode) (PDFTextMetrics, error) {

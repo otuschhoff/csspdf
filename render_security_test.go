@@ -362,3 +362,52 @@ func TestEmitArtifactContextRejectsCancellationBeforeOutput(t *testing.T) {
 func pageMargins(value float64) PageMargins {
 	return PageMargins{Top: value, Right: value, Bottom: value, Left: value}
 }
+
+type countingFileResolver struct {
+	inner ResourceResolver
+	reads int
+}
+
+func (r *countingFileResolver) ReadFile(ctx context.Context, name string, maxBytes int64) ([]byte, error) {
+	r.reads++
+	return r.inner.ReadFile(ctx, name, maxBytes)
+}
+
+func (r *countingFileResolver) ReadDir(ctx context.Context, name string) ([]os.DirEntry, error) {
+	return r.inner.ReadDir(ctx, name)
+}
+
+func TestTrustedModeEnforcesImageBytesAndPixelsAndMemoizesRepeatedImages(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	imgPath := filepath.Join(dir, "logo.png")
+	writeFile(t, imgPath, encoded.String())
+
+	// 1. Default trusted mode (ResourceResolver == nil) must enforce ImageBytes and ImagePixels.
+	assets := minimalAssets()
+	assets.HTML = `{{define "doc"}}<img src="` + filepath.ToSlash(imgPath) + `" width="10" height="10">{{end}}{{define "page-number"}}<div>x</div>{{end}}`
+
+	_, err := RenderToBytes(RenderInput{Assets: assets, Limits: RenderLimits{ImageBytes: 8}})
+	if _, ok := errors.AsType[*LimitError](err); !ok {
+		t.Fatalf("expected *LimitError for trusted-mode ImageBytes breach, got %T: %v", err, err)
+	}
+
+	_, err = RenderToBytes(RenderInput{Assets: assets, Limits: RenderLimits{ImagePixels: 3}})
+	assertBudgetStage(t, err, "decoded image pixels")
+
+	// 2. Repeated <img> and <svg><image> references in one document read & decode only once.
+	counting := &countingFileResolver{inner: ConfinedFileResolver{Root: dir}}
+	repeated := minimalAssets()
+	repeated.HTML = `{{define "doc"}}<img src="logo.png" width="10" height="10"><img src="logo.png" width="12" height="12"><svg width="20pt" height="20pt" viewBox="0 0 20 20"><image href="logo.png" width="20" height="20"/></svg>{{end}}{{define "page-number"}}<div>x</div>{{end}}`
+	if _, rErr := RenderToBytes(RenderInput{Assets: repeated, ResourceResolver: counting}); rErr != nil {
+		t.Fatalf("RenderToBytes(repeated logo) failed: %v", rErr)
+	}
+	if counting.reads != 1 {
+		t.Fatalf("expected per-render image memoization to read logo.png once, got %d reads", counting.reads)
+	}
+}

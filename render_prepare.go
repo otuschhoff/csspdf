@@ -155,7 +155,7 @@ func newRenderLayout(ctx context.Context, input *RenderInput, limits RenderLimit
 	}
 	layout, err := pdfrender.NewLayoutPDFWithOptions(ctx, defaultPage, firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
 		FontRegistrations: fonts, ImageSearchDirs: resolveImageSearchDirs(input),
-		ImageLoader: confinedImageLoader(ctx, input, limits), StrictRenderErrors: !input.AllowPartialRender,
+		ImageLoader: boundedImageLoader(ctx, input, limits), StrictRenderErrors: !input.AllowPartialRender,
 		MaxPages: limits.Pages,
 		SVGLimits: svgpdf.Limits{
 			MaxNodes:       limits.Nodes,

@@ -276,3 +276,27 @@ func TestDateHelpersSupportBCP47LocalesAndTimePointersAndBudgetWriterOverflow(t 
 		t.Fatal("nil *BudgetError returned non-empty error or matched ErrLimitExceeded")
 	}
 }
+
+func TestSumNumbersSupportsTypedMapSlicesDottedPathsAndOverflowGuard(t *testing.T) {
+	t.Parallel()
+
+	funcs := DefaultTemplateFuncMap("en", "en")
+	sumNumbers := funcs["sumNumbers"].(func(any, string) float64)
+
+	typedRows := []map[string]any{
+		{"pricing": map[string]any{"net": 12.5}},
+		{"pricing": map[string]any{"net": json.Number("7.25")}},
+		{"pricing": map[string]any{"net": "ignored"}},
+	}
+	if got := sumNumbers(typedRows, "pricing.net"); got != 19.75 {
+		t.Fatalf("sumNumbers([]map[string]any, pricing.net) = %v, want 19.75", got)
+	}
+
+	overflowRows := []map[string]any{
+		{"v": math.MaxFloat64},
+		{"v": math.MaxFloat64},
+	}
+	if got := sumNumbers(overflowRows, "v"); math.IsInf(got, 0) || math.IsNaN(got) || got != math.MaxFloat64 {
+		t.Fatalf("sumNumbers overflow = %v, want finite %v", got, math.MaxFloat64)
+	}
+}

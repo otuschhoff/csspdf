@@ -13,7 +13,7 @@ func parsePaint(raw string) (Paint, bool) {
 		return Paint{}, false
 	}
 	lower := strings.ToLower(trimmed)
-	if lower == "none" {
+	if lower == svgValueNone {
 		return Paint{Kind: PaintNone}, true
 	}
 	if lower == "currentcolor" {
@@ -46,6 +46,13 @@ func parseURLRef(raw string) (string, bool) {
 		return "", false
 	}
 	return inner[1:], true
+}
+
+// ParseColor parses hex (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb()/rgba()
+// (including percentage channels), transparent, and standard CSS/SVG named
+// colors into an sRGB Color.
+func ParseColor(raw string) (Color, bool) {
+	return parseColor(raw)
 }
 
 // parseColor parses hex, rgb()/rgba(), transparent, and standard SVG named colors.

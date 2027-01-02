@@ -4,12 +4,16 @@ import "strings"
 
 func parseMaskNode(node *Node) *Mask {
 	m := &Mask{
-		ID:       node.ID,
-		Units:    strings.TrimSpace(node.Attrs["maskunits"]),
-		Children: node.Children,
+		ID:           node.ID,
+		Units:        strings.TrimSpace(node.Attrs["maskunits"]),
+		ContentUnits: strings.TrimSpace(node.Attrs["maskcontentunits"]),
+		Children:     node.Children,
 	}
 	if m.Units == "" {
 		m.Units = unitsObjectBoundingBox
+	}
+	if m.ContentUnits == "" {
+		m.ContentUnits = unitsUserSpaceOnUse
 	}
 	x, hasX := parseGradientCoord(node.Attrs["x"])
 	y, hasY := parseGradientCoord(node.Attrs["y"])
@@ -30,7 +34,7 @@ func parseMaskNode(node *Node) *Mask {
 
 // applyMask approximates an SVG <mask> natively as a PDF vector clip path
 // using the mask's visible (non-black) geometry shapes.
-func (r *renderer) applyMask(mask *Mask, refW, refH float64) {
+func (r *renderer) applyMask(mask *Mask, target *Node, refW, refH float64) {
 	if mask == nil {
 		return
 	}
@@ -39,9 +43,13 @@ func (r *renderer) applyMask(mask *Mask, refW, refH float64) {
 		r.tpl.RawWriteStr("W n")
 	}
 
+	childRefW, childRefH, bboxMatrix, ok := r.resolveUnitsSpace(mask.ContentUnits, target, refW, refH)
+	if !ok {
+		return
+	}
 	emitted := false
 	for _, child := range mask.Children {
-		if r.emitMaskChild(child, refW, refH) {
+		if r.emitMaskChild(child, childRefW, childRefH, bboxMatrix) {
 			emitted = true
 		}
 	}
@@ -50,25 +58,23 @@ func (r *renderer) applyMask(mask *Mask, refW, refH float64) {
 	}
 }
 
-func (r *renderer) emitMaskChild(child *Node, refW, refH float64) bool {
+func (r *renderer) emitMaskChild(child *Node, refW, refH float64, bboxMatrix Matrix) bool {
 	if !maskChildVisible(child) {
 		return false
 	}
-	segs, ok, err := buildShapeSegments(child, r.limits.MaxPathCommands, refW, refH)
-	if err != nil || !ok || len(segs) == 0 {
+	segs, ok := r.resolveMaskOrClipShapeSegments(child, refW, refH)
+	if !ok || len(segs) == 0 {
 		return false
 	}
-	if rawT := child.Attrs["transform"]; rawT != "" {
-		if m, hasT := ParseTransform(rawT); hasT && !m.IsIdentity() {
-			segs = transformSegments(segs, m)
-		}
+	if !bboxMatrix.IsIdentity() {
+		segs = transformSegments(segs, bboxMatrix)
 	}
 	emitPathSegments(r.tpl, segs)
 	return true
 }
 
 func maskChildVisible(child *Node) bool {
-	if child == nil || strings.EqualFold(child.prop("display"), "none") {
+	if child == nil || strings.EqualFold(child.prop("display"), svgValueNone) {
 		return false
 	}
 	rawFill := child.prop("fill")
@@ -87,7 +93,7 @@ func maskChildVisible(child *Node) bool {
 }
 
 func (r *renderer) applyClipPath(cp *ClipPath, target *Node, refW, refH float64) {
-	childRefW, childRefH, bboxMatrix, ok := r.resolveClipCoordinateSpace(cp, target, refW, refH)
+	childRefW, childRefH, bboxMatrix, ok := r.resolveUnitsSpace(cp.Units, target, refW, refH)
 	if !ok {
 		return
 	}
@@ -112,8 +118,8 @@ func (r *renderer) applyClipPath(cp *ClipPath, target *Node, refW, refH float64)
 	}
 }
 
-func (r *renderer) resolveClipCoordinateSpace(cp *ClipPath, target *Node, refW, refH float64) (float64, float64, Matrix, bool) {
-	if !strings.EqualFold(cp.Units, unitsObjectBoundingBox) {
+func (r *renderer) resolveUnitsSpace(units string, target *Node, refW, refH float64) (float64, float64, Matrix, bool) {
+	if !strings.EqualFold(units, unitsObjectBoundingBox) {
 		return refW, refH, IdentityMatrix(), true
 	}
 	bounds := r.nodeLocalBounds(target, refW, refH)
@@ -131,23 +137,79 @@ func (r *renderer) buildClipChildSegments(child *Node, refW, refH float64, bboxM
 	if !clipChildVisible(child) {
 		return nil, false, false
 	}
-	segs, ok, err := buildShapeSegments(child, r.limits.MaxPathCommands, refW, refH)
-	if err != nil || !ok || len(segs) == 0 {
+	segs, ok := r.resolveMaskOrClipShapeSegments(child, refW, refH)
+	if !ok || len(segs) == 0 {
 		return nil, false, false
-	}
-	if rawT := child.Attrs["transform"]; rawT != "" {
-		if m, hasT := ParseTransform(rawT); hasT && !m.IsIdentity() {
-			segs = transformSegments(segs, m)
-		}
 	}
 	if !bboxMatrix.IsIdentity() {
 		segs = transformSegments(segs, bboxMatrix)
 	}
-	return segs, strings.EqualFold(child.prop("clip-rule"), fillRuleEvenOdd), true
+	evenOdd := strings.EqualFold(child.prop("clip-rule"), fillRuleEvenOdd)
+	if !evenOdd && child.Tag == svgTagUse {
+		if target := r.resolveUseRefTarget(child); target != nil {
+			evenOdd = strings.EqualFold(target.prop("clip-rule"), fillRuleEvenOdd)
+		}
+	}
+	return segs, evenOdd, true
+}
+
+func (r *renderer) resolveUseRefTarget(useNode *Node) *Node {
+	if useNode == nil || r.doc == nil {
+		return nil
+	}
+	ref := strings.TrimPrefix(strings.TrimSpace(useNode.href()), "#")
+	if ref == "" || ref == useNode.ID {
+		return nil
+	}
+	target := r.doc.DefsByID[ref]
+	if target == nil || target.Tag == svgTagUse {
+		return nil
+	}
+	return target
+}
+
+func (r *renderer) resolveMaskOrClipShapeSegments(child *Node, refW, refH float64) ([]pathSegment, bool) {
+	shapeNode := child
+	useOffset := IdentityMatrix()
+	if child.Tag == svgTagUse {
+		target := r.resolveUseRefTarget(child)
+		if target == nil || !clipChildVisible(target) {
+			return nil, false
+		}
+		ux, _ := parseUserCoord(child.Attrs["x"], refW)
+		uy, _ := parseUserCoord(child.Attrs["y"], refH)
+		if ux != 0 || uy != 0 {
+			useOffset = translateMatrix(ux, uy)
+		}
+		shapeNode = target
+	}
+	segs, ok, err := buildShapeSegments(shapeNode, r.limits.MaxPathCommands, refW, refH)
+	if err != nil || !ok || len(segs) == 0 {
+		return nil, false
+	}
+	if shapeNode != child {
+		segs = applyNodeTransformSegments(segs, shapeNode)
+		if !useOffset.IsIdentity() {
+			segs = transformSegments(segs, useOffset)
+		}
+	}
+	return applyNodeTransformSegments(segs, child), true
+}
+
+func applyNodeTransformSegments(segs []pathSegment, node *Node) []pathSegment {
+	rawT := node.Attrs["transform"]
+	if rawT == "" {
+		return segs
+	}
+	m, ok := ParseTransform(rawT)
+	if !ok || m.IsIdentity() {
+		return segs
+	}
+	return transformSegments(segs, m)
 }
 
 func clipChildVisible(child *Node) bool {
-	if child == nil || strings.EqualFold(child.prop("display"), "none") {
+	if child == nil || strings.EqualFold(child.prop("display"), svgValueNone) {
 		return false
 	}
 	vis := strings.ToLower(child.prop("visibility"))

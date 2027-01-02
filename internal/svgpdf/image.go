@@ -2,7 +2,9 @@ package svgpdf
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -20,15 +22,27 @@ func (r *renderer) renderImage(node *Node, style *renderStyle, refW, refH float6
 	if style.hidden {
 		return nil
 	}
+	w, okW := resolveSVGImageDim(node.Attrs["width"], refW, 0)
+	h, okH := resolveSVGImageDim(node.Attrs["height"], refH, 0)
+	if (node.Attrs["width"] != "" && (!okW || w <= 0)) || (node.Attrs["height"] != "" && (!okH || h <= 0)) {
+		return nil
+	}
 	res, cfg, ok, err := r.resolveImageResource(node.href())
 	if err != nil || !ok {
 		return err
 	}
+	if node.Attrs["width"] == "" {
+		w = float64(cfg.Width)
+	}
+	if node.Attrs["height"] == "" {
+		h = float64(cfg.Height)
+	}
+	if w <= 0 || h <= 0 {
+		return nil
+	}
 
 	x, _ := parseUserCoord(node.Attrs["x"], refW)
 	y, _ := parseUserCoord(node.Attrs["y"], refH)
-	w := imageDimOrDefault(node.Attrs["width"], refW, float64(cfg.Width))
-	h := imageDimOrDefault(node.Attrs["height"], refH, float64(cfg.Height))
 
 	par := parsePreserveAspectRatio(node.Attrs["preserveaspectratio"])
 	dx, dy, dw, dh := fitImageToBox(x, y, w, h, float64(cfg.Width), float64(cfg.Height), par)
@@ -42,12 +56,21 @@ func (r *renderer) renderImage(node *Node, style *renderStyle, refW, refH float6
 		defer r.tpl.TransformEnd()
 	}
 
-	r.imageSeq++
-	imgName := fmt.Sprintf("svgimg:%d:%s", r.imageSeq, res.Name)
+	imgName := svgImageResourceKey(res)
 	opts := gofpdf.ImageOptions{ImageType: res.Type}
-	r.tpl.RegisterImageOptionsReader(imgName, opts, bytes.NewReader(res.Data))
+	if r.tpl.GetImageInfo(imgName) == nil {
+		r.tpl.RegisterImageOptionsReader(imgName, opts, bytes.NewReader(res.Data))
+	}
 	r.tpl.ImageOptions(imgName, dx, dy, dw, dh, false, opts, 0, "")
 	return nil
+}
+
+func svgImageResourceKey(res ImageResource) string {
+	if res.Name != "" && res.Name != "data-uri" {
+		return "svgimg:" + res.Name
+	}
+	sum := sha256.Sum256(res.Data)
+	return "svgimg:data:" + hex.EncodeToString(sum[:8])
 }
 
 func (r *renderer) resolveImageResource(href string) (ImageResource, image.Config, bool, error) {
@@ -83,11 +106,11 @@ func checkImagePixelBudget(cfg image.Config, name string, maxPixels int64) error
 	return nil
 }
 
-func imageDimOrDefault(raw string, ref, fallback float64) float64 {
-	if v, ok := parseUserCoord(raw, ref); ok && v > 0 {
-		return v
+func resolveSVGImageDim(raw string, ref, fallback float64) (float64, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return fallback, true
 	}
-	return fallback
+	return parseUserCoord(raw, ref)
 }
 
 func (r *renderer) loadSVGImage(href string) (ImageResource, bool, error) {
@@ -112,7 +135,7 @@ func (r *renderer) loadSVGImage(href string) (ImageResource, bool, error) {
 	if err != nil {
 		return ImageResource{}, false, fmt.Errorf("load svg image %q: %w", href, err)
 	}
-	if int64(len(res.Data)) > r.limits.MaxImageBytes {
+	if r.limits.MaxImageBytes > 0 && int64(len(res.Data)) > r.limits.MaxImageBytes {
 		return ImageResource{}, false, fmt.Errorf("svg image %q exceeds max bytes (%d > %d)", href, len(res.Data), r.limits.MaxImageBytes)
 	}
 	return res, true, nil
@@ -133,7 +156,7 @@ func decodeDataURIImage(uri string, maxBytes int64) (ImageResource, error) {
 		return ImageResource{}, errors.New("only base64 data URI images are supported")
 	}
 	payload := strings.TrimSpace(trimmed[comma+1:])
-	if int64(base64.StdEncoding.DecodedLen(len(payload))) > maxBytes {
+	if maxBytes > 0 && int64(base64.StdEncoding.DecodedLen(len(payload))) > maxBytes {
 		return ImageResource{}, fmt.Errorf("data URI image exceeds limit %d bytes", maxBytes)
 	}
 	data, err := base64.StdEncoding.DecodeString(payload)
@@ -161,7 +184,7 @@ func sniffImageType(data []byte) (string, bool) {
 }
 
 func fitImageToBox(x, y, w, h, imgW, imgH float64, par PreserveAspectRatio) (float64, float64, float64, float64) {
-	if strings.EqualFold(par.Align, "none") || imgW <= 0 || imgH <= 0 {
+	if strings.EqualFold(par.Align, svgValueNone) || imgW <= 0 || imgH <= 0 {
 		return x, y, w, h
 	}
 	sx := w / imgW

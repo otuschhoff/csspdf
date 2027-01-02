@@ -272,3 +272,78 @@ func newTestPDF() *gofpdf.Fpdf {
 	pdf.SetFont("Helvetica", "", 10)
 	return pdf
 }
+
+func TestSVGZeroDashArrayNegativeRectRadiusClipUseMaskContentUnitsAndImageZeroDim(t *testing.T) {
+	t.Parallel()
+
+	// 1. All-zero stroke-dasharray normalizes to nil ("none") per SVG 1.1 §11.4 and ISO 32000-1 §8.4.3.6.
+	if dashes, ok := parseValidDashArray("0, 0, 0"); !ok || dashes != nil {
+		t.Fatalf("parseValidDashArray('0, 0, 0') = (%v, %v), want (nil, true)", dashes, ok)
+	}
+
+	// 2. preserveAspectRatio validates align keywords case-insensitively and falls back on bogus tokens.
+	if par := parsePreserveAspectRatio("DEFER xminymax SLICE"); par.Align != "xMinYMax" || !par.Slice {
+		t.Fatalf("parsePreserveAspectRatio(DEFER xminymax SLICE) = %+v", par)
+	}
+	if par := parsePreserveAspectRatio("xMinBogusYMax slice"); par.Align != "xMidYMid" || par.Slice {
+		t.Fatalf("expected bogus preserveAspectRatio align to fall back to xMidYMid meet, got %+v", par)
+	}
+
+	// 3. End-to-end SVG exercising:
+	//    - stroke-dasharray="0 0" (must not emit illegal [0.00 0.00] 0.00 d)
+	//    - <rect rx="-5" ry="6"/> (negative rx ignored -> inherits ry=6 rounded corners)
+	//    - <clipPath><use href="#clip-shape" x="2" y="2"/></clipPath> with clip-rule="evenodd"
+	//    - <mask maskContentUnits="objectBoundingBox">
+	//    - <image width="0" .../> suppressed + duplicate data-URI <image> deduplicated to 1 PDF Image XObject
+	const tinyPNGDataURI = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+	svgMarkup := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <path id="clip-shape" d="M 0 0 L 40 0 L 40 40 L 0 40 Z" clip-rule="evenodd"/>
+    <clipPath id="cp-use"><use href="#clip-shape" x="2" y="2"/></clipPath>
+    <mask id="bbox-mask" maskContentUnits="objectBoundingBox">
+      <rect x="0" y="0" width="0.5" height="1" fill="#ffffff"/>
+    </mask>
+  </defs>
+  <line x1="0" y1="5" x2="90" y2="5" stroke="#112233" stroke-dasharray="0 0"/>
+  <rect x="10" y="10" width="40" height="20" rx="-5" ry="6" fill="#2563eb"/>
+  <rect x="0" y="0" width="50" height="50" fill="#10b981" clip-path="url(#cp-use)"/>
+  <rect x="50" y="10" width="40" height="30" fill="#ef4444" mask="url(#bbox-mask)"/>
+  <image x="0" y="60" width="0" height="20" href="` + tinyPNGDataURI + `"/>
+  <image x="10" y="60" width="12" height="12" href="` + tinyPNGDataURI + `"/>
+  <image x="30" y="60" width="12" height="12" href="` + tinyPNGDataURI + `"/>
+</svg>`
+
+	doc, err := ParseString(svgMarkup, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString failed: %v", err)
+	}
+	pdf := newTestPDF()
+	if rErr := RenderToBox(t.Context(), pdf, doc, 20, 20, 100, 100, Options{}); rErr != nil {
+		t.Fatalf("RenderToBox failed: %v", rErr)
+	}
+	var out bytes.Buffer
+	if oErr := pdf.Output(&out); oErr != nil {
+		t.Fatalf("pdf.Output failed: %v", oErr)
+	}
+	pdfBytes := out.Bytes()
+	if vErr := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), statelessPDFCPUConfig(t), nil); vErr != nil {
+		t.Fatalf("pdfcpu validation failed: %v", vErr)
+	}
+	if bytes.Contains(pdfBytes, []byte("[0.00 0.00]")) || bytes.Contains(pdfBytes, []byte("[0 0] 0")) {
+		t.Fatal("illegal all-zero PDF dash array emitted")
+	}
+	if !bytes.Contains(pdfBytes, []byte("W* n")) {
+		t.Fatal("expected <clipPath><use> to inherit clip-rule=evenodd (W* n)")
+	}
+	if rectSegs := buildRectSegments(&Node{Attrs: map[string]string{"width": "40", "height": "20", "rx": "-5", "ry": "6"}}, 100, 100); len(rectSegs) != 10 {
+		t.Fatalf("expected <rect rx='-5' ry='6'> to inherit ry=6 (10 rounded segments), got %d", len(rectSegs))
+	}
+	if !bytes.Contains(pdfBytes, []byte(" c\n")) && !bytes.Contains(pdfBytes, []byte(" c ")) {
+		t.Fatal("expected <rect rx='-5' ry='6'> to emit cubic Bezier corners in PDF stream")
+	}
+	// One RGBA PNG embeds 1 RGB Image + 1 alpha /SMask Image = 2 /Subtype /Image objects total
+	// (instead of 6 when width=0 was rendered and duplicate data URIs were not deduplicated).
+	if count := bytes.Count(pdfBytes, []byte("/Subtype /Image")); count != 2 {
+		t.Fatalf("expected deduplicated RGBA data-URI <image> (with width=0 skipped) to embed 2 /Subtype /Image objects (RGB + SMask), got %d", count)
+	}
+}

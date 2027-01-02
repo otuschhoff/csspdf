@@ -14,6 +14,10 @@ const (
 	fillRuleNonZero        = "nonzero"
 	unitsUserSpaceOnUse    = "userSpaceOnUse"
 	unitsObjectBoundingBox = "objectBoundingBox"
+	svgValueNone           = "none"
+	svgTagUse              = "use"
+	defaultAspectAlign     = "xMidYMid"
+	aspectCenterFactor     = 0.5
 
 	defaultMaxNodes         = 4096
 	defaultMaxDepth         = 64
@@ -264,13 +268,14 @@ type Marker struct {
 
 // Mask stores a parsed <mask> definition.
 type Mask struct {
-	ID       string
-	Units    string // "objectBoundingBox" (default) or "userSpaceOnUse"
-	X, Y     float64
-	Width    float64
-	Height   float64
-	HasRect  bool
-	Children []*Node
+	ID           string
+	Units        string // "objectBoundingBox" (default) or "userSpaceOnUse"
+	ContentUnits string // "userSpaceOnUse" (default) or "objectBoundingBox"
+	X, Y         float64
+	Width        float64
+	Height       float64
+	HasRect      bool
+	Children     []*Node
 }
 
 // Node represents a single parsed SVG element in the document tree.

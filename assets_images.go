@@ -29,15 +29,44 @@ func resolveImageSearchDirs(input *RenderInput) []string {
 	}
 }
 
-func confinedImageLoader(ctx context.Context, input *RenderInput, limits RenderLimits) pdfrender.ImageLoader {
-	if input.ResourceResolver == nil {
-		return nil
-	}
+func boundedImageLoader(ctx context.Context, input *RenderInput, limits RenderLimits) pdfrender.ImageLoader {
+	memo := make(map[string]pdfrender.ImageResource)
 	base := strings.TrimSpace(input.AssetBaseDir)
+	searchDirs := resolveImageSearchDirs(input)
+	resolver := input.ResourceResolver
 	return func(name string) (pdfrender.ImageResource, error) {
-		candidates := []string{name, filepath.Join(base, "images", name), filepath.Join(base, "images", filepath.Base(name))}
-		return loadConfinedImageCandidates(ctx, input.ResourceResolver, limits, name, candidates)
+		key := strings.TrimSpace(name)
+		if cached, ok := memo[key]; ok {
+			return cached, nil
+		}
+		var (
+			res pdfrender.ImageResource
+			err error
+		)
+		if resolver != nil {
+			candidates := []string{name, filepath.Join(base, "images", name), filepath.Join(base, "images", filepath.Base(name))}
+			res, err = loadConfinedImageCandidates(ctx, resolver, limits, name, candidates)
+		} else {
+			res, err = loadTrustedBoundedImage(ctx, key, searchDirs, limits)
+		}
+		if err != nil {
+			return pdfrender.ImageResource{}, err
+		}
+		memo[key] = res
+		return res, nil
 	}
+}
+
+func loadTrustedBoundedImage(ctx context.Context, name string, searchDirs []string, limits RenderLimits) (pdfrender.ImageResource, error) {
+	resolvedPath, ok := pdfrender.ResolveImagePath(name, searchDirs)
+	if !ok {
+		return pdfrender.ImageResource{}, fmt.Errorf("image not found: %s", name)
+	}
+	data, err := (TrustedFileResolver{}).ReadFile(ctx, resolvedPath, limits.ImageBytes)
+	if err != nil {
+		return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", resolvedPath, err)
+	}
+	return decodeConfinedImage(resolvedPath, data, limits.ImagePixels)
 }
 
 func loadConfinedImageCandidates(ctx context.Context, resolver ResourceResolver, limits RenderLimits, name string, candidates []string) (pdfrender.ImageResource, error) {

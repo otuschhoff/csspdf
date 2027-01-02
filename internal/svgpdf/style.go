@@ -53,7 +53,7 @@ func inheritStyle(parent *renderStyle, node *Node, refSize float64) renderStyle 
 			s.opacity = clampUnit(parent.opacity * a)
 		}
 	}
-	if strings.EqualFold(node.prop("display"), "none") {
+	if strings.EqualFold(node.prop("display"), svgValueNone) {
 		s.displayNone = true
 	}
 	if raw := strings.ToLower(node.prop("visibility")); raw != "" {
@@ -83,7 +83,7 @@ func applyMarkerStyle(s *renderStyle, node *Node) {
 }
 
 func parseMarkerRef(raw string) string {
-	if strings.EqualFold(strings.TrimSpace(raw), "none") {
+	if strings.EqualFold(strings.TrimSpace(raw), svgValueNone) {
 		return ""
 	}
 	id, _ := parseURLRef(raw)
@@ -148,7 +148,7 @@ const maxDashArrayEntries = 256
 
 func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
 	if raw := node.prop("stroke-dasharray"); raw != "" {
-		if strings.EqualFold(raw, "none") {
+		if strings.EqualFold(raw, svgValueNone) {
 			s.dashArray = nil
 		} else if dashes, ok := parseValidDashArray(raw); ok {
 			s.dashArray = dashes
@@ -162,16 +162,25 @@ func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
 }
 
 // parseValidDashArray parses an SVG stroke-dasharray list, rejecting negative
-// values per SVG 1.1 §11.4 and bounding the entry count against DoS inputs.
+// values per SVG 1.1 §11.4, normalizing all-zero lists to (nil, true) so they
+// render as "none" per SVG 1.1 §11.4 without emitting invalid all-zero PDF dash
+// arrays (ISO 32000-1 §8.4.3.6), and bounding entry count.
 func parseValidDashArray(raw string) ([]float64, bool) {
 	dashes, exceeded := parseNumberListBounded(raw, maxDashArrayEntries)
 	if exceeded || len(dashes) == 0 {
 		return nil, false
 	}
+	nonZero := false
 	for _, d := range dashes {
 		if d < 0 {
 			return nil, false
 		}
+		if d > 0 {
+			nonZero = true
+		}
+	}
+	if !nonZero {
+		return nil, true
 	}
 	return dashes, true
 }

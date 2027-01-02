@@ -45,6 +45,8 @@ func buildRectSegments(node *Node, refW, refH float64) []pathSegment {
 	}
 	rx, hasRX := parseUserCoord(node.Attrs["rx"], refW)
 	ry, hasRY := parseUserCoord(node.Attrs["ry"], refH)
+	hasRX = hasRX && rx >= 0
+	hasRY = hasRY && ry >= 0
 	if hasRX && !hasRY {
 		ry = rx
 	} else if hasRY && !hasRX {

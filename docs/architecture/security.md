@@ -21,8 +21,10 @@ Caller-provided `io/fs` values remain caller-owned trust boundaries.
 ## Render Budgets
 
 `RenderLimits` has nonzero defaults for source and expanded-template bytes,
-compressed image bytes, decoded pixels, cumulative nodes and rows, nesting
-depth, pages, and output bytes. Table column inference and `<colgroup>` parsing
+compressed image bytes, decoded pixels (enforced uniformly across both confined
+and trusted resource modes for HTML `<img>` and SVG `<image>`), cumulative
+nodes and rows, nesting depth, pages, and output bytes. Table column inference
+and `<colgroup>` parsing
 additionally cap tables at 1000 columns (matching HTML5 §4.9.11 `colspan`) and
 use overflow-safe span validation to prevent small-input `colspan` OOM DoS.
 Zero selects the default; negative limits fail. Over-limit rendering returns
