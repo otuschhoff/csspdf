@@ -7,19 +7,18 @@ cd "$ROOT_DIR"
 MAX_CYCLO="${MAX_CYCLO:-16}"
 MAX_FUNC_LINES="${MAX_FUNC_LINES:-80}"
 MAX_FILE_LINES="${MAX_FILE_LINES:-550}"
-CHECK_SCOPE="${CHECK_SCOPE:-worktree}"
+CHECK_SCOPE="${CHECK_SCOPE:-all}"
 BASE_REF="${BASE_REF:-}"
 
-GOCYCLO_BIN=""
+GOCYCLO_CMD=()
 if command -v gocyclo >/dev/null 2>&1; then
-  GOCYCLO_BIN="$(command -v gocyclo)"
+  GOCYCLO_CMD=("$(command -v gocyclo)")
 elif [[ -x "$(go env GOPATH)/bin/gocyclo" ]]; then
-  GOCYCLO_BIN="$(go env GOPATH)/bin/gocyclo"
-fi
-
-if [[ -z "$GOCYCLO_BIN" ]]; then
-  echo "ERROR: gocyclo is required. Install with:" >&2
-  echo "  go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0" >&2
+  GOCYCLO_CMD=("$(go env GOPATH)/bin/gocyclo")
+elif [[ -f "$ROOT_DIR/tools/go.mod" ]]; then
+  GOCYCLO_CMD=(go tool -modfile="$ROOT_DIR/tools/go.mod" gocyclo)
+else
+  echo "ERROR: gocyclo is required (missing tools/go.mod and gocyclo binary)." >&2
   exit 1
 fi
 
@@ -109,10 +108,10 @@ fi
 
 echo "[maintainability] Checking cyclomatic complexity (max=${MAX_CYCLO})..."
 if (( non_test_go_file_count > 0 )); then
-  cyclo_out="$($GOCYCLO_BIN -over "$MAX_CYCLO" "${NON_TEST_GO_FILES[@]}" || true)"
+  cyclo_out="$("${GOCYCLO_CMD[@]}" -over "$MAX_CYCLO" "${NON_TEST_GO_FILES[@]}" || true)"
   baseline_cyclo_out=""
   if [[ -n "$cyclo_out" ]] && (( ${#baseline_files[@]} > 0 )); then
-    baseline_cyclo_out="$($GOCYCLO_BIN -over "$MAX_CYCLO" "${baseline_files[@]}" || true)"
+    baseline_cyclo_out="$("${GOCYCLO_CMD[@]}" -over "$MAX_CYCLO" "${baseline_files[@]}" || true)"
   fi
   while IFS= read -r violation; do
     [[ -z "$violation" ]] && continue
@@ -267,11 +266,14 @@ check_forbidden_imports() {
   fi
 }
 
-check_forbidden_imports "internal/templating" 'github.com/otuschhoff/csspdf/internal/pdfrender' "internal/templating must stay parser/template only"
+check_forbidden_imports "internal/templating" 'github.com/otuschhoff/csspdf/internal/(pdfrender|flowrender|pdfdom)' "internal/templating must stay parser/template only"
+check_forbidden_imports "internal/pdfdom" 'github.com/otuschhoff/csspdf/internal/(pdfrender|flowrender)' "internal/pdfdom must remain independent of PDF rendering and flowrender"
 check_forbidden_imports "internal/flowrender" 'github.com/otuschhoff/csspdf/internal/pdfrender' "internal/flowrender must stay adapter-only (no PDF renderer imports)"
 check_forbidden_imports "internal/fileout" 'github.com/otuschhoff/csspdf' "internal/fileout must remain independent of root and sibling packages"
 check_forbidden_imports "internal/svgpdf" 'github.com/otuschhoff/csspdf' "internal/svgpdf must remain a leaf SVG compiler independent of root and sibling packages"
 check_forbidden_imports "internal/limit" 'github.com/otuschhoff/csspdf' "internal/limit must remain a leaf package"
+check_forbidden_imports "internal/i18n" 'github.com/otuschhoff/csspdf' "internal/i18n must remain a leaf package"
+check_forbidden_imports "internal/format" 'github.com/otuschhoff/csspdf/internal/(pdfrender|pdfdom|flowrender|templating)' "internal/format must remain independent of rendering, DOM, and templating"
 
 if (( status != 0 )); then
   echo "[maintainability] FAILED"

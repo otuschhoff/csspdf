@@ -189,18 +189,7 @@ func TestRenderToWriter_WritesPDF(t *testing.T) {
 }
 
 func TestRenderToBytes_DefaultI18nIsIndependentOfWorkingDirectory(t *testing.T) {
-	originalDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("get working directory: %v", err)
-	}
-	if err = os.Chdir(t.TempDir()); err != nil {
-		t.Fatalf("change to empty working directory: %v", err)
-	}
-	t.Cleanup(func() {
-		if chdirErr := os.Chdir(originalDir); chdirErr != nil {
-			t.Errorf("restore working directory: %v", chdirErr)
-		}
-	})
+	t.Chdir(t.TempDir())
 
 	pdf, err := RenderToBytes(RenderInput{
 		Assets:              minimalAssets(),

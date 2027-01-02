@@ -40,16 +40,17 @@ introduced so the extraction cannot weaken the package-level ratchet.
 
 | Package | Floor |
 | --- | ---: |
-| `cmd/csspdf` | 73.0% |
-| `csspdf` | 78.5% |
+| `cmd/csspdf` | 73.5% |
+| `csspdf` | 82.0% |
 | `internal/fileout` | 100.0% |
-| `internal/flowrender` | 67.1% |
-| `internal/format` | 57.1% |
-| `internal/i18n` | 88.2% |
-| `internal/pdfdom` | 76.2% |
-| `internal/pdfdump` | 89.5% |
-| `internal/pdfrender` | 75.0% |
-| `internal/templating` | 92.4% |
+| `internal/flowrender` | 73.0% |
+| `internal/format` | 85.5% |
+| `internal/i18n` | 90.5% |
+| `internal/pdfdom` | 81.5% |
+| `internal/pdfdump` | 90.5% |
+| `internal/pdfrender` | 80.5% |
+| `internal/svgpdf` | 82.5% |
+| `internal/templating` | 93.5% |
 
 Floors may increase with reviewed behavior tests. Lowering one requires an
 explicit rationale in the change and updated evidence here. Tests must assert

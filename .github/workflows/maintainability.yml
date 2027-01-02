@@ -6,6 +6,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   quality:
     strategy:
@@ -25,7 +29,10 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ matrix.go-version }}
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+            testdata/external-consumer/go.sum
 
       - name: Verify Windows amd64
         if: matrix.os == 'windows-latest'
@@ -38,6 +45,7 @@ jobs:
         shell: bash
         env:
           GOTOOLCHAIN: local
+          RUN_STATIC_TOOLS: ${{ matrix.os == 'ubuntu-latest' && matrix.go-version == '1.26.12' }}
           RUN_VULN_CHECK: ${{ matrix.os == 'ubuntu-latest' && matrix.go-version == '1.26.12' }}
         run: scripts/check-quality.sh
 
@@ -59,10 +67,38 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: |
-          go test -race ./... -count=1
+          go test -race -shuffle=on ./... -count=1
           go test -race -run='^$' -bench='^BenchmarkRenderWorkloads/concurrent' -benchtime=5x .
 
   maintainability:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+
+      - name: Validate workflow definitions
+        env:
+          GOTOOLCHAIN: local
+        run: go tool -modfile=tools/go.mod actionlint .github/workflows/*.yml
+
+      - name: Enforce maintainability budgets
+        env:
+          GOTOOLCHAIN: local
+          CHECK_SCOPE: all
+        run: scripts/check-maintainability.sh
+
+  alloc-budget:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -76,24 +112,15 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.12'
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
 
-      - name: Install gocyclo
+      - name: Check benchmark allocation regressions
         env:
           GOTOOLCHAIN: local
-        run: go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
-
-      - name: Validate workflow definitions
-        env:
-          GOTOOLCHAIN: local
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
-
-      - name: Enforce maintainability budgets
-        env:
-          GOTOOLCHAIN: local
-          CHECK_SCOPE: changed
-          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: scripts/check-maintainability.sh
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+        run: scripts/check-bench-allocs.sh
 
   lint:
     runs-on: ubuntu-latest
@@ -104,12 +131,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
+        id: setup-go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: go.sum
 
+      - name: Cache custom golangci-lint binary
+        id: cache-gcl
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ./golangci-lint-report
+          key: ${{ runner.os }}-custom-gcl-${{ hashFiles('.custom-gcl.yml') }}-${{ steps.setup-go.outputs.go-version }}
+
       - name: Install golangci-lint and build custom binary
+        if: steps.cache-gcl.outputs.cache-hit != 'true'
         env:
           GOTOOLCHAIN: local
         run: |
@@ -120,8 +156,8 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: |
+          chmod +x ./golangci-lint-report
           ./golangci-lint-report config verify -c .golangci.yml
-          ./golangci-lint-report config verify -c .golangci-report.yml
           test -z "$(./golangci-lint-report fmt --diff -c .golangci.yml ./...)"
 
       - name: Run golangci-lint

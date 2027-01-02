@@ -111,30 +111,34 @@ Default thresholds (can be overridden by env vars):
 ## Local Usage
 
 ```sh
-go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
 scripts/check-maintainability.sh
 ```
 
-The default `worktree` scope checks modified and untracked project Go files.
-CI uses `CHECK_SCOPE=changed` with an explicit base revision. Use
-`CHECK_SCOPE=all` to inspect all owned Go files; existing debt above the ratchet
-will be reported.
+`scripts/check-maintainability.sh` defaults to `CHECK_SCOPE=all` (and resolves
+`gocyclo` automatically via `tools/go.mod` when not installed globally),
+enforcing complexity, file-length, function-length, and package-isolation
+budgets across every owned Go file in CI and locally. Use `CHECK_SCOPE=worktree`
+or `CHECK_SCOPE=changed` when inspecting only local or branch diffs.
 
 All scopes include root-level Go files when those files are selected. Dependency
 source is outside this repository and therefore outside these budgets.
 
-Run the complete build/test/security gate separately:
+Run the complete build/test/security gate and allocation-regression check
+separately:
 
 ```sh
 scripts/check-quality.sh
+scripts/check-bench-allocs.sh
 ```
 
 ## Static Analysis Policy
 
-`scripts/check-quality.sh` runs pinned `staticcheck` (default check set) and
-`errcheck` on the root module. Unused code, dead stores, and silently discarded
-errors fail the gate. `scripts/errcheck-excludes.txt` lists the only functions
-whose results may be ignored; each entry carries a reason. Explicit blank
-assignments (`_ = f()`) are permitted and mark a deliberate decision; write-side
-`Close` calls are not excluded and must be checked. The backend repository owns
-its implementation-level analysis and regression gates.
+`.golangci.yml` (executed via the custom `nilaway`-enabled `golangci-lint`
+binary in CI) and `scripts/check-quality.sh` (using tool versions pinned in
+`tools/go.mod`) enforce `staticcheck`, `errcheck` (including type assertions),
+`sloglint`, `gocyclo`, `funlen`, `depguard` package boundaries, and
+`errorwrapcheck`. `scripts/errcheck-excludes.txt` and `.golangci.yml` list the
+only functions whose results may be ignored; each entry carries a reason.
+Explicit blank assignments (`_ = f()`) are permitted and mark a deliberate
+decision; write-side `Close` calls are not excluded and must be checked. The
+backend repository owns its implementation-level analysis and regression gates.

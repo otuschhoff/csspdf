@@ -2,9 +2,16 @@ name: security
 
 on:
   pull_request:
+  push:
+    branches:
+      - main
   schedule:
     - cron: '17 3 * * 1'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   vulnerabilities:
@@ -19,12 +26,14 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.12'
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
 
       - name: Scan reachable dependencies
         env:
           GOTOOLCHAIN: local
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+        run: go tool -modfile=tools/go.mod govulncheck ./...
 
   fuzz:
     runs-on: ubuntu-latest
@@ -40,8 +49,28 @@ jobs:
           go-version: '1.26.12'
           cache-dependency-path: go.sum
 
+      - name: Resolve Go fuzz cache path
+        id: fuzz-env
+        run: echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go fuzz corpus
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.fuzz-env.outputs.dir }}
+          key: ${{ runner.os }}-gofuzz-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-gofuzz-
+
       - name: Run bounded fuzz campaign
         env:
           GOTOOLCHAIN: local
           FUZZ_TIME: ${{ github.event_name == 'schedule' && '1m' || '5s' }}
         run: scripts/check-security.sh
+
+      - name: Upload minimized fuzz crashers on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashers
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore

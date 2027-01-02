@@ -57,7 +57,7 @@ func benchmarkRender(b *testing.B, input RenderInput) {
 	var outputBytes, pages int
 	b.ReportAllocs()
 	b.ResetTimer()
-	for index := 0; index < b.N; index++ {
+	for range b.N {
 		pdf, err := RenderToBytes(input)
 		if err != nil {
 			b.Fatal(err)
