@@ -289,11 +289,12 @@ td.zero-left { padding-left: 0; }
 	rawW := layout.PDF.GetStringWidth(sample)
 	cMargin := layout.PDF.GetCellMargin()
 	// Just tighter than rawW + 2*cMargin: must wrap into 2 lines rather than falsely taking fast path.
-	tightLines := tr.wrapSpacedTextLines(sample, rawW+cMargin, 0, false)
+	var buf1, buf2 [1]string
+	tightLines := tr.wrapSpacedTextLinesInto(sample, rawW+cMargin, 0, false, &buf1)
 	if len(tightLines) < 2 {
 		t.Fatalf("expected %q to wrap when width < rawW + 2*cMargin, got %q", sample, tightLines)
 	}
-	wideLines := tr.wrapSpacedTextLines(sample, rawW+2*cMargin+1, 0, false)
+	wideLines := tr.wrapSpacedTextLinesInto(sample, rawW+2*cMargin+1, 0, false, &buf2)
 	if len(wideLines) != 1 || wideLines[0] != sample {
 		t.Fatalf("expected %q to stay on 1 line when width > rawW + 2*cMargin, got %q", sample, wideLines)
 	}

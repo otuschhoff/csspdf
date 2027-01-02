@@ -2,7 +2,6 @@ package templating
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -36,21 +35,24 @@ type MarginContentToken struct {
 
 // PageMarginBoxRule holds a parsed @top-* or @bottom-* margin-box rule from @page.
 type PageMarginBoxRule struct {
-	Slot          PageMarginBox
-	FirstPageOnly bool
-	ContentNone   bool
-	ElementName   string
-	ContentTokens []MarginContentToken
-	FontFace      string
-	FontSize      float64
-	FontStyle     string
-	FontWeight    string
-	Color         string
-	TextAlign     string
-	BorderTop     string
-	BorderBottom  string
-	PaddingTop    float64
-	PaddingBottom float64
+	Slot            PageMarginBox
+	FirstPageOnly   bool
+	ContentNone     bool
+	ElementName     string
+	ContentTokens   []MarginContentToken
+	FontFace        string
+	FontSize        float64
+	FontStyle       string
+	FontWeight      string
+	Color           string
+	BackgroundColor string
+	TextAlign       string
+	BorderTop       string
+	BorderBottom    string
+	PaddingTop      float64
+	PaddingRight    float64
+	PaddingBottom   float64
+	PaddingLeft     float64
 }
 
 // EvaluateContent renders the margin-box text content for a given page and total pages.
@@ -70,85 +72,6 @@ func (r PageMarginBoxRule) EvaluateContent(page, total int) string {
 		}
 	}
 	return b.String()
-}
-
-const (
-	maxRomanCounterValue = 3999
-	alphaAlphabetLen     = 26
-)
-
-func formatCounterValue(n int, style string) string {
-	switch strings.ToLower(strings.TrimSpace(style)) {
-	case "lower-roman":
-		if s, ok := formatRomanCounter(n); ok {
-			return strings.ToLower(s)
-		}
-	case "upper-roman":
-		if s, ok := formatRomanCounter(n); ok {
-			return s
-		}
-	case "lower-alpha", "lower-latin":
-		if s, ok := formatAlphaCounter(n, 'a'); ok {
-			return s
-		}
-	case "upper-alpha", "upper-latin":
-		if s, ok := formatAlphaCounter(n, 'A'); ok {
-			return s
-		}
-	}
-	return strconv.Itoa(n)
-}
-
-type romanNumeral struct {
-	value  int
-	symbol string
-}
-
-//nolint:gochecknoglobals // read-only Roman numeral conversion table per CSS Counter Styles Level 3
-var romanNumerals = [...]romanNumeral{
-	{1000, "M"},
-	{900, "CM"},
-	{500, "D"},
-	{400, "CD"},
-	{100, "C"},
-	{90, "XC"},
-	{50, "L"},
-	{40, "XL"},
-	{10, "X"},
-	{9, "IX"},
-	{5, "V"},
-	{4, "IV"},
-	{1, "I"},
-}
-
-func formatRomanCounter(n int) (string, bool) {
-	if n < 1 || n > maxRomanCounterValue {
-		return "", false
-	}
-	var b strings.Builder
-	rem := n
-	for _, rn := range romanNumerals {
-		for rem >= rn.value {
-			b.WriteString(rn.symbol)
-			rem -= rn.value
-		}
-	}
-	return b.String(), true
-}
-
-func formatAlphaCounter(n int, base byte) (string, bool) {
-	if n < 1 {
-		return "", false
-	}
-	var buf [16]byte
-	pos := len(buf)
-	for rem := n; rem > 0; {
-		rem--
-		pos--
-		buf[pos] = base + byte(rem%alphaAlphabetLen)
-		rem /= alphaAlphabetLen
-	}
-	return string(buf[pos:]), true
 }
 
 var (
@@ -333,14 +256,30 @@ func parseMarginBoxDeclarations(slot PageMarginBox, firstOnly bool, decls string
 		Slot:          slot,
 		FirstPageOnly: firstOnly,
 	}
-	for _, rawDecl := range splitDeclarations(decls) {
-		prop, val, ok := strings.Cut(rawDecl, ":")
-		if !ok {
-			continue
+	parts := splitDeclarations(decls)
+	for _, wantImportant := range [...]bool{false, true} {
+		for _, rawDecl := range parts {
+			prop, rawVal, ok := strings.Cut(rawDecl, ":")
+			if !ok {
+				continue
+			}
+			val, isImportant := stripCSSImportantFlag(rawVal)
+			if isImportant != wantImportant {
+				continue
+			}
+			applyMarginBoxDeclaration(&rule, strings.ToLower(strings.TrimSpace(prop)), val)
 		}
-		applyMarginBoxDeclaration(&rule, strings.ToLower(strings.TrimSpace(prop)), strings.TrimSpace(val))
 	}
 	return rule
+}
+
+func stripCSSImportantFlag(raw string) (string, bool) {
+	const importantSuffix = "!important"
+	val := strings.TrimSpace(raw)
+	if len(val) >= len(importantSuffix) && strings.EqualFold(val[len(val)-len(importantSuffix):], importantSuffix) {
+		return strings.TrimSpace(val[:len(val)-len(importantSuffix)]), true
+	}
+	return val, false
 }
 
 func applyMarginBoxDeclaration(rule *PageMarginBoxRule, prop, val string) {
@@ -393,6 +332,8 @@ func applyMarginBoxContent(rule *PageMarginBoxRule, val string) {
 
 func applyMarginBoxSpacingAndBorder(rule *PageMarginBoxRule, prop, val string) {
 	switch prop {
+	case "background-color":
+		rule.BackgroundColor = val
 	case "border-top":
 		rule.BorderTop = val
 	case "border-bottom":
@@ -400,20 +341,28 @@ func applyMarginBoxSpacingAndBorder(rule *PageMarginBoxRule, prop, val string) {
 	case cssPropPadding:
 		applyMarginBoxPaddingShorthand(rule, val)
 	case "padding-top":
-		if v, ok := ParseLengthValue(val); ok && v >= 0 {
-			rule.PaddingTop = v
-		}
+		assignMarginBoxPadding(val, &rule.PaddingTop)
+	case "padding-right":
+		assignMarginBoxPadding(val, &rule.PaddingRight)
 	case "padding-bottom":
-		if v, ok := ParseLengthValue(val); ok && v >= 0 {
-			rule.PaddingBottom = v
-		}
+		assignMarginBoxPadding(val, &rule.PaddingBottom)
+	case "padding-left":
+		assignMarginBoxPadding(val, &rule.PaddingLeft)
+	}
+}
+
+func assignMarginBoxPadding(raw string, dst *float64) {
+	if v, ok := ParseLengthValue(raw); ok && v >= 0 {
+		*dst = v
 	}
 }
 
 func applyMarginBoxPaddingShorthand(rule *PageMarginBoxRule, raw string) {
-	if top, _, bottom, _, ok := ParseBoxShorthand(raw); ok {
+	if top, right, bottom, left, ok := ParseBoxShorthand(raw); ok {
 		rule.PaddingTop = top
+		rule.PaddingRight = right
 		rule.PaddingBottom = bottom
+		rule.PaddingLeft = left
 	}
 }
 
@@ -439,32 +388,6 @@ func parseMarginContentTokens(raw string) []MarginContentToken {
 		}
 	}
 	return tokens
-}
-
-// unescapeCSSString decodes common backslash escapes inside a CSS string in a
-// single pass so sequences like \\\" decode to \" rather than corrupting.
-func unescapeCSSString(s string) string {
-	if !strings.ContainsRune(s, '\\') {
-		return s
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) {
-			i++
-			switch s[i] {
-			case 'n':
-				b.WriteByte('\n')
-			case 't':
-				b.WriteByte('\t')
-			default:
-				b.WriteByte(s[i])
-			}
-			continue
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
 }
 
 func splitDeclarations(decls string) []string {

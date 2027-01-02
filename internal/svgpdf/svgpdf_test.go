@@ -700,3 +700,29 @@ func TestCSSColorHSLZeroAllocAndSVGPaintServerFallbacks(t *testing.T) {
 		t.Fatalf("expected SVG 1.1 §11.2 fallback fill (#00ff00 & currentColor #ff00ff) and stroke (#0000ff) in stream:\n%s", stream)
 	}
 }
+
+func TestSVGStyleAndInlineImportantCascadePrecedence(t *testing.T) {
+	svgMarkup := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 20">
+  <style>
+    .box { fill: #00ff00 !important; }
+    .box { fill: #ff0000; }
+  </style>
+  <rect id="r1" class="box" x="0" y="0" width="20" height="20" style="fill: #0000ff"/>
+  <rect id="r2" class="box" x="20" y="0" width="20" height="20" style="fill: #ff00ff !important"/>
+  <rect id="plain" x="40" y="0" width="20" height="20" fill="#112233"/>
+</svg>`
+	doc, err := ParseString(svgMarkup, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString failed: %v", err)
+	}
+	if got := doc.DefsByID["r1"].prop("fill"); got != "#00ff00" {
+		t.Fatalf("expected <style> !important (#00ff00) to beat later <style> and normal inline style on #r1, got %q", got)
+	}
+	if got := doc.DefsByID["r2"].prop("fill"); got != "#ff00ff" {
+		t.Fatalf("expected inline style !important (#ff00ff) to beat <style> !important on #r2, got %q", got)
+	}
+	plain := doc.DefsByID["plain"]
+	if plain == nil || plain.ImportantMap != nil {
+		t.Fatal("expected plain SVG element without !important to keep ImportantMap == nil")
+	}
+}

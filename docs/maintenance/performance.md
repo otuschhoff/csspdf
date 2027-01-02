@@ -72,9 +72,14 @@ image loading memoizes decoded `ImageResource` metadata across repeated
 single-flight `imageResourceCache` keyed by base directory and byte/pixel
 budgets, panic-safe inflight cleanup, and deduplicated embedded SVG raster
 XObjects), pure-ASCII strings bypass CP-1252 re-encoding
-and per-table encoding caches without allocation, `clipToWidth` uses binary
+and per-table encoding caches without allocation, table measurement and
+rendering passes track active PDF font/text-color/stroke state per pass (and
+single-line cells use a stack `[1]string` buffer without heap slice allocation,
+avoiding redundant `BT /F... Tf ET` and `G`/`w` stream operators across uniform
+table cells), `clipToWidth` uses binary
 search over rune/byte boundaries, SVG `transform` attributes parse into
-stack-allocated matrices without heap slice allocation, `FontGlyphRegistry`
+stack-allocated matrices without heap slice allocation, built-in template
+factories share a static read-only registry, `FontGlyphRegistry`
 records ASCII glyphs in a 128-bit bitset without per-rune map hashing, and
 `CompiledAssets` shares a bounded ring-buffer `SVGDocCache` that coalesces
 concurrent cold SVG parses into a single parse per key. Templates are cloned

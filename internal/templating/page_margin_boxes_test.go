@@ -211,3 +211,51 @@ func TestPageMarginBoxesCounterStylesPaddingShorthandAndStringSpoofGuard(t *test
 		t.Fatalf("formatCounterValue(0, lower-alpha) = %q, want '0'", got)
 	}
 }
+
+func TestPageMarginBoxesImportantHexEscapesAndBackgroundPadding(t *testing.T) {
+	cssText := `
+@page {
+  @top-center {
+    content: "\00A9  2026 \2014  \20AC 99" !important;
+    content: "overridden";
+    color: #ef4444 !important;
+    color: #3b82f6;
+    font-size: 9pt !important;
+    font-size: 6pt;
+    background-color: #fef3c7;
+    padding: 2pt 6pt 4pt 8pt;
+  }
+  @bottom-center {
+    content: none !important;
+  }
+  @bottom-left {
+    content: "\0000|\D800|\110000|\0041` + "\r\n" + `B";
+    padding-left: 5pt;
+    padding-right: 7pt;
+  }
+}
+`
+	rules := ParsePageMarginBoxes(cssText)
+	if len(rules) != 3 {
+		t.Fatalf("expected 3 margin-box rules, got %d: %+v", len(rules), rules)
+	}
+	top := rules[0]
+	if got := top.EvaluateContent(1, 1); got != "© 2026 — €99" {
+		t.Fatalf("EvaluateContent(CSS hex escapes) = %q, want %q", got, "© 2026 — €99")
+	}
+	if top.Color != "#ef4444" || top.FontSize != 9 || top.BackgroundColor != "#fef3c7" {
+		t.Fatalf("unexpected !important / background-color resolution: %+v", top)
+	}
+	if top.PaddingTop != 2 || top.PaddingRight != 6 || top.PaddingBottom != 4 || top.PaddingLeft != 8 {
+		t.Fatalf("unexpected 4-side margin-box padding: %+v", top)
+	}
+	if !rules[1].ContentNone {
+		t.Fatal("expected content: none !important to set ContentNone=true")
+	}
+	if got := rules[2].EvaluateContent(1, 1); got != "\uFFFD|\uFFFD|\uFFFD|AB" {
+		t.Fatalf("expected zero/surrogate/out-of-range/CRLF CSS hex escapes, got %q", got)
+	}
+	if rules[2].PaddingLeft != 5 || rules[2].PaddingRight != 7 {
+		t.Fatalf("unexpected individual padding-left/right: %+v", rules[2])
+	}
+}

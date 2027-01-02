@@ -161,6 +161,62 @@ func (tr *TableRenderer) RenderTable(ctx context.Context, table *TableDef) error
 	return tr.renderTableWithLayout(ctx, table, layout, rowHeights)
 }
 
+type tablePassTracker struct {
+	hasFont             bool
+	fontFace, fontStyle string
+	fontSize            float64
+	hasTextColor        bool
+	textR, textG, textB int
+	hasStroke           bool
+	drawR, drawG, drawB int
+	lineWidth           float64
+}
+
+func (t *tablePassTracker) setFont(pdf *gofpdf.Fpdf, face, style string, size float64) {
+	if t != nil && t.hasFont && t.fontFace == face && t.fontStyle == style && t.fontSize == size {
+		return
+	}
+	pdf.SetFont(face, style, size)
+	if t != nil {
+		t.hasFont = true
+		t.fontFace, t.fontStyle, t.fontSize = face, style, size
+	}
+}
+
+func (t *tablePassTracker) setTextColor(pdf *gofpdf.Fpdf, r, g, b int) {
+	if t != nil && t.hasTextColor && t.textR == r && t.textG == g && t.textB == b {
+		return
+	}
+	pdf.SetTextColor(r, g, b)
+	if t != nil {
+		t.hasTextColor = true
+		t.textR, t.textG, t.textB = r, g, b
+	}
+}
+
+func (t *tablePassTracker) setStroke(pdf *gofpdf.Fpdf, r, g, b int, lineW float64) {
+	if t == nil {
+		pdf.SetDrawColor(r, g, b)
+		pdf.SetLineWidth(lineW)
+		return
+	}
+	if !t.hasStroke || t.drawR != r || t.drawG != g || t.drawB != b {
+		pdf.SetDrawColor(r, g, b)
+		t.drawR, t.drawG, t.drawB = r, g, b
+	}
+	if !t.hasStroke || t.lineWidth != lineW {
+		pdf.SetLineWidth(lineW)
+		t.lineWidth = lineW
+	}
+	t.hasStroke = true
+}
+
+func (t *tablePassTracker) invalidateStroke() {
+	if t != nil {
+		t.hasStroke = false
+	}
+}
+
 func (tr *TableRenderer) renderTableWithLayout(ctx context.Context, table *TableDef, layout resolvedTableLayout, rowHeights []float64) error {
 	startX := tr.pdf.GetX() + table.MarginLeft
 	startY := tr.pdf.GetY()
@@ -168,7 +224,7 @@ func (tr *TableRenderer) renderTableWithLayout(ctx context.Context, table *Table
 	if table.Title != "" {
 		tr.pdf.SetFont(defaultTableFontFace, "", defaultTableFontSize)
 		tr.pdf.SetTextColor(0, 0, 0)
-		tr.pdf.Text(startX, startY+defaultTableFontSize, table.Title)
+		tr.pdf.Text(startX, startY+defaultTableFontSize, tr.normalizeTableTextForCurrentFont(table.Title))
 		startY += defaultTableFontSize + defaultTableFontSize
 		tr.pdf.SetY(startY)
 	}
@@ -185,6 +241,7 @@ func (tr *TableRenderer) renderTableWithLayout(ctx context.Context, table *Table
 }
 
 func (tr *TableRenderer) renderTableRows(ctx context.Context, table *TableDef, layout resolvedTableLayout, rowHeights []float64, startX, currentY, cellSpacing float64) (float64, error) {
+	var tracker tablePassTracker
 	for rowIdx := range table.Rows {
 		if err := checkTableContext(ctx, rowIdx); err != nil {
 			return currentY, err
@@ -194,12 +251,15 @@ func (tr *TableRenderer) renderTableRows(ctx context.Context, table *TableDef, l
 		bgColor, drawStroke := tableRowDecoration(row)
 		if bgColor != "" || drawStroke {
 			tr.drawRowBackground(startX, currentY, layout.tableWidth, rh, bgColor, drawStroke)
+			if drawStroke {
+				tracker.invalidateStroke()
+			}
 		}
 		for placement := range eachTableCellPlacement(row, layout.colWidths) {
 			cell := &row.Cells[placement.cellIndex]
 			cx := startX + placement.offset + cellSpacing/2
 			cw := max(placement.width-cellSpacing, 1)
-			tr.renderCell(cell, cx, currentY, cw, rh, layout.padding)
+			tr.renderCell(cell, cx, currentY, cw, rh, layout.padding, &tracker)
 		}
 		currentY += rh + cellSpacing
 	}
@@ -252,15 +312,30 @@ func (tr *TableRenderer) MeasureTableHeight(table *TableDef) (float64, error) {
 	return height, nil
 }
 
-func (tr *TableRenderer) wrapTextLines(text string, width float64, noWrap bool) []string {
-	return tr.wrapSpacedTextLines(text, width, 0, noWrap)
-}
-
-func (tr *TableRenderer) wrapSpacedTextLines(text string, width, letterSpacing float64, noWrap bool) []string {
+func (tr *TableRenderer) wrapSpacedTextLinesInto(text string, width, letterSpacing float64, noWrap bool, singleBuf *[1]string) []string {
 	normalized := tr.normalizeTableTextForCurrentFont(text)
 	if normalized == "" {
 		return nil
 	}
+	if width <= 0 || (!strings.ContainsRune(normalized, '\n') && (noWrap || (letterSpacing == 0 && fitsSingleUnspacedLine(tr.pdf, normalized, width)))) {
+		singleBuf[0] = normalized
+		return singleBuf[:]
+	}
+	return tr.wrapSpacedNormalizedLines(normalized, width, letterSpacing, noWrap)
+}
+
+func (tr *TableRenderer) countWrappedSpacedLines(text string, width, letterSpacing float64, noWrap bool) int {
+	normalized := tr.normalizeTableTextForCurrentFont(text)
+	if normalized == "" {
+		return 0
+	}
+	if width <= 0 || (!strings.ContainsRune(normalized, '\n') && (noWrap || (letterSpacing == 0 && fitsSingleUnspacedLine(tr.pdf, normalized, width)))) {
+		return 1
+	}
+	return len(tr.wrapSpacedNormalizedLines(normalized, width, letterSpacing, noWrap))
+}
+
+func (tr *TableRenderer) wrapSpacedNormalizedLines(normalized string, width, letterSpacing float64, noWrap bool) []string {
 	if width <= 0 {
 		return []string{normalized}
 	}

@@ -144,16 +144,20 @@ func (l *LayoutPDF) drawTextMarginBoxRule(rule templateload.PageMarginBoxRule, t
 	}
 	style := marginBoxFontStyle(rule.FontWeight, rule.FontStyle)
 	l.PDF.SetFont(normalizeCSSFontFamily(rule.FontFace), style, fontSize)
-	r, g, b := hexToRGB(firstNonEmpty(rule.Color, defaultMarginBoxColor))
-	l.PDF.SetTextColor(r, g, b)
 	if !l.PDF.CurrentFontIsUTF8() {
 		text = encodePDFTextLatin1(text)
 	}
 	tw := l.PDF.GetStringWidth(text)
+	boxW := tw + rule.PaddingLeft + rule.PaddingRight
 	boxH := fontSize*defaultLineHeightRatio + rule.PaddingTop + rule.PaddingBottom
-	x, y := l.marginBoxOrigin(rule.Slot, tw, boxH, rule.TextAlign)
-	l.PDF.Text(x, y+rule.PaddingTop+fontSize, text)
-	l.drawMarginBoxBorders(rule, x, y, tw, boxH)
+	x, y := l.marginBoxOrigin(rule.Slot, boxW, boxH, rule.TextAlign)
+	if strings.TrimSpace(rule.BackgroundColor) != "" {
+		drawBoxFill(l.PDF, hexToRGB, x, y, boxW, boxH, rule.BackgroundColor, 0)
+	}
+	r, g, b := hexToRGB(firstNonEmpty(rule.Color, defaultMarginBoxColor))
+	l.PDF.SetTextColor(r, g, b)
+	l.PDF.Text(x+rule.PaddingLeft, y+rule.PaddingTop+fontSize, text)
+	l.drawMarginBoxBorders(rule, x, y, boxW, boxH)
 }
 
 func marginBoxFontStyle(weight, fontStyle string) string {

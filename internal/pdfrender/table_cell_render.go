@@ -18,13 +18,13 @@ const (
 	defaultRowBorderWidth    = 0.5
 )
 
-func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding float64) {
+func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding float64, tracker *tablePassTracker) {
 	if cell == nil {
 		return
 	}
-	tr.drawCellBackgroundAndBorder(cell, x, y, width, height)
+	tr.drawCellBackgroundAndBorderTracked(cell, x, y, width, height, tracker)
 
-	fontSize, lineHeightMul := tr.applyCellStyle(cell)
+	fontSize, lineHeightMul := tr.applyCellStyleTracked(cell, tracker, true)
 	lineHeight := resolvedCellLineHeight(cell, fontSize, lineHeightMul)
 
 	align := resolvedCellTextAlign(cell)
@@ -35,9 +35,10 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	text = applyTextTransform(text, cell.TextTransform)
 	topP, rightP, bottomP, leftP := tr.resolvedCellPadding(cell, padding)
 	contentWidth := math.Max(width-leftP-rightP, 1)
-	mainLines := tr.wrapSpacedTextLines(text, contentWidth, cell.LetterSpacing, cell.NoWrap)
+	var singleBuf [1]string
+	mainLines := tr.wrapSpacedTextLinesInto(text, contentWidth, cell.LetterSpacing, cell.NoWrap, &singleBuf)
 	mainHeight := float64(len(mainLines)) * lineHeight
-	subHeight := tr.measureSubTextHeight(cell, contentWidth, fontSize)
+	subHeight := tr.measureSubTextHeightTracked(cell, contentWidth, fontSize, tracker)
 	totalContentHeight := mainHeight + subHeight
 
 	startY := y + topP
@@ -57,7 +58,7 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	var badgeX, badgeW float64
 	if hasBadge {
 		badgeX, badgeW = tr.drawCellBadge(cell, mainLines, align, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeight)
-		tr.applyCellStyle(cell)
+		tr.applyCellStyleTracked(cell, tracker, true)
 	}
 
 	baseline := startY + fontSize
@@ -67,11 +68,11 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 		if hasBadge {
 			textX = badgeX + (badgeW-lw)/2
 		}
-		tr.drawCellTextLine(textX, baseline, line, lw, fontSize, cell)
+		tr.drawCellTextLineTracked(textX, baseline, line, lw, fontSize, cell, tracker)
 		baseline += lineHeight
 	}
 	if cell.SubText != "" {
-		tr.renderCellSubText(cell, align, x, width, leftP, rightP, contentWidth, baseline, fontSize)
+		tr.renderCellSubTextTracked(cell, align, x, width, leftP, rightP, contentWidth, baseline, fontSize, tracker)
 	}
 }
 
@@ -91,15 +92,16 @@ func resolveSubTextFont(cell *CellDef, mainSize float64) (string, string, float6
 	return normalizeCSSFontFamily(face), normalizeTableFontStyle(cell.SubFontStyle), size
 }
 
-func (tr *TableRenderer) measureSubTextHeight(cell *CellDef, contentWidth, mainSize float64) float64 {
+func (tr *TableRenderer) measureSubTextHeightTracked(cell *CellDef, contentWidth, mainSize float64, tracker *tablePassTracker) float64 {
 	if cell.SubText == "" {
 		return 0
 	}
 	face, style, size := resolveSubTextFont(cell, mainSize)
-	tr.pdf.SetFont(face, style, size)
-	lines := tr.wrapTextLines(cell.SubText, contentWidth, cell.NoWrap)
-	tr.applyCellStyle(cell)
-	return float64(len(lines)) * size * defaultSubTextLineHeight
+	tracker.setFont(tr.pdf, face, style, size)
+	subText := applyTextTransform(cell.SubText, cell.TextTransform)
+	nLines := tr.countWrappedSpacedLines(subText, contentWidth, cell.LetterSpacing, cell.NoWrap)
+	tr.applyCellStyleTracked(cell, tracker, true)
+	return float64(nLines) * size * defaultSubTextLineHeight
 }
 
 func (tr *TableRenderer) drawCellBadge(cell *CellDef, lines []string, align string, x, width, leftP, rightP, contentWidth, startY, fontSize, lineHeight float64) (float64, float64) {
@@ -138,10 +140,11 @@ func resolvedCellTextAlign(cell *CellDef) string {
 	return cell.Align
 }
 
-func (tr *TableRenderer) renderCellTextLines(text, align string, noWrap bool, x, width, left, right, contentWidth, baseline, lineHeight float64) float64 {
-	for _, line := range tr.wrapTextLines(text, contentWidth, noWrap) {
-		lw := tr.pdf.GetStringWidth(line)
-		tr.pdf.Text(tr.alignedCellLineX(lw, align, x, width, left, right, contentWidth), baseline, line)
+func (tr *TableRenderer) renderCellSpacedLines(text, align string, letterSpacing float64, noWrap bool, x, width, left, right, contentWidth, baseline, lineHeight float64) float64 {
+	var singleBuf [1]string
+	for _, line := range tr.wrapSpacedTextLinesInto(text, contentWidth, letterSpacing, noWrap, &singleBuf) {
+		lw := measureSpacedLineWidth(tr.pdf, line, letterSpacing)
+		drawSpacedTextLine(tr.pdf, tr.alignedCellLineX(lw, align, x, width, left, right, contentWidth), baseline, line, letterSpacing)
 		baseline += lineHeight
 	}
 	return baseline
@@ -158,21 +161,25 @@ func (tr *TableRenderer) alignedCellLineX(lineWidth float64, align string, x, wi
 	}
 }
 
-func (tr *TableRenderer) drawCellTextLine(x, baselineY float64, line string, lineWidth, fontSize float64, cell *CellDef) {
+func (tr *TableRenderer) drawCellTextLineTracked(x, baselineY float64, line string, lineWidth, fontSize float64, cell *CellDef, tracker *tablePassTracker) {
 	if line == "" {
 		return
 	}
 	drawSpacedTextLine(tr.pdf, x, baselineY, line, cell.LetterSpacing)
-	drawTextDecoration(tr.pdf, x, baselineY, lineWidth, fontSize, firstNonEmpty(cell.FontColor, defaultTextColorHex), cell.TextDecoration)
+	if cell.TextDecoration != "" && cell.TextDecoration != cssKeywordNone && lineWidth > 0 {
+		drawTextDecoration(tr.pdf, x, baselineY, lineWidth, fontSize, firstNonEmpty(cell.FontColor, defaultTextColorHex), cell.TextDecoration)
+		tracker.invalidateStroke()
+	}
 }
 
-func (tr *TableRenderer) renderCellSubText(cell *CellDef, align string, x, width, left, right, contentWidth, baseline, mainSize float64) {
+func (tr *TableRenderer) renderCellSubTextTracked(cell *CellDef, align string, x, width, left, right, contentWidth, baseline, mainSize float64, tracker *tablePassTracker) {
 	face, style, size := resolveSubTextFont(cell, mainSize)
 	color := firstNonEmpty(cell.SubFontColor, cell.FontColor, defaultSubTextColorHex)
-	tr.pdf.SetFont(face, style, size)
+	tracker.setFont(tr.pdf, face, style, size)
 	red, green, blue := tr.tableColor(color)
-	tr.pdf.SetTextColor(red, green, blue)
-	tr.renderCellTextLines(cell.SubText, align, cell.NoWrap, x, width, left, right, contentWidth, baseline, size*defaultSubTextLineHeight)
+	tracker.setTextColor(tr.pdf, red, green, blue)
+	subText := applyTextTransform(cell.SubText, cell.TextTransform)
+	tr.renderCellSpacedLines(subText, align, cell.LetterSpacing, cell.NoWrap, x, width, left, right, contentWidth, baseline, size*defaultSubTextLineHeight)
 }
 
 func firstNonEmpty(values ...string) string {
@@ -184,11 +191,13 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func (tr *TableRenderer) applyCellStyle(cell *CellDef) (float64, float64) {
+func (tr *TableRenderer) applyCellStyleTracked(cell *CellDef, tracker *tablePassTracker, applyColor bool) (float64, float64) {
 	resolved := resolveCellFontStyle(cell)
-	tr.pdf.SetFont(normalizeCSSFontFamily(resolved.face), normalizeTableFontStyle(resolved.style), resolved.size)
-	r, g, b := tr.tableColor(resolved.color)
-	tr.pdf.SetTextColor(r, g, b)
+	tracker.setFont(tr.pdf, normalizeCSSFontFamily(resolved.face), normalizeTableFontStyle(resolved.style), resolved.size)
+	if applyColor {
+		r, g, b := tr.tableColor(resolved.color)
+		tracker.setTextColor(tr.pdf, r, g, b)
+	}
 	return resolved.size, resolved.lineHeightMul
 }
 
@@ -242,14 +251,14 @@ func mergeTableBoldFontStyle(style string) string {
 }
 
 func normalizeTableFontStyle(style string) string {
+	if fast, ok := fastTableFontStyle(style); ok {
+		return fast
+	}
 	s := strings.TrimSpace(style)
-	if s == "" {
-		return ""
+	if fast, ok := fastTableFontStyle(s); ok {
+		return fast
 	}
 	up := strings.ToUpper(s)
-	if up == "NORMAL" {
-		return ""
-	}
 	var markers strings.Builder
 	for _, field := range splitStyleFields(up) {
 		if marker := tableFontStyleMarker(field); marker != "" {
@@ -259,6 +268,23 @@ func normalizeTableFontStyle(style string) string {
 		}
 	}
 	return orderedTableFontStyle(markers.String())
+}
+
+func fastTableFontStyle(s string) (string, bool) {
+	switch s {
+	case "", "normal", "NORMAL":
+		return "", true
+	case "B", "b", cssFontWeightBold, "BOLD":
+		return "B", true
+	case "I", "i", "italic", "ITALIC", "oblique", "OBLIQUE":
+		return "I", true
+	case "U", "u", "underline", "UNDERLINE":
+		return "U", true
+	case "BI", "IB", "bi", "ib":
+		return "BI", true
+	default:
+		return "", false
+	}
 }
 
 func splitStyleFields(s string) []string {
@@ -371,10 +397,25 @@ func (tr *TableRenderer) drawRowBackground(x, y, width, height float64, bgColor 
 	}
 }
 
-func (tr *TableRenderer) drawCellBackgroundAndBorder(cell *CellDef, x, y, width, height float64) {
+func (tr *TableRenderer) drawCellBackgroundAndBorderTracked(cell *CellDef, x, y, width, height float64, tracker *tablePassTracker) {
 	borders := resolvedBorders(cell.Borders, cell.BorderStyle, cell.BorderColor, cell.BorderWidth, cell.BorderWidthSet)
 	drawBoxFill(tr.pdf, tr.tableColor, x, y, width, height, cell.Background, borders.Radius)
-	drawBoxStroke(tr.pdf, tr.tableColor, x, y, width, height, borders)
+	if width <= 0 || height <= 0 || !borders.anyActive() {
+		return
+	}
+	if borders.hasSideOverride() || len(borderDashPattern(borders.All.Style, borders.All.resolvedWidth())) > 0 {
+		drawBoxStroke(tr.pdf, tr.tableColor, x, y, width, height, borders)
+		tracker.invalidateStroke()
+		return
+	}
+	r, g, b := tr.tableColor(borders.All.resolvedColor())
+	lineW := borders.All.resolvedWidth()
+	tracker.setStroke(tr.pdf, r, g, b, lineW)
+	if clamped := clampBorderRadius(borders.Radius, width, height); clamped > 0 {
+		tr.pdf.RoundedRect(x, y, width, height, clamped, "1234", "D")
+		return
+	}
+	tr.pdf.Rect(x, y, width, height, "D")
 }
 
 func (tr *TableRenderer) drawTableBackgroundAndBorder(x, y, width, height float64, table *TableDef) {

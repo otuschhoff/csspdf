@@ -171,6 +171,9 @@ func waitInflightImageLoad(ctx context.Context, name string, call *inflightImage
 		case <-ctx.Done():
 			return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", name, ctx.Err())
 		}
+		if err := ctx.Err(); err != nil {
+			return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", name, err)
+		}
 	} else {
 		<-call.done
 	}

@@ -117,6 +117,12 @@ func (e *PDFTextEngine) measureLineWidth(line string, style PDFTextStyle) float6
 // comma-separated fallback lists and quoted family names) to the primary font
 // family name understood by gofpdf.
 func normalizeCSSFontFamily(raw string) string {
+	switch raw {
+	case "", defaultTableFontFace:
+		return defaultTableFontFace
+	case "Times", "Courier", "Arial":
+		return raw
+	}
 	for part := range strings.SplitSeq(raw, ",") {
 		cleaned := strings.Trim(strings.TrimSpace(part), `"'`)
 		if cleaned == "" {

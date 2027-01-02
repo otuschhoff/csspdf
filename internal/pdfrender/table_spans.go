@@ -67,13 +67,14 @@ func (tr *TableRenderer) resolvedTableLayoutAndHeights(table *TableDef) (resolve
 		return resolvedTableLayout{}, nil, err
 	}
 	heights := make([]float64, len(table.Rows))
+	var tracker tablePassTracker
 	for rowIndex := range table.Rows {
 		row := &table.Rows[rowIndex]
 		height := row.Height
 		if height == 0 {
 			height = layout.rowHeightMin
 		}
-		if calculated := tr.calculateRowHeight(row, height, layout.padding, layout.colWidths); calculated > height {
+		if calculated := tr.calculateRowHeight(row, height, layout.padding, layout.colWidths, &tracker); calculated > height {
 			height = calculated
 		}
 		heights[rowIndex] = height

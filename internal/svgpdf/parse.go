@@ -91,7 +91,7 @@ func convertHTMLNode(n *html.Node, doc *Document, nodeMap map[*html.Node]*Node, 
 		node.Attrs[key] = a.Val
 	}
 	if rawStyle, ok := node.Attrs["style"]; ok {
-		node.StyleMap = parseInlineStyle(rawStyle)
+		node.StyleMap, node.ImportantMap = parseInlineStyle(rawStyle)
 	}
 	if id := strings.TrimSpace(node.Attrs["id"]); id != "" {
 		node.ID = id
@@ -142,13 +142,13 @@ func appendConvertedChild(parent *Node, child *html.Node, textBuf *strings.Build
 	}
 }
 
-func stripImportantCSSValue(raw string) string {
+func stripImportantCSSValue(raw string) (string, bool) {
 	const importantSuffix = "!important"
 	val := strings.TrimSpace(raw)
 	if len(val) >= len(importantSuffix) && strings.EqualFold(val[len(val)-len(importantSuffix):], importantSuffix) {
-		val = strings.TrimSpace(val[:len(val)-len(importantSuffix)])
+		return strings.TrimSpace(val[:len(val)-len(importantSuffix)]), true
 	}
-	return val
+	return val, false
 }
 
 func normaliseSVGAttrKey(ns, key string) string {
@@ -159,20 +159,29 @@ func normaliseSVGAttrKey(ns, key string) string {
 	return lower
 }
 
-func parseInlineStyle(raw string) map[string]string {
+func parseInlineStyle(raw string) (map[string]string, map[string]string) {
 	out := make(map[string]string)
+	var important map[string]string
 	for decl := range strings.SplitSeq(raw, ";") {
 		rawKey, rawVal, ok := strings.Cut(decl, ":")
 		if !ok {
 			continue
 		}
 		k := strings.ToLower(strings.TrimSpace(rawKey))
-		v := stripImportantCSSValue(rawVal)
-		if k != "" && v != "" {
+		v, isImp := stripImportantCSSValue(rawVal)
+		if k == "" || v == "" {
+			continue
+		}
+		if isImp {
+			if important == nil {
+				important = make(map[string]string)
+			}
+			important[k] = v
+		} else {
 			out[k] = v
 		}
 	}
-	return out
+	return out, important
 }
 
 func populateRootMetrics(doc *Document, root *Node) {
@@ -318,6 +327,9 @@ func parseGradientStop(node *Node) GradientStop {
 func (n *Node) prop(name string) string {
 	if n == nil {
 		return ""
+	}
+	if v, ok := n.ImportantMap[name]; ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
 	}
 	if v, ok := n.StyleMap[name]; ok && strings.TrimSpace(v) != "" {
 		return strings.TrimSpace(v)

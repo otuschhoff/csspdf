@@ -290,13 +290,14 @@ type Mask struct {
 
 // Node represents a single parsed SVG element in the document tree.
 type Node struct {
-	Tag      string
-	ID       string
-	Attrs    map[string]string
-	CSSMap   map[string]string
-	StyleMap map[string]string
-	Text     string
-	Children []*Node
+	Tag          string
+	ID           string
+	Attrs        map[string]string
+	CSSMap       map[string]string
+	StyleMap     map[string]string
+	ImportantMap map[string]string
+	Text         string
+	Children     []*Node
 }
 
 // Document represents a parsed SVG root element with indexed definitions.

@@ -151,8 +151,9 @@ func scaleColumnsToTableWidth(widths []float64, tableWidth float64) float64 {
 
 func (tr *TableRenderer) preferredColumnWidths(table *TableDef, widths []float64, padding float64) []float64 {
 	preferred := append([]float64(nil), widths...)
-	for _, row := range table.Rows {
-		tr.expandRowPreferredWidths(row.Cells, preferred, padding)
+	var tracker tablePassTracker
+	for rowIdx := range table.Rows {
+		tr.expandRowPreferredWidths(table.Rows[rowIdx].Cells, preferred, padding, &tracker)
 	}
 	return preferred
 }
@@ -162,7 +163,7 @@ const (
 	maxWrappingColumnWidth   = 420.0
 )
 
-func (tr *TableRenderer) expandRowPreferredWidths(cells []CellDef, preferred []float64, padding float64) {
+func (tr *TableRenderer) expandRowPreferredWidths(cells []CellDef, preferred []float64, padding float64, tracker *tablePassTracker) {
 	columnIndex := 0
 	for i := range cells {
 		cell := &cells[i]
@@ -170,7 +171,7 @@ func (tr *TableRenderer) expandRowPreferredWidths(cells []CellDef, preferred []f
 		if columnIndex >= len(preferred) || columnIndex+span > len(preferred) {
 			break
 		}
-		required := tr.measureNoWrapCellRequiredWidth(cell, padding)
+		required := tr.measureNoWrapCellRequiredWidth(cell, padding, tracker)
 		if !cell.NoWrap {
 			required = math.Min(required*wrappingColumnWidthRatio, maxWrappingColumnWidth)
 		}
@@ -203,6 +204,7 @@ func (tr *TableRenderer) enforceNoWrapColumnWidths(table *TableDef, widths []flo
 
 func (tr *TableRenderer) noWrapRequirements(table *TableDef, count int, padding float64) ([]float64, []bool) {
 	required, selected := make([]float64, count), make([]bool, count)
+	var tracker tablePassTracker
 	for rowIdx := range table.Rows {
 		row := &table.Rows[rowIdx]
 		columnIndex := 0
@@ -213,7 +215,7 @@ func (tr *TableRenderer) noWrapRequirements(table *TableDef, count int, padding 
 			cell := &row.Cells[cellIdx]
 			span := normalizedColspan(cell.Colspan)
 			if span == 1 {
-				required[columnIndex] = math.Max(required[columnIndex], tr.measureNoWrapCellRequiredWidth(cell, padding))
+				required[columnIndex] = math.Max(required[columnIndex], tr.measureNoWrapCellRequiredWidth(cell, padding, &tracker))
 				selected[columnIndex] = selected[columnIndex] || cell.NoWrap
 			}
 			columnIndex += span
@@ -281,12 +283,12 @@ func allocateOverflowingNoWrap(widths, required []float64, nowrap, wrapping []in
 	}
 }
 
-func (tr *TableRenderer) measureNoWrapCellRequiredWidth(cell *CellDef, padding float64) float64 {
+func (tr *TableRenderer) measureNoWrapCellRequiredWidth(cell *CellDef, padding float64, tracker *tablePassTracker) float64 {
 	if cell == nil {
 		return 0
 	}
 	_, right, _, left := tr.resolvedCellPadding(cell, padding)
-	fontSize, _ := tr.applyCellStyle(cell)
+	fontSize, _ := tr.applyCellStyleTracked(cell, tracker, false)
 	text := cell.Text
 	if cell.Value != nil {
 		text = tr.formatCellValue(cell)
@@ -295,24 +297,29 @@ func (tr *TableRenderer) measureNoWrapCellRequiredWidth(cell *CellDef, padding f
 	maximum := tr.maxLineWidthNoWrap(text, cell.LetterSpacing)
 	if cell.SubText != "" {
 		face, style, size := resolveSubTextFont(cell, fontSize)
-		tr.pdf.SetFont(face, style, size)
-		maximum = math.Max(maximum, tr.maxLineWidthNoWrap(cell.SubText, 0))
+		tracker.setFont(tr.pdf, face, style, size)
+		subText := applyTextTransform(cell.SubText, cell.TextTransform)
+		maximum = math.Max(maximum, tr.maxLineWidthNoWrap(subText, cell.LetterSpacing))
 	}
 	return maximum + left + right
 }
 
 func (tr *TableRenderer) maxLineWidthNoWrap(text string, letterSpacing float64) float64 {
+	normalized := tr.normalizeTableTextForCurrentFont(text)
+	if !strings.ContainsRune(normalized, '\n') {
+		return measureSpacedLineWidth(tr.pdf, normalized, letterSpacing)
+	}
 	maximum := 0.0
-	for line := range strings.SplitSeq(tr.normalizeTableTextForCurrentFont(text), "\n") {
+	for line := range strings.SplitSeq(normalized, "\n") {
 		maximum = math.Max(maximum, measureSpacedLineWidth(tr.pdf, line, letterSpacing))
 	}
 	return maximum
 }
 
-func (tr *TableRenderer) calculateRowHeight(row *RowDef, minimum, padding float64, widths []float64) float64 {
+func (tr *TableRenderer) calculateRowHeight(row *RowDef, minimum, padding float64, widths []float64, tracker *tablePassTracker) float64 {
 	height := minimum
 	for placement := range eachTableCellPlacement(row, widths) {
-		height = math.Max(height, tr.measureCellHeight(&row.Cells[placement.cellIndex], placement.width, padding))
+		height = math.Max(height, tr.measureCellHeight(&row.Cells[placement.cellIndex], placement.width, padding, tracker))
 	}
 	return height
 }
@@ -337,26 +344,27 @@ func (tr *TableRenderer) resolvedCellPadding(cell *CellDef, fallback float64) (f
 	return top, right, bottom, left
 }
 
-func (tr *TableRenderer) measureCellHeight(cell *CellDef, width, padding float64) float64 {
+func (tr *TableRenderer) measureCellHeight(cell *CellDef, width, padding float64, tracker *tablePassTracker) float64 {
 	top, right, bottom, left := tr.resolvedCellPadding(cell, padding)
 	contentWidth := math.Max(width-left-right, 1)
-	fontSize, lineHeightMultiplier := tr.applyCellStyle(cell)
+	fontSize, lineHeightMultiplier := tr.applyCellStyleTracked(cell, tracker, false)
 	text := cell.Text
 	if cell.Value != nil {
 		text = tr.formatCellValue(cell)
 	}
 	text = applyTextTransform(text, cell.TextTransform)
-	lines := tr.wrapSpacedTextLines(text, contentWidth, cell.LetterSpacing, cell.NoWrap)
+	nLines := tr.countWrappedSpacedLines(text, contentWidth, cell.LetterSpacing, cell.NoWrap)
 	lineHeight := resolvedCellLineHeight(cell, fontSize, lineHeightMultiplier)
-	height := top + float64(len(lines))*lineHeight
+	height := top + float64(nLines)*lineHeight
 	if cell.SubText != "" {
 		face, style, size := resolveSubTextFont(cell, fontSize)
-		tr.pdf.SetFont(face, style, size)
-		subLines := tr.wrapTextLines(cell.SubText, contentWidth, cell.NoWrap)
-		if len(subLines) > 0 && len(lines) > 0 {
+		tracker.setFont(tr.pdf, face, style, size)
+		subText := applyTextTransform(cell.SubText, cell.TextTransform)
+		subLineCount := tr.countWrappedSpacedLines(subText, contentWidth, cell.LetterSpacing, cell.NoWrap)
+		if subLineCount > 0 && nLines > 0 {
 			height += lineHeight
 		}
-		height += float64(len(subLines)) * size * defaultSubTextLineHeight
+		height += float64(subLineCount) * size * defaultSubTextLineHeight
 	}
 	return height + bottom
 }

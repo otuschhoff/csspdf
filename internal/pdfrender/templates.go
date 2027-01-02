@@ -104,6 +104,19 @@ func (l *LayoutPDF) TemplateByName(name string) (gofpdf.Template, error) {
 }
 
 func normalizedTemplateFactories(factories map[string]TemplateFactory) map[string]TemplateFactory {
+	if len(factories) == 0 {
+		return nil
+	}
+	alreadyCanonical := true
+	for name, factory := range factories {
+		if factory == nil || name == "" || strings.TrimSpace(name) != name || strings.ToLower(name) != name {
+			alreadyCanonical = false
+			break
+		}
+	}
+	if alreadyCanonical {
+		return factories
+	}
 	result := make(map[string]TemplateFactory, len(factories))
 	for name, factory := range factories {
 		if key := strings.ToLower(strings.TrimSpace(name)); key != "" && factory != nil {

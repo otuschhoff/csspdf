@@ -135,8 +135,9 @@ func appendStyleNodeText(n *html.Node, buf *strings.Builder, maxBytes int64) err
 }
 
 type normalizedSVGDecl struct {
-	prop string
-	val  string
+	prop      string
+	val       string
+	important bool
 }
 
 func compileSVGDeclarations(decls []*css.Declaration) []normalizedSVGDecl {
@@ -146,9 +147,9 @@ func compileSVGDeclarations(decls []*css.Declaration) []normalizedSVGDecl {
 			continue
 		}
 		prop := strings.ToLower(strings.TrimSpace(d.Property))
-		val := stripImportantCSSValue(d.Value)
+		val, inlineImp := stripImportantCSSValue(d.Value)
 		if prop != "" && val != "" {
-			out = append(out, normalizedSVGDecl{prop: prop, val: val})
+			out = append(out, normalizedSVGDecl{prop: prop, val: val, important: d.Important || inlineImp})
 		}
 	}
 	return out
@@ -169,12 +170,44 @@ func applyRuleToSVG(svgRoot *html.Node, nodeMap map[*html.Node]*Node, selectors 
 			if !ok {
 				continue
 			}
+			applyCompiledSVGDecls(target, compiled)
+		}
+	}
+}
+
+func applyCompiledSVGDecls(target *Node, compiled []normalizedSVGDecl) {
+	for _, d := range compiled {
+		if !d.important {
 			if target.CSSMap == nil {
 				target.CSSMap = make(map[string]string, len(compiled))
 			}
-			for _, d := range compiled {
-				target.CSSMap[d.prop] = d.val
+			target.CSSMap[d.prop] = d.val
+			continue
+		}
+		// Inline style="... !important" was parsed into ImportantMap before <style> rules;
+		// only write stylesheet !important when inline style did not already mark it !important.
+		if _, inlineHasImp := target.ImportantMap[d.prop]; inlineHasImp && hasInlineDeclKey(target.Attrs["style"], d.prop) {
+			continue
+		}
+		if target.ImportantMap == nil {
+			target.ImportantMap = make(map[string]string, 2)
+		}
+		target.ImportantMap[d.prop] = d.val
+	}
+}
+
+func hasInlineDeclKey(rawStyle, wantProp string) bool {
+	for decl := range strings.SplitSeq(rawStyle, ";") {
+		k, rawVal, ok := strings.Cut(decl, ":")
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(k), wantProp) {
+			_, isImp := stripImportantCSSValue(rawVal)
+			if isImp {
+				return true
 			}
 		}
 	}
+	return false
 }

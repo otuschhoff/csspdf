@@ -303,7 +303,9 @@ func TestCompiledAssetsImageCacheCoalescingEvictionAndFontPreload(t *testing.T) 
 
 	<-started
 	// Worker 1 cancels its own context while waiting; Worker 2 stays active.
+	w1Done := make(chan struct{})
 	wg.Go(func() {
+		defer close(w1Done)
 		_, errs[1] = cache.loadOrFetch(cancelWaiterCtx, logoKey, func() (pdfrender.ImageResource, error) {
 			fetches.Add(1)
 			return pdfrender.ImageResource{}, nil
@@ -316,8 +318,8 @@ func TestCompiledAssetsImageCacheCoalescingEvictionAndFontPreload(t *testing.T) 
 		})
 	})
 
-	time.Sleep(10 * time.Millisecond)
 	cancelWaiter()
+	<-w1Done
 	close(release)
 	wg.Wait()
 

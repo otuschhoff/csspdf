@@ -133,8 +133,8 @@ func TestCalculateRowHeightUsesSpannedWidth(t *testing.T) {
 	renderer := NewTableRenderer(pdf, nil)
 	row := RowDef{Cells: []CellDef{{Text: "one two three four five six seven eight", Colspan: 2}, {Text: "last"}}}
 	widths := []float64{50, 150, 60}
-	want := renderer.measureCellHeight(&row.Cells[0], 200, 4)
-	if got := renderer.calculateRowHeight(&row, 0, 4, widths); got != want {
+	want := renderer.measureCellHeight(&row.Cells[0], 200, 4, nil)
+	if got := renderer.calculateRowHeight(&row, 0, 4, widths, nil); got != want {
 		t.Fatalf("row height = %f, want spanning-cell height %f", got, want)
 	}
 }
@@ -182,8 +182,8 @@ func TestResolveTableLayout_AutoHonorsNoWrapMinimums(t *testing.T) {
 		},
 	}
 
-	requiredDate := r.measureNoWrapCellRequiredWidth(&table.Rows[0].Cells[0], table.Padding)
-	requiredHours := r.measureNoWrapCellRequiredWidth(&table.Rows[0].Cells[1], table.Padding)
+	requiredDate := r.measureNoWrapCellRequiredWidth(&table.Rows[0].Cells[0], table.Padding, nil)
+	requiredHours := r.measureNoWrapCellRequiredWidth(&table.Rows[0].Cells[1], table.Padding, nil)
 
 	layout := r.resolveTableLayout(table)
 	if layout.colWidths[0] < requiredDate {
@@ -237,7 +237,8 @@ func TestWrapTextLinesHardBreaksLongUnspacedTokens(t *testing.T) {
 
 	token := "FILESET_RESTORE_FILE_3c144cf2-46c4-460f-94bb-4ffd89f6974c_6730d71e:::0"
 	const maxWidth = 100.0
-	lines := r.wrapTextLines(token, maxWidth, false)
+	var wrapBuf [1]string
+	lines := r.wrapSpacedTextLinesInto(token, maxWidth, 0, false, &wrapBuf)
 	if len(lines) < 2 {
 		t.Fatalf("expected long token to wrap into multiple lines, got %v", lines)
 	}
@@ -496,18 +497,19 @@ func TestTableCellNamedColorsSpacedWrappingAndSubTextMetrics(t *testing.T) {
 	// Letter-spacing must wrap and increase measured height in narrow table cells.
 	narrowNormal := &CellDef{Text: "Alpha Beta Gamma", FontSize: 10}
 	narrowSpaced := &CellDef{Text: "Alpha Beta Gamma", FontSize: 10, LetterSpacing: 3.0}
-	hNormal := r.measureCellHeight(narrowNormal, 75, 4)
-	hSpaced := r.measureCellHeight(narrowSpaced, 75, 4)
+	hNormal := r.measureCellHeight(narrowNormal, 75, 4, nil)
+	hSpaced := r.measureCellHeight(narrowSpaced, 75, 4, nil)
 	if hSpaced <= hNormal {
 		t.Fatalf("expected letter-spaced cell height (%v) > unspaced height (%v)", hSpaced, hNormal)
 	}
-	if lines := r.wrapSpacedTextLines("ABCDEFGHIJ", 35, 3.0, false); len(lines) < 2 {
+	var spacedBuf [1]string
+	if lines := r.wrapSpacedTextLinesInto("ABCDEFGHIJ", 35, 3.0, false, &spacedBuf); len(lines) < 2 {
 		t.Fatalf("expected hard-broken spaced word across multiple lines, got %q", lines)
 	}
 
 	// Subtext height measurement must match renderCellSubText's mainSize-3 sizing.
 	subCell := &CellDef{Text: "Title", SubText: "Subtitle", FontSize: 16}
-	measuredH := r.measureCellHeight(subCell, 120, 5)
+	measuredH := r.measureCellHeight(subCell, 120, 5, nil)
 	// Expected: top(5) + main(16*1.2=19.2) + gap(19.2) + sub(13*1.2=15.6) + bottom(5) = 64.0
 	if measuredH < 63.5 {
 		t.Fatalf("measureCellHeight for 16pt main + subtext = %.2f, expected >= 63.5 (matching 13pt subtext)", measuredH)
@@ -720,5 +722,88 @@ func TestTableColspanDoSCapSpanOverflowRowHeightUnitsAndPlainErrors(t *testing.T
 	}
 	if renderErr := nilFmtRenderer.RenderTable(context.Background(), typedTable); renderErr != nil {
 		t.Fatalf("RenderTable with nil CellFormatter failed: %v", renderErr)
+	}
+}
+
+func TestTableTitleCP1252SubTextTypographyTrackerSwitchingAndMarginBoxBg(t *testing.T) {
+	// 1. TableDef.Title encodes CP-1252 (€, —, Ü), SubText honors TextTransform + LetterSpacing,
+	// and tablePassTracker switches cleanly across dashed/badge/underlined/row-stroked/solid cells
+	// while deduplicating redundant Tf operators on uniform rows.
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.SetCompression(false)
+	pdf.AddPage()
+	tr := NewTableRenderer(pdf, nil)
+	rowStroke := true
+	tbl := &TableDef{
+		Title:   "Übersicht — Positionen (€)",
+		Width:   300,
+		Columns: []ColumnDef{{Width: 150}, {Width: 150}},
+		Rows: []RowDef{
+			{
+				Header: true,
+				Cells:  []CellDef{{Text: "Header A", Bold: true}, {Text: "Header B", Bold: true}},
+			},
+			{
+				Stroke: &rowStroke,
+				Cells: []CellDef{
+					{
+						Text:            "main",
+						SubText:         "sub line",
+						TextTransform:   "uppercase",
+						LetterSpacing:   1.0,
+						TextDecoration:  "underline",
+						BorderStyle:     "dashed",
+						BorderWidth:     1.5,
+						BorderWidthSet:  true,
+						BorderColor:     "#ff0000",
+						BadgeBackground: "#eeeeee",
+					},
+					{Text: "Plain 1", BorderStyle: "solid", BorderWidth: 0.5, BorderWidthSet: true},
+				},
+			},
+			{Cells: []CellDef{{Text: "Plain 2", BorderStyle: "solid", BorderWidth: 0.5, BorderWidthSet: true}, {Text: "Plain 3", BorderStyle: "solid", BorderWidth: 0.5, BorderWidthSet: true}}},
+			{Cells: []CellDef{{Text: "Plain 4", BorderStyle: "solid", BorderWidth: 0.5, BorderWidthSet: true}, {Text: "Plain 5", BorderStyle: "solid", BorderWidth: 0.5, BorderWidthSet: true}}},
+		},
+	}
+	if err := tr.RenderTable(t.Context(), tbl); err != nil {
+		t.Fatalf("RenderTable failed: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	raw := buf.Bytes()
+	if bytes.Contains(raw, []byte("\xe2\x82\xac")) {
+		t.Fatal("TableDef.Title emitted raw UTF-8 for '€' instead of CP-1252 0x80")
+	}
+	if !bytes.Contains(raw, []byte("\xdcbersicht \x97 Positionen \\(\x80\\)")) {
+		t.Fatal("expected CP-1252 encoded TableDef.Title in PDF stream")
+	}
+	// Uppercase SubText ("SUB LINE") rendered with letter-spacing emits individual glyph (S) .. (U) .. (B).
+	if !bytes.Contains(raw, []byte("(S) Tj")) || !bytes.Contains(raw, []byte("(L) Tj")) {
+		t.Fatal("expected uppercase letter-spaced SubText glyphs in PDF stream")
+	}
+
+	// 2. @page margin box with background-color + horizontal padding + CSS hex escape.
+	mbLayout := newFlowTestLayout(t)
+	mbLayout.PDF.SetCompression(false)
+	mbLayout.SetPageMarginBoxes(templateload.ParsePageMarginBoxes(`
+@page {
+  @top-center {
+    content: "\00A9  2027";
+    background-color: #fef3c7;
+    padding: 2pt 6pt;
+    color: #111111 !important;
+  }
+}`))
+	if err := mbLayout.RenderFinalFlowPageNums(t.Context()); err != nil {
+		t.Fatalf("RenderFinalFlowPageNums failed: %v", err)
+	}
+	var mbBuf bytes.Buffer
+	if err := mbLayout.PDF.Output(&mbBuf); err != nil {
+		t.Fatalf("mbLayout.PDF.Output failed: %v", err)
+	}
+	if !bytes.Contains(mbBuf.Bytes(), []byte("\xa9 2027")) {
+		t.Fatal("expected CP-1252 encoded '© 2027' from CSS hex escape in margin box stream")
 	}
 }
