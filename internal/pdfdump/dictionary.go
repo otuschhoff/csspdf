@@ -86,8 +86,11 @@ func parseDictEntry(inner string, start, index int) (dictEntry, int) {
 }
 
 func isDictDelimiter(character byte) bool {
+	if isSpace(character) {
+		return true
+	}
 	switch character {
-	case ' ', '\t', '\n', '\r', '/', '[', ']', '<', '>', '(', ')':
+	case '/', '[', ']', '<', '>', '(', ')', '{', '}', '%':
 		return true
 	}
 	return false
@@ -184,10 +187,7 @@ func parseTerminatedToken(value string, start int, terminator byte) (string, int
 
 func parseBareOrReferenceToken(value string, start int) (string, int) {
 	end := start
-	for end < len(value) && !isSpace(value[end]) {
-		if strings.ContainsRune("/[]<>()", rune(value[end])) {
-			break
-		}
+	for end < len(value) && !isDictDelimiter(value[end]) {
 		end++
 	}
 	if end == start {
@@ -227,10 +227,7 @@ func parseSimpleToken(value string, start int) (string, int) {
 		return "", start
 	}
 	end := start
-	for end < len(value) && !isSpace(value[end]) {
-		if strings.ContainsRune("/[]<>()", rune(value[end])) {
-			break
-		}
+	for end < len(value) && !isDictDelimiter(value[end]) {
 		end++
 	}
 	if end == start {
@@ -259,7 +256,7 @@ func isIntegerToken(token string) bool {
 }
 
 func isSpace(character byte) bool {
-	return character == ' ' || character == '\t' || character == '\n' || character == '\r'
+	return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f' || character == 0
 }
 func compactSpaces(value string) string { return strings.Join(strings.Fields(value), " ") }
 

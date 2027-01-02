@@ -43,6 +43,29 @@ func (m Matrix) Apply(x, y float64) (float64, float64) {
 	return m.A*x + m.C*y + m.E, m.B*x + m.D*y + m.F
 }
 
+const minDeterminant = 1e-12
+
+// Inverse returns the affine inverse of m when m is non-singular and finite.
+func (m Matrix) Inverse() (Matrix, bool) {
+	det := m.A*m.D - m.B*m.C
+	if !isFiniteFloat(det) || math.Abs(det) < minDeterminant {
+		return Matrix{}, false
+	}
+	invDet := 1.0 / det
+	inv := Matrix{
+		A: m.D * invDet,
+		B: -m.B * invDet,
+		C: -m.C * invDet,
+		D: m.A * invDet,
+		E: (m.C*m.F - m.D*m.E) * invDet,
+		F: (m.B*m.E - m.A*m.F) * invDet,
+	}
+	if !inv.isFinite() {
+		return Matrix{}, false
+	}
+	return inv, true
+}
+
 // ToPDFTransform converts an SVG top-down affine matrix into a gofpdf
 // TransformMatrix in PDF bottom-up coordinates for a surface of height pageH
 // and unit scale factor unitScale (PDF points per user unit).
@@ -112,16 +135,38 @@ func ParseTransform(raw string) (Matrix, bool) {
 			break
 		}
 		name := strings.ToLower(strings.TrimSpace(s[:open]))
-		args := parseNumberList(s[open+1 : open+1+closeIdx])
-		if op, ok := buildTransformOp(name, args); ok && op.isFinite() {
-			if next := result.Mul(op); next.isFinite() {
-				result = next
-				parsedAny = true
+		argsBuf, nArgs, validArgs := parseTransformArgs(s[open+1 : open+1+closeIdx])
+		if validArgs {
+			if op, ok := buildTransformOp(name, argsBuf[:nArgs]); ok && op.isFinite() {
+				if next := result.Mul(op); next.isFinite() {
+					result = next
+					parsedAny = true
+				}
 			}
 		}
 		s = strings.TrimLeft(s[open+1+closeIdx+1:], " \t\r\n,")
 	}
 	return result, parsedAny
+}
+
+func parseTransformArgs(raw string) ([matrixArgCount]float64, int, bool) {
+	var out [matrixArgCount]float64
+	count := 0
+	i := 0
+	for i < len(raw) {
+		i = skipSeparators(raw, i)
+		if i >= len(raw) {
+			break
+		}
+		num, next, ok := scanFloatToken(raw, i)
+		if !ok || count >= matrixArgCount {
+			return out, 0, false
+		}
+		out[count] = num
+		count++
+		i = next
+	}
+	return out, count, count > 0
 }
 
 func buildTransformOp(name string, args []float64) (Matrix, bool) {
@@ -151,27 +196,29 @@ func buildMatrixOp(args []float64) (Matrix, bool) {
 }
 
 func buildTranslateOp(args []float64) (Matrix, bool) {
-	if len(args) == 1 {
+	switch len(args) {
+	case 1:
 		return translateMatrix(args[0], 0), true
-	}
-	if len(args) >= 2 {
+	case 2:
 		return translateMatrix(args[0], args[1]), true
+	default:
+		return Matrix{}, false
 	}
-	return Matrix{}, false
 }
 
 func buildScaleOp(args []float64) (Matrix, bool) {
-	if len(args) == 1 {
+	switch len(args) {
+	case 1:
 		return scaleMatrix(args[0], args[0]), true
-	}
-	if len(args) >= 2 {
+	case 2:
 		return scaleMatrix(args[0], args[1]), true
+	default:
+		return Matrix{}, false
 	}
-	return Matrix{}, false
 }
 
 func buildSkewXOp(args []float64) (Matrix, bool) {
-	if len(args) >= 1 {
+	if len(args) == 1 {
 		if t, ok := skewTangent(args[0]); ok {
 			return Matrix{A: 1, C: t, D: 1}, true
 		}
@@ -180,7 +227,7 @@ func buildSkewXOp(args []float64) (Matrix, bool) {
 }
 
 func buildSkewYOp(args []float64) (Matrix, bool) {
-	if len(args) >= 1 {
+	if len(args) == 1 {
 		if t, ok := skewTangent(args[0]); ok {
 			return Matrix{A: 1, B: t, D: 1}, true
 		}
@@ -189,20 +236,15 @@ func buildSkewYOp(args []float64) (Matrix, bool) {
 }
 
 func buildRotateOp(args []float64) (Matrix, bool) {
-	if len(args) == 1 {
+	switch len(args) {
+	case 1:
 		return rotateMatrix(args[0]), true
-	}
-	if len(args) >= rotateCenterArgCount {
+	case rotateCenterArgCount:
 		cx, cy := args[1], args[2]
 		return translateMatrix(cx, cy).Mul(rotateMatrix(args[0])).Mul(translateMatrix(-cx, -cy)), true
+	default:
+		return Matrix{}, false
 	}
-	return Matrix{}, false
-}
-
-// parseNumberList extracts whitespace- or comma-separated floating-point numbers.
-func parseNumberList(raw string) []float64 {
-	nums, _ := parseNumberListBounded(raw, 0)
-	return nums
 }
 
 // parseNumberListBounded extracts floating-point numbers up to maxCount

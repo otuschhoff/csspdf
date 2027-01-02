@@ -210,7 +210,7 @@ func (state *docFlowState) nextPage(ctx context.Context) error {
 
 func (state *docFlowState) renderElement(ctx context.Context, elem pdfdom.PDFElementNode) (bool, error) {
 	switch node := elem.(type) {
-	case *pdfdom.ElemDiv, *pdfdom.ElemH1, *pdfdom.ElemH2, *pdfdom.ElemH3:
+	case *pdfdom.ElemDiv, *pdfdom.ElemH1, *pdfdom.ElemH2, *pdfdom.ElemH3, *pdfdom.ElemUl, *pdfdom.ElemOl:
 		return state.renderBlock(ctx, node)
 	case *pdfdom.ElemTable:
 		return false, state.renderTable(ctx, node)

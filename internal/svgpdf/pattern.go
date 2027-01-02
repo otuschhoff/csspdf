@@ -101,7 +101,8 @@ func (r *renderer) fillWithPattern(segs []pathSegment, patID string, style *rend
 	}
 	bounds := segmentsBounds(segs)
 	tileX, tileY, tileW, tileH := resolvePatternTile(pat, bounds)
-	if !bounds.Valid || bounds.width() <= 0 || bounds.height() <= 0 || tileW <= 0 || tileH <= 0 {
+	tileBounds, validBounds := resolvePatternSpaceBounds(pat, bounds)
+	if !validBounds || tileW <= 0 || tileH <= 0 {
 		return nil
 	}
 
@@ -119,7 +120,34 @@ func (r *renderer) fillWithPattern(segs []pathSegment, patID string, style *rend
 	if pat.HasTransform && !pat.Transform.IsIdentity() {
 		r.tpl.Transform(pat.Transform.ToPDFTransform(r.pageH, r.unitScale))
 	}
-	return r.renderPatternTiles(pat, bounds, tileX, tileY, tileW, tileH, style, depth)
+	return r.renderPatternTiles(pat, tileBounds, bounds, tileX, tileY, tileW, tileH, style, depth)
+}
+
+func resolvePatternSpaceBounds(pat *Pattern, bounds Rect) (Rect, bool) {
+	if !bounds.Valid || bounds.width() <= 0 || bounds.height() <= 0 {
+		return Rect{}, false
+	}
+	if !pat.HasTransform || pat.Transform.IsIdentity() {
+		return bounds, true
+	}
+	inv, invertible := pat.Transform.Inverse()
+	if !invertible {
+		return Rect{}, false
+	}
+	var out Rect
+	for _, corner := range [4][2]float64{
+		{bounds.MinX, bounds.MinY},
+		{bounds.MaxX, bounds.MinY},
+		{bounds.MaxX, bounds.MaxY},
+		{bounds.MinX, bounds.MaxY},
+	} {
+		tx, ty := inv.Apply(corner[0], corner[1])
+		if !isFiniteFloat(tx) || !isFiniteFloat(ty) {
+			return Rect{}, false
+		}
+		out.includePoint(tx, ty)
+	}
+	return out, out.Valid && out.width() > 0 && out.height() > 0
 }
 
 func resolvePatternTile(pat *Pattern, bounds Rect) (float64, float64, float64, float64) {
@@ -152,9 +180,9 @@ func computePatternTileRange(minCoord, maxCoord, tileOrigin, tileSize float64, m
 	return start, end, true
 }
 
-func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, tileW, tileH float64, style *renderStyle, depth int) error {
-	startCol, endCol, okCol := computePatternTileRange(bounds.MinX, bounds.MaxX, tileX, tileW, r.limits.MaxPatternTiles)
-	startRow, endRow, okRow := computePatternTileRange(bounds.MinY, bounds.MaxY, tileY, tileH, r.limits.MaxPatternTiles)
+func (r *renderer) renderPatternTiles(pat *Pattern, tileBounds, objBounds Rect, tileX, tileY, tileW, tileH float64, style *renderStyle, depth int) error {
+	startCol, endCol, okCol := computePatternTileRange(tileBounds.MinX, tileBounds.MaxX, tileX, tileW, r.limits.MaxPatternTiles)
+	startRow, endRow, okRow := computePatternTileRange(tileBounds.MinY, tileBounds.MaxY, tileY, tileH, r.limits.MaxPatternTiles)
 	if !okCol || !okRow {
 		return nil
 	}
@@ -168,7 +196,7 @@ func (r *renderer) renderPatternTiles(pat *Pattern, bounds Rect, tileX, tileY, t
 		contentTransform = computeViewBoxTransform(pat.ViewBox, pat.AspectRatio, tileW, tileH)
 		refW, refH = pat.ViewBox.Width, pat.ViewBox.Height
 	case strings.EqualFold(pat.ContentUnits, unitsObjectBoundingBox):
-		contentTransform = scaleMatrix(bounds.width(), bounds.height())
+		contentTransform = scaleMatrix(objBounds.width(), objBounds.height())
 		refW, refH = 1, 1
 	default:
 		contentTransform = IdentityMatrix()

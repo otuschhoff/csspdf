@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/image/font/gofont/goregular"
+
 	"github.com/otuschhoff/gofpdf"
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
@@ -366,7 +368,11 @@ func TestNormalizeCSSFontFamilyFallbackLists(t *testing.T) {
 	cases := map[string]string{
 		`"Helvetica", Arial, sans-serif`: "Helvetica",
 		`serif`:                          "Times",
+		`ui-serif`:                       "Times",
 		`monospace`:                      "Courier",
+		`ui-monospace, monospace`:        "Courier",
+		`system-ui, sans-serif`:          "Helvetica",
+		`ui-sans-serif`:                  "Helvetica",
 		`Futura-Medium, sans-serif`:      "Helvetica",
 		`  "Inter", sans-serif`:          "Inter",
 		``:                               "Helvetica",
@@ -594,5 +600,70 @@ func TestFontGlyphRegistryZeroValueAndUTF8Runes(t *testing.T) {
 	glyphs := string(engine.GlyphRegistry().UsedGlyphs("Helvetica"))
 	if strings.ContainsRune(glyphs, '\ufffd') || !strings.ContainsRune(glyphs, '€') || !strings.ContainsRune(glyphs, 'ä') {
 		t.Fatalf("GlyphRegistry recorded corrupted CP-1252 runes: %q", glyphs)
+	}
+}
+
+func TestPureASCIIFastPathAndBinarySearchClipToWidth(t *testing.T) {
+	ascii := "Invoice #2026-0042 - Subtotal $1,250.00\tOK\nLine 2"
+	allocs := testing.AllocsPerRun(100, func() {
+		if got := encodePDFTextLatin1(ascii); got != ascii {
+			t.Fatalf("encodePDFTextLatin1(ascii) = %q, want %q", got, ascii)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("encodePDFTextLatin1(pure ASCII) allocs = %v, want 0", allocs)
+	}
+	if got := encodePDFTextLatin1("€ ä – Ω"); got != "\x80 \xe4 \x96 ?" {
+		t.Fatalf("encodePDFTextLatin1(mixed CP-1252/Unicode) = %q", got)
+	}
+
+	// Pure-ASCII table text must bypass encodedTextCache map growth, while non-ASCII caches.
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	pdf.SetFont("Helvetica", "", 10)
+	tr := NewTableRenderer(pdf, nil)
+	if got := tr.normalizeTableTextForCurrentFont("Pure ASCII Cell"); got != "Pure ASCII Cell" {
+		t.Fatalf("normalizeTableTextForCurrentFont(ASCII) = %q", got)
+	}
+	if len(tr.encodedTextCache) != 0 {
+		t.Fatalf("expected encodedTextCache to stay empty for pure ASCII, got %d entries", len(tr.encodedTextCache))
+	}
+	if got := tr.normalizeTableTextForCurrentFont("100 €"); got != "100 \x80" || len(tr.encodedTextCache) != 1 {
+		t.Fatalf("normalizeTableTextForCurrentFont(CP-1252) = %q, cache=%d", got, len(tr.encodedTextCache))
+	}
+
+	// Verify O(log N) clipToWidth matches exact linear prefix boundary for both CP-1252 and UTF-8 fonts.
+	engine := NewPDFTextEngine(pdf, nil)
+	longASCII := strings.Repeat("AbcdEfgh1234", 10)
+	clipped, wasClipped := engine.clipToWidth(longASCII, 65, 0.5)
+	if !wasClipped || clipped == "" || clipped == longASCII {
+		t.Fatalf("CP-1252 clipToWidth = (%q, %v)", clipped, wasClipped)
+	}
+	if measureSpacedLineWidth(pdf, clipped, 0.5) > 65 {
+		t.Fatal("clipped CP-1252 text still exceeds width")
+	}
+	if measureSpacedLineWidth(pdf, longASCII[:len(clipped)+1], 0.5) <= 65 {
+		t.Fatal("CP-1252 binary search stopped too early")
+	}
+	if emptyClip, ok := engine.clipToWidth(longASCII, 0.5, 0); !ok || emptyClip != "" {
+		t.Fatalf("tiny width CP-1252 clipToWidth = (%q, %v), want (\"\", true)", emptyClip, ok)
+	}
+
+	pdf.AddUTF8FontFromBytes("GoRegular", "", goregular.TTF)
+	pdf.SetFont("GoRegular", "", 10)
+	utf8Sample := "ÄÖÜß€—HelloWorldÄÖÜß€—HelloWorld"
+	uClipped, uWasClipped := engine.clipToWidth(utf8Sample, 70, 0.4)
+	if !uWasClipped || uClipped == "" || strings.ContainsRune(uClipped, '\ufffd') {
+		t.Fatalf("UTF-8 clipToWidth = (%q, %v)", uClipped, uWasClipped)
+	}
+	if measureSpacedLineWidth(pdf, uClipped, 0.4) > 70 {
+		t.Fatal("clipped UTF-8 text exceeds target width")
+	}
+	remRunes := []rune(utf8Sample[len(uClipped):])
+	if len(remRunes) == 0 || measureSpacedLineWidth(pdf, uClipped+string(remRunes[0]), 0.4) <= 70 {
+		t.Fatal("UTF-8 binary search stopped before maximal fitting rune boundary")
+	}
+	if emptyUTF8, ok := engine.clipToWidth(utf8Sample, 0.5, 0); !ok || emptyUTF8 != "" {
+		t.Fatalf("tiny width UTF-8 clipToWidth = (%q, %v), want (\"\", true)", emptyUTF8, ok)
 	}
 }

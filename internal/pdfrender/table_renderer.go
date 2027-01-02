@@ -368,10 +368,7 @@ func (tr *TableRenderer) hardBreakLine(line string, width, letterSpacing float64
 }
 
 func (tr *TableRenderer) normalizeTableTextForCurrentFont(text string) string {
-	if text == "" {
-		return ""
-	}
-	if tr.pdf.CurrentFontIsUTF8() {
+	if text == "" || tr.pdf.CurrentFontIsUTF8() || isPureASCII(text) {
 		return text
 	}
 	if encoded, ok := tr.encodedTextCache[text]; ok {

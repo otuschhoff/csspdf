@@ -125,7 +125,7 @@ func (e *PDFTextEngine) layoutTextSegment(segment string, style PDFTextStyle, bo
 		return []string{segment}, false
 	}
 	if style.LetterSpacing != 0 {
-		return e.wrapSpacedSegment(segment, box.Width, style.LetterSpacing), false
+		return wrapSpacedTextSegment(e.pdf, segment, box.Width, style.LetterSpacing), false
 	}
 	if fitsSingleUnspacedLine(e.pdf, segment, box.Width) {
 		return []string{segment}, false

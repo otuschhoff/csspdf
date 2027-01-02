@@ -47,10 +47,6 @@ func DefaultLimits() Limits {
 	return Limits{InputBytes: defaultInputLimitBytes, DecompressedBytes: defaultDecompressedLimitBytes}
 }
 
-func defaultLimits() Limits {
-	return DefaultLimits()
-}
-
 // DumpPDF reads a PDF file and prints its structure with bounded parsing.
 func DumpPDF(pdfPath string) error {
 	return DumpPDFTo(pdfPath, os.Stdout, DefaultLimits())
@@ -268,10 +264,11 @@ func (d *boundedDumper) decodeStream(objNum string, dictPart, streamData []byte)
 }
 
 func formatDecodedStream(data, dictPart []byte, dictStr string, isHint, useColor bool) string {
+	dm := dictEntriesMap(dictStr)
 	switch {
-	case bytes.Contains(dictPart, []byte("/ObjStm")), bytes.Contains(dictPart, []byte("/Type/ObjStm")):
+	case dm["Type"] == "/ObjStm" || bytes.Contains(dictPart, []byte("/ObjStm")):
 		return formatObjectStreamContentWithColor(data, useColor)
-	case bytes.Contains(dictPart, []byte("/Type /XRef")), bytes.Contains(dictPart, []byte("/Type/XRef")):
+	case dm["Type"] == "/XRef" || bytes.Contains(dictPart, []byte("/Type /XRef")) || bytes.Contains(dictPart, []byte("/Type/XRef")):
 		return formatXRefStream(data, dictStr)
 	case isHint:
 		return formatHintStream(data, dictStr)

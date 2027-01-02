@@ -138,7 +138,7 @@ func TestStreamTextAndBinaryFormatting(t *testing.T) {
 	if got := extractTJText(`[(Hello ) -10 <776f726c64> (\!)] TJ`); got != `Hello world\!` {
 		t.Fatalf("TJ text = %q", got)
 	}
-	if extractTJText("not an array") != "" || decodeHexString("123") != "" || decodeHexString("41xx42") != "AB" {
+	if extractTJText("not an array") != "" || decodeHexString("415") != "AP" || decodeHexString("zz") != "" || decodeHexString("41xx42") != "AB" {
 		t.Fatal("invalid text-array handling failed")
 	}
 	if !isReadable("readable") || isReadable("") || isReadable("\x00\x01\x02a") {
@@ -222,6 +222,40 @@ func TestInspectionLimitErrorContract(t *testing.T) {
 	err := &InspectionLimitError{Stage: "input", Limit: 1, Actual: 2}
 	if !strings.Contains(err.Error(), "actual=2") || !errors.Is(err, limitmarker.ErrExceeded) {
 		t.Fatalf("inspection limit error = %v", err)
+	}
+}
+
+func TestISO32000LiteralNestedParensHexStringsAndDelimiters(t *testing.T) {
+	// ISO 32000-1 §7.3.4.2: balanced unescaped parentheses inside literal strings need no backslash.
+	if got := extractTJText(`[(Outer (inner (deep)) text) -20 ( \(escaped\) )] TJ`); got != `Outer (inner (deep)) text \(escaped\) ` {
+		t.Fatalf("nested literal TJ text = %q", got)
+	}
+
+	// ISO 32000-1 §7.3.4.3: hex strings ignore all PDF whitespace (NUL, HT, LF, FF, CR, SP)
+	// and assume a trailing '0' when the final nibble is omitted (e.g. <901FA> -> 0x90 0x1F 0xA0).
+	if got := decodeHexString("901FA"); got != "\x90\x1f\xa0" {
+		t.Fatalf("decodeHexString(901FA) = %x, want 901fa0", got)
+	}
+	if got := decodeHexString("48\t65\n6C\r6C\f6F\x00 21"); got != "Hello!" {
+		t.Fatalf("decodeHexString(PDF whitespace) = %q, want %q", got, "Hello!")
+	}
+	if got := decodeHexString(" \t\r\n\f "); got != "" {
+		t.Fatalf("decodeHexString(whitespace-only) = %q, want empty", got)
+	}
+	if got := extractTJText(`[<48 69 2> (1)] TJ`); got != "Hi 1" {
+		t.Fatalf("extractTJText(odd hex + literal) = %q, want %q", got, "Hi 1")
+	}
+
+	// ISO 32000-1 §7.2.2: form-feed/newline whitespace and %/{/} delimiters in dictionaries,
+	// including newline-separated /Type\n/XRef stream dispatch.
+	entries := dictEntriesMap("<< /Type\n/XRef\f/Filter/FlateDecode /Note%comment\n/Val >>")
+	if entries["Type"] != "/XRef" || entries["Filter"] != "/FlateDecode" {
+		t.Fatalf("unexpected dictEntriesMap = %+v", entries)
+	}
+	xrefData := []byte{1, 16, 0}
+	out := formatDecodedStream(xrefData, []byte("<< /Type\n/XRef /W [1 1 1] /Size 1 >>"), "<< /Type\n/XRef /W [1 1 1] /Size 1 >>", false, false)
+	if !strings.Contains(out, "in-use") {
+		t.Fatalf("newline-separated /Type /XRef stream did not dispatch to formatXRefStream: %q", out)
 	}
 }
 

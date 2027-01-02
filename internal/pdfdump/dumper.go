@@ -86,11 +86,10 @@ func commandCommentaryWithColor(cmdLine string, useColor bool) string {
 	if line == "" {
 		return ""
 	}
-	tokens := strings.Fields(line)
-	if len(tokens) == 0 {
-		return ""
+	op := line
+	if lastSep := strings.LastIndexAny(line, " \t\r\n"); lastSep >= 0 {
+		op = line[lastSep+1:]
 	}
-	op := tokens[len(tokens)-1]
 
 	msg, ok := pdfCommandComments[op]
 	if !ok {
@@ -126,6 +125,7 @@ func extractTJText(cmdLine string) string {
 type textArrayState struct {
 	parts                     []string
 	current                   strings.Builder
+	parenDepth                int
 	inLiteral, inHex, escaped bool
 }
 
@@ -159,8 +159,14 @@ func (state *textArrayState) consumeLiteral(character byte) {
 		state.current.WriteByte(character)
 		state.escaped = true
 	case '(':
-		state.current.Reset()
+		state.parenDepth++
+		state.current.WriteByte(character)
 	case ')':
+		if state.parenDepth > 0 {
+			state.parenDepth--
+			state.current.WriteByte(character)
+			return
+		}
 		state.parts = append(state.parts, state.current.String())
 		state.inLiteral = false
 	default:
@@ -183,14 +189,26 @@ func (state *textArrayState) consumeHex(character byte) {
 }
 
 func decodeHexString(hexStr string) string {
-	hexStr = strings.ReplaceAll(hexStr, " ", "")
-	if len(hexStr)%2 != 0 {
+	var clean strings.Builder
+	clean.Grow(len(hexStr) + 1)
+	for i := range len(hexStr) {
+		ch := hexStr[i]
+		if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f' || ch == 0 {
+			continue
+		}
+		clean.WriteByte(ch)
+	}
+	if clean.Len() == 0 {
 		return ""
 	}
+	if clean.Len()%2 != 0 {
+		clean.WriteByte('0')
+	}
+	normalized := clean.String()
 	var result strings.Builder
-	for i := 0; i < len(hexStr); i += 2 {
-		hexByte := hexStr[i : i+2]
-		val, err := strconv.ParseUint(hexByte, 16, 8)
+	result.Grow(len(normalized) / 2)
+	for i := 0; i < len(normalized); i += 2 {
+		val, err := strconv.ParseUint(normalized[i:i+2], 16, 8)
 		if err != nil {
 			continue
 		}
@@ -217,14 +235,15 @@ func objectLabelText(objID string, useColor bool) string {
 }
 
 func annotateDictStartWithObjectID(prettyDict, objID string, useColor bool) string {
-	lines := strings.Split(prettyDict, "\n")
-	if len(lines) == 0 {
+	firstLine, rest, hasNL := strings.Cut(prettyDict, "\n")
+	if strings.TrimSpace(firstLine) != "<<" {
 		return prettyDict
 	}
-	if strings.TrimSpace(lines[0]) == "<<" {
-		lines[0] = "<<  " + objectLabelText(objID, useColor)
+	annotated := "<<  " + objectLabelText(objID, useColor)
+	if !hasNL {
+		return annotated
 	}
-	return strings.Join(lines, "\n")
+	return annotated + "\n" + rest
 }
 
 func decompressFlate(data []byte, maxBytes int64) ([]byte, error) {

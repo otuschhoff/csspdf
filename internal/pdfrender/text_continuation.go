@@ -74,7 +74,7 @@ func collectPlanBands(plan *textPlan, originY float64, bands *[]verticalBand) {
 		return
 	}
 	for line := range plan.lines {
-		top := plan.box.Y - originY + float64(line)*plan.lineHeight
+		top := plan.box.Y + plan.style.PaddingTop - originY + float64(line)*plan.lineHeight
 		*bands = append(*bands, verticalBand{top: top, bottom: top + plan.lineHeight})
 	}
 	if plan.imagePath != "" && plan.imageHeight > 0 {

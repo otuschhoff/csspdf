@@ -60,12 +60,16 @@ in a single pass per render (`CSSBundle`) and reused across main sections and
 page-number overlays. Static `i18n` translation maps are built once per `*I18n`
 instance (`ReadOnlyTemplateData`), per-render image loading memoizes decoded
 `ImageResource` metadata across repeated `<img>`/`<svg><image>` references (and
-deduplicates embedded SVG raster XObjects), `FontGlyphRegistry` records ASCII
-glyphs in a 128-bit bitset without per-rune map hashing, and `CompiledAssets`
-shares a bounded ring-buffer `SVGDocCache` that coalesces concurrent cold SVG
-parses into a single parse per key. Templates are cloned and bound to current
-functions when dynamic function factories are configured, preserving locale,
-clock, and custom factory behavior. There is no process-global render cache.
+deduplicates embedded SVG raster XObjects), pure-ASCII strings bypass CP-1252
+re-encoding and per-table encoding caches without allocation, `clipToWidth`
+uses binary search over rune/byte boundaries, SVG `transform` attributes parse
+into stack-allocated matrices without heap slice allocation, `FontGlyphRegistry`
+records ASCII glyphs in a 128-bit bitset without per-rune map hashing, and
+`CompiledAssets` shares a bounded ring-buffer `SVGDocCache` that coalesces
+concurrent cold SVG parses into a single parse per key. Templates are cloned
+and bound to current functions when dynamic function factories are configured,
+preserving locale, clock, and custom factory behavior. There is no
+process-global render cache.
 
 On the reference runner, the four-section workload moved from 4,930 to 4,440
 allocations per render (about 10% fewer) with identical page count and output

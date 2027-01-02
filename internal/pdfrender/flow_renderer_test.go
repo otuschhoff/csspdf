@@ -510,8 +510,89 @@ func TestIsVerticalMarginCollapsible(t *testing.T) {
 	if !isVerticalMarginCollapsible(pdfdom.NewElemTable()) {
 		t.Fatal("expected table margins to be collapsible")
 	}
+	if !isVerticalMarginCollapsible(pdfdom.NewElemUl()) || !isVerticalMarginCollapsible(pdfdom.NewElemOl()) {
+		t.Fatal("expected ul and ol margins to be collapsible")
+	}
 	if isVerticalMarginCollapsible(pdfdom.NewElemImg()) {
 		t.Fatal("expected img margins to be non-collapsible")
+	}
+}
+
+func TestTopLevelUlOlFlowRenderingAndPaddedSpanContinuation(t *testing.T) {
+	layout := newFlowTestLayout(t)
+	layout.PDF.SetCompression(false)
+
+	ul := pdfdom.NewElemUl()
+	ul.SetAttribute("margin-bottom", "12")
+	li1 := pdfdom.NewElemLi()
+	li1.SetAttribute("display", "block")
+	mustAddNode(t, li1, &pdfdom.PDFTextNode{Text: "UL_TOP_LEVEL_ITEM"})
+	mustAddNode(t, ul, li1)
+
+	ol := pdfdom.NewElemOl()
+	ol.SetAttribute("margin-top", "8")
+	li2 := pdfdom.NewElemLi()
+	li2.SetAttribute("display", "block")
+	mustAddNode(t, li2, &pdfdom.PDFTextNode{Text: "OL_TOP_LEVEL_ITEM"})
+	mustAddNode(t, ol, li2)
+
+	if err := RenderDocTemplateFlow(t.Context(), layout, []pdfdom.PDFElementNode{ul, ol}); err != nil {
+		t.Fatalf("RenderDocTemplateFlow(ul, ol) failed: %v", err)
+	}
+	var listBuf bytes.Buffer
+	if err := layout.PDF.Output(&listBuf); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	rawList := listBuf.String()
+	if !strings.Contains(rawList, "UL_TOP_LEVEL_ITEM") || !strings.Contains(rawList, "OL_TOP_LEVEL_ITEM") {
+		t.Fatalf("expected top-level ElemUl and ElemOl content in PDF stream:\n%s", rawList)
+	}
+
+	// Regression test: padded <span> inside an oversized <div> that splits across pages
+	// must include PaddingTop in continuation band bounds so the span line is not skipped on both pages.
+	settings := templateload.PageSettings{
+		Width:   200,
+		Height:  90,
+		Margins: templateload.PageMargins{Top: 15, Right: 15, Bottom: 15, Left: 15},
+	}
+	contLayout, err := NewLayoutPDFWithOptions(t.Context(), settings, settings, nil, nil, LayoutOptions{})
+	if err != nil {
+		t.Fatalf("NewLayoutPDFWithOptions failed: %v", err)
+	}
+	contLayout.PDF.SetCompression(false)
+	contLayout.StartFlow()
+
+	bigDiv := pdfdom.NewElemDiv()
+	for idx := range 5 {
+		lineSpan := &pdfdom.PDFTextNode{
+			Text: fmt.Sprintf("PADDED_SPAN_%d", idx),
+			Style: &pdfdom.PDFTextStyle{
+				FontSize:      10,
+				LineHeight:    1.2,
+				PaddingTop:    6,
+				PaddingBottom: 6,
+			},
+		}
+		if err := bigDiv.AddLine(lineSpan); err != nil {
+			t.Fatalf("AddLine(%d) failed: %v", idx, err)
+		}
+	}
+	if err := RenderDocTemplateFlow(t.Context(), contLayout, []pdfdom.PDFElementNode{bigDiv}); err != nil {
+		t.Fatalf("RenderDocTemplateFlow(padded span continuation) failed: %v", err)
+	}
+	if contLayout.TotalPages() < 2 {
+		t.Fatalf("expected multi-page continuation, got %d page(s)", contLayout.TotalPages())
+	}
+	var contBuf bytes.Buffer
+	if err := contLayout.PDF.Output(&contBuf); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	rawCont := contBuf.String()
+	for idx := range 5 {
+		marker := fmt.Sprintf("PADDED_SPAN_%d", idx)
+		if !strings.Contains(rawCont, marker) {
+			t.Fatalf("missing %q across paginated continuation windows", marker)
+		}
 	}
 }
 

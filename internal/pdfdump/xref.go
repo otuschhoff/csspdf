@@ -17,7 +17,7 @@ func parseIntArray(value string) ([]int, bool) {
 	if inner == "" {
 		return []int{}, true
 	}
-	result := make([]int, 0, len(strings.Fields(inner)))
+	result := make([]int, 0, strings.Count(inner, " ")+1)
 	for part := range strings.FieldsSeq(inner) {
 		number, err := strconv.Atoi(part)
 		if err != nil {

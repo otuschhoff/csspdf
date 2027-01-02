@@ -122,11 +122,11 @@ func normalizeCSSFontFamily(raw string) string {
 			continue
 		}
 		switch strings.ToLower(cleaned) {
-		case "futura-medium", "futura", "sans-serif":
+		case "futura-medium", "futura", "sans-serif", "system-ui", "ui-sans-serif":
 			return defaultTableFontFace
-		case "serif":
+		case "serif", "ui-serif":
 			return "Times"
-		case "monospace":
+		case "monospace", "ui-monospace":
 			return "Courier"
 		default:
 			return cleaned
@@ -144,9 +144,18 @@ var cp1252ByRune = map[rune]byte{
 	'š': 0x9A, '›': 0x9B, 'œ': 0x9C, 'ž': 0x9E, 'Ÿ': 0x9F,
 }
 
+func isPureASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
 func encodePDFTextLatin1(text string) string {
-	if text == "" {
-		return ""
+	if text == "" || isPureASCII(text) {
+		return text
 	}
 	var builder strings.Builder
 	builder.Grow(len(text))
@@ -178,22 +187,37 @@ func (e *PDFTextEngine) clipToWidth(text string, width, letterSpacing float64) (
 		return text, false
 	}
 	if !e.pdf.CurrentFontIsUTF8() {
-		for n := len(text) - 1; n > 0; n-- {
-			if measureSpacedLineWidth(e.pdf, text[:n], letterSpacing) <= width {
-				return text[:n], true
+		lo, hi := 0, len(text)-1
+		best := 0
+		for lo <= hi {
+			mid := lo + (hi-lo)/2
+			if mid == 0 || measureSpacedLineWidth(e.pdf, text[:mid], letterSpacing) <= width {
+				best = mid
+				lo = mid + 1
+			} else {
+				hi = mid - 1
 			}
 		}
-		return "", true
+		return text[:best], true
 	}
-	runes := []rune(text)
-	for len(runes) > 0 {
-		runes = runes[:len(runes)-1]
-		candidate := string(runes)
-		if measureSpacedLineWidth(e.pdf, candidate, letterSpacing) <= width {
-			return candidate, true
+	offsets := make([]int, 0, utf8.RuneCountInString(text)+1)
+	for idx := range text {
+		offsets = append(offsets, idx)
+	}
+	offsets = append(offsets, len(text))
+	lo, hi := 0, len(offsets)-2
+	best := 0
+	for lo <= hi {
+		mid := lo + (hi-lo)/2
+		endByte := offsets[mid]
+		if endByte == 0 || measureSpacedLineWidth(e.pdf, text[:endByte], letterSpacing) <= width {
+			best = endByte
+			lo = mid + 1
+		} else {
+			hi = mid - 1
 		}
 	}
-	return "", true
+	return text[:best], true
 }
 
 // wrapSpacedTextSegment wraps a single newline-free text segment honoring CSS
@@ -219,10 +243,6 @@ func wrapSpacedTextSegment(pdf *gofpdf.Fpdf, segment string, maxWidth, letterSpa
 	}
 	lines = append(lines, current)
 	return lines
-}
-
-func (e *PDFTextEngine) wrapSpacedSegment(segment string, maxWidth, letterSpacing float64) []string {
-	return wrapSpacedTextSegment(e.pdf, segment, maxWidth, letterSpacing)
 }
 
 func (e *PDFTextEngine) resolveText(node *PDFTextNode) string {

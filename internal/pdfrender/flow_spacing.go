@@ -94,7 +94,7 @@ func flowBlockMargins(node pdfdom.PDFElementNode, table *TableDef) (float64, flo
 			bottom = headingDefaultMargin(n)
 		}
 		return top, bottom
-	case *pdfdom.ElemDiv, *pdfdom.ElemH2, *pdfdom.ElemH3, *pdfdom.ElemImg, *pdfdom.ElemSVG:
+	case *pdfdom.ElemDiv, *pdfdom.ElemH2, *pdfdom.ElemH3, *pdfdom.ElemUl, *pdfdom.ElemOl, *pdfdom.ElemImg, *pdfdom.ElemSVG:
 		spacing := parseBlockMargins(n)
 		return spacing.marginTop, spacing.marginBottom
 	case *pdfdom.ElemTable:
@@ -130,7 +130,7 @@ func isVerticalMarginCollapsible(node pdfdom.PDFElementNode) bool {
 		return false
 	}
 	switch node.(type) {
-	case *pdfdom.ElemDiv, *pdfdom.ElemH1, *pdfdom.ElemH2, *pdfdom.ElemH3, *pdfdom.ElemTable:
+	case *pdfdom.ElemDiv, *pdfdom.ElemH1, *pdfdom.ElemH2, *pdfdom.ElemH3, *pdfdom.ElemUl, *pdfdom.ElemOl, *pdfdom.ElemTable:
 		return true
 	default:
 		return false

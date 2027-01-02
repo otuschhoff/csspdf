@@ -38,7 +38,7 @@ func TestDecompressFlateWrapsInvalidStreamError(t *testing.T) {
 
 func TestDumpStreamObjectHandlesMissingStreamKeyword(t *testing.T) {
 	var out bytes.Buffer
-	dumper := boundedDumper{out: &out, limits: defaultLimits()}
+	dumper := boundedDumper{out: &out, limits: DefaultLimits()}
 	if err := dumper.dumpStreamObject("1", []byte("<< /Length 4 >>"), []byte("test")); err != nil {
 		t.Fatalf("dumpStreamObject returned unexpected error: %v", err)
 	}

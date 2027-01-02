@@ -452,3 +452,107 @@ func TestSVGGradientStopClampingZeroMarkerSuppressionAndPolygonBisectors(t *test
 		t.Fatal("disabled markerWidth=0 marker should not render its red circle")
 	}
 }
+
+func TestTransformExactArgCountsMatrixInverseAndZeroAlloc(t *testing.T) {
+	validTransforms := []string{
+		"translate(10)",
+		"translate(10, 20)",
+		"scale(2)",
+		"scale(2, 3)",
+		"rotate(45)",
+		"rotate(45, 10, 20)",
+		"skewX(30)",
+		"skewY(15)",
+		"matrix(1 0 0 1 5 6)",
+	}
+	for _, raw := range validTransforms {
+		if _, ok := ParseTransform(raw); !ok {
+			t.Errorf("expected valid SVG 1.1 §7.6 transform %q to parse", raw)
+		}
+	}
+
+	invalidTransforms := []string{
+		"translate()",
+		"translate(1 2 3)",
+		"scale(1 2 3)",
+		"rotate(45 10)",
+		"rotate(45 10 20 30)",
+		"skewX(10 20)",
+		"skewY(10 20)",
+		"matrix(1 0 0 1 5)",
+		"matrix(1 0 0 1 5 6 7)",
+	}
+	for _, raw := range invalidTransforms {
+		if _, ok := ParseTransform(raw); ok {
+			t.Errorf("expected non-conformant SVG 1.1 §7.6 transform %q to be rejected", raw)
+		}
+	}
+
+	allocs := testing.AllocsPerRun(100, func() {
+		if _, ok := ParseTransform("translate(10 20) rotate(45 5 5) scale(0.5)"); !ok {
+			t.Fatal("compound ParseTransform failed")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("ParseTransform heap allocs = %v, want 0", allocs)
+	}
+
+	compound, ok := ParseTransform("translate(12, -8) rotate(33, 4, 5) scale(2, 0.5) skewX(20)")
+	if !ok {
+		t.Fatal("expected compound matrix to parse")
+	}
+	inv, invertible := compound.Inverse()
+	if !invertible {
+		t.Fatal("expected non-singular compound matrix to be invertible")
+	}
+	prod := compound.Mul(inv)
+	const eps = 1e-9
+	if prod.A < 1-eps || prod.A > 1+eps || prod.D < 1-eps || prod.D > 1+eps ||
+		prod.B < -eps || prod.B > eps || prod.C < -eps || prod.C > eps ||
+		prod.E < -eps || prod.E > eps || prod.F < -eps || prod.F > eps {
+		t.Fatalf("m.Mul(m.Inverse()) = %+v, want identity", prod)
+	}
+	if singular, ok := ParseTransform("scale(0)"); !ok {
+		t.Fatal("scale(0) should parse")
+	} else if _, invOK := singular.Inverse(); invOK {
+		t.Fatal("singular scale(0) matrix must not be invertible")
+	}
+}
+
+func TestPatternTransformInverseBoundsCoverShrunkAndSingularTiles(t *testing.T) {
+	// With patternTransform="scale(0.25)", filling a [0, 100] x [0, 40] rect requires
+	// tiling pattern space up to X=400 (20 columns of 20-wide tiles), not stopping at X=100.
+	svgRaw := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40">
+  <defs>
+    <pattern id="shrunk" width="20" height="20" patternUnits="userSpaceOnUse" patternTransform="scale(0.25)">
+      <rect x="0" y="0" width="10" height="10" fill="#00ff00"/>
+    </pattern>
+    <pattern id="singular" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="scale(0)">
+      <rect x="0" y="0" width="5" height="5" fill="#ff0000"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="100" height="20" fill="url(#shrunk)"/>
+  <rect x="0" y="20" width="100" height="20" fill="url(#singular)"/>
+</svg>`
+	doc, err := ParseString(svgRaw, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString failed: %v", err)
+	}
+	pdf := newTestPDF()
+	if err := RenderToBox(t.Context(), pdf, doc, 0, 0, 100, 40, Options{}); err != nil {
+		t.Fatalf("RenderToBox failed: %v", err)
+	}
+	var out bytes.Buffer
+	if err := pdf.Output(&out); err != nil {
+		t.Fatalf("pdf.Output failed: %v", err)
+	}
+	stream := out.String()
+	// Tile column 19 starts at X = 380 in pattern space ("1 0 0 1 380 0 cm").
+	if !strings.Contains(stream, "1 0 0 1 380 0 cm") {
+		t.Fatal("expected inverse-transformed pattern tiles extending to X=380 in PDF stream")
+	}
+	// Singular scale(0) pattern must be skipped cleanly without emitting its red fill.
+	if strings.Contains(stream, "1.000 0.000 0.000 rg") || strings.Contains(stream, "1 0 0 rg") {
+		t.Fatal("singular patternTransform=scale(0) should be skipped without rendering")
+	}
+}
