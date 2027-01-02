@@ -247,36 +247,12 @@ func buildRotateOp(args []float64) (Matrix, bool) {
 	}
 }
 
-// parseNumberListBounded extracts floating-point numbers up to maxCount
-// (unbounded when maxCount <= 0), reporting exceeded=true if more tokens exist.
-func parseNumberListBounded(raw string, maxCount int) ([]float64, bool) {
-	out := make([]float64, 0, 8)
-	i := 0
-	for i < len(raw) {
-		i = skipSeparators(raw, i)
-		if i >= len(raw) {
-			break
-		}
-		num, next, ok := scanFloatToken(raw, i)
-		if !ok {
-			i++
-			continue
-		}
-		if maxCount > 0 && len(out) >= maxCount {
-			return nil, true
-		}
-		out = append(out, num)
-		i = next
-	}
-	return out, false
+func isSVGSeparator(ch byte) bool {
+	return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == ','
 }
 
 func skipSeparators(s string, i int) int {
-	for i < len(s) {
-		ch := s[i]
-		if ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n' && ch != ',' {
-			break
-		}
+	for i < len(s) && isSVGSeparator(s[i]) {
 		i++
 	}
 	return i

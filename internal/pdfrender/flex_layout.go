@@ -4,8 +4,8 @@ import "strings"
 
 // layoutFlexContainer arranges direct element children horizontally in a single
 // flex row, supporting gap, justify-content (flex-start, space-between,
-// space-around, space-evenly, center, flex-end), align-items (flex-start,
-// center, flex-end), and explicit child widths.
+// space-around, space-evenly, center, flex-end), align-items (stretch [default],
+// flex-start, center, flex-end), and explicit child widths.
 func (e *PDFTextEngine) layoutFlexContainer(
 	node PDFElementNode,
 	parentStyle PDFTextStyle,
@@ -35,7 +35,7 @@ func (e *PDFTextEngine) layoutFlexContainer(
 
 	justify := strings.ToLower(firstElementAttribute(node, "justifyContent", "justify-content"))
 	alignItems := strings.ToLower(firstElementAttribute(node, "alignItems", "align-items"))
-	positionFlexItems(plan, childPlans, childMetrics, colWidths, box, maxH, totalItemW, gap, totalGap, justify, alignItems)
+	positionFlexItems(plan, items, childPlans, childMetrics, colWidths, box, maxH, totalItemW, gap, totalGap, justify, alignItems)
 
 	totalW := box.Width
 	if totalW <= 0 {
@@ -143,6 +143,7 @@ func flexStartAndGap(justify string, count int, boxX, gap, extraSpace float64) (
 
 func positionFlexItems(
 	plan *textPlan,
+	items []PDFNode,
 	childPlans []*textPlan,
 	childMetrics []PDFTextMetrics,
 	colWidths []float64,
@@ -152,11 +153,15 @@ func positionFlexItems(
 ) {
 	extraSpace := max(0, box.Width-totalItemW-totalGap)
 	curX, stepGap := flexStartAndGap(justify, len(childPlans), box.X, gap, extraSpace)
+	stretchItems := alignItems == "" || alignItems == "stretch"
 
 	for i := range childPlans {
 		w := colWidths[i]
 		if w <= 0 {
 			w = childMetrics[i].Width
+		}
+		if stretchItems {
+			stretchFlexItemBackground(items[i], childPlans[i], childMetrics[i].Height, maxH)
 		}
 		dy := 0.0
 		switch alignItems {
@@ -168,6 +173,23 @@ func positionFlexItems(
 		shiftTextPlan(childPlans[i], curX-box.X, dy)
 		plan.children = append(plan.children, childPlans[i])
 		curX += w + stepGap
+	}
+}
+
+func stretchFlexItemBackground(item PDFNode, childPlan *textPlan, itemHeight, maxH float64) {
+	if childPlan == nil || maxH <= itemHeight {
+		return
+	}
+	el, ok := item.(PDFElementNode)
+	if !ok || hasAnyAttribute(el, "height", "maxHeight", "max-height") {
+		return
+	}
+	if childPlan.backgroundColor == "" && !childPlan.borders.anyActive() {
+		return
+	}
+	marginVertical := max(0, itemHeight-childPlan.backgroundHeight)
+	if stretched := maxH - marginVertical; stretched > childPlan.backgroundHeight {
+		childPlan.backgroundHeight = stretched
 	}
 }
 

@@ -1,7 +1,10 @@
 // Package pdfdom defines typed PDF DOM elements and HTML/CSS fragment parsers.
 package pdfdom
 
-import "errors"
+import (
+	"errors"
+	"slices"
+)
 
 // ValueFormatter formats typed domain values for rendering.
 // Implemented by *invoice.Formatter; defined here to avoid an import cycle.
@@ -41,6 +44,19 @@ func (b *baseElementNode) ElementStyle() *PDFTextStyle           { return b.styl
 func (b *baseElementNode) ElementChildren() []PDFNode            { return b.children }
 func (b *baseElementNode) ElementChildLineBreaks() []bool        { return b.childLineBreaks }
 func (b *baseElementNode) ElementAttributes() []PDFNodeAttribute { return b.attributes }
+
+func (b *baseElementNode) growAttributes(n int) {
+	if b != nil && n > 0 {
+		b.attributes = slices.Grow(b.attributes, n)
+	}
+}
+
+func (b *baseElementNode) growChildren(n int) {
+	if b != nil && n > 0 {
+		b.children = slices.Grow(b.children, n)
+		b.childLineBreaks = slices.Grow(b.childLineBreaks, n)
+	}
+}
 
 func (b *baseElementNode) SetAttribute(name, value string) PDFElementNode {
 	if b == nil {

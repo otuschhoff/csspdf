@@ -530,3 +530,50 @@ func TestCSSShorthandResetsEarlierLonghandsAcrossLayersAndInlineStyle(t *testing
 		t.Fatalf("expected inline style shorthand to clear earlier CSS longhands, got %+v", styleDiv.Attr)
 	}
 }
+
+func TestMergeCSSBundlesPreservesLayerCascadePageSettingsAndMarginBoxes(t *testing.T) {
+	t.Parallel()
+
+	if empty := MergeCSSBundles(nil, &CSSBundle{}); empty == nil || empty.sheet != nil || len(empty.MarginBoxes) != 0 {
+		t.Fatalf("MergeCSSBundles(nil, empty) = %+v", empty)
+	}
+
+	b1, err := ParseCSSBundle(`
+@page { size: A4; margin: 20pt; @top-left { content: "Base"; } }
+.card { color: #111111; padding-top: 12pt; unknown-base: 1; }
+`)
+	if err != nil {
+		t.Fatalf("ParseCSSBundle(b1) failed: %v", err)
+	}
+	b2, err := ParseCSSBundle(`
+@page { margin: 36pt; @top-right { content: "Override"; } }
+.card { color: #ef4444; padding: 4pt; }
+`)
+	if err != nil {
+		t.Fatalf("ParseCSSBundle(b2) failed: %v", err)
+	}
+	if diags := b1.SupportDiagnostics(); len(diags) != 1 || diags[0].Property != "unknown-base" {
+		t.Fatalf("b1.SupportDiagnostics() = %+v", diags)
+	}
+
+	merged := MergeCSSBundles(b1, nil, b2)
+	if len(merged.MarginBoxes) != 2 {
+		t.Fatalf("len(merged.MarginBoxes) = %d, want 2", len(merged.MarginBoxes))
+	}
+	defPage, _, err := merged.PageSettings(PageSettings{Width: 595.28, Height: 841.89}, ParseLengthValue)
+	if err != nil || defPage.Margins.Top != 36 {
+		t.Fatalf("merged PageSettings = %+v, err=%v", defPage, err)
+	}
+	sheet, err := merged.CompileStylesheet()
+	if err != nil {
+		t.Fatalf("merged.CompileStylesheet() failed: %v", err)
+	}
+	doc, err := ParsePreparedStyledFragment(`<div class="card">x</div>`, sheet)
+	if err != nil {
+		t.Fatalf("ParsePreparedStyledFragment failed: %v", err)
+	}
+	card := FindFirst(doc, "div")
+	if AttrVal(card, "font-color") != "#ef4444" || AttrVal(card, "padding") != "4pt" || AttrVal(card, "padding-top") != "" {
+		t.Fatalf("unexpected merged layer attributes: %+v", card.Attr)
+	}
+}

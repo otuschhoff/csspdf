@@ -13,7 +13,11 @@ import (
 func htmlBuildTable(node *html.Node, options ParseOptions) (*ElemTable, error) {
 	table := NewElemTable()
 	htmlSetAttrs(table, node.Attr)
-	for _, child := range tmpl.ElemChildren(node) {
+	table.growChildren(countDirectHTMLNodes(node, true))
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type != html.ElementNode {
+			continue
+		}
 		var element PDFElementNode
 		var err error
 		switch child.Data {
@@ -45,8 +49,9 @@ func htmlBuildTable(node *html.Node, options ParseOptions) (*ElemTable, error) {
 
 func htmlBuildColgroup(node *html.Node) (*ElemColgroup, error) {
 	group := NewElemColgroup()
-	for _, child := range tmpl.ElemChildren(node) {
-		if child.Data == "col" {
+	group.growChildren(countDirectHTMLNodes(node, true))
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && child.Data == "col" {
 			column := NewElemCol()
 			htmlSetAttrs(column, child.Attr)
 			if err := group.Add(column); err != nil {
@@ -61,14 +66,18 @@ func htmlBuildTableSection(node *html.Node, options ParseOptions) (PDFElementNod
 	var section PDFElementNode
 	switch node.Data {
 	case "thead":
-		section = NewElemThead()
+		thead := NewElemThead()
+		thead.growChildren(countDirectHTMLNodes(node, true))
+		section = thead
 	case "tbody", "tfoot":
-		section = NewElemTbody()
+		tbody := NewElemTbody()
+		tbody.growChildren(countDirectHTMLNodes(node, true))
+		section = tbody
 	default:
 		return nil, fmt.Errorf("unsupported table section: <%s>", node.Data)
 	}
-	for _, child := range tmpl.ElemChildren(node) {
-		if child.Data != "tr" {
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type != html.ElementNode || child.Data != "tr" {
 			continue
 		}
 		row, err := htmlBuildTr(child, options)
@@ -85,8 +94,9 @@ func htmlBuildTableSection(node *html.Node, options ParseOptions) (PDFElementNod
 func htmlBuildTr(node *html.Node, options ParseOptions) (*ElemTr, error) {
 	row := NewElemTr()
 	htmlSetAttrs(row, node.Attr)
-	for _, child := range tmpl.ElemChildren(node) {
-		if child.Data != "td" && child.Data != "th" {
+	row.growChildren(countDirectHTMLNodes(node, true))
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type != html.ElementNode || (child.Data != "td" && child.Data != "th") {
 			continue
 		}
 		cell, err := htmlBuildTableCell(child, options)
@@ -183,11 +193,12 @@ func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, boo
 }
 
 func htmlBuildTableList(node *html.Node, ordered bool, options ParseOptions) (*PDFTextNode, bool, error) {
-	items := make([]string, 0)
+	liCount := countListItems(node)
+	items := make([]string, 0, liCount)
 	var itemStyle *PDFTextStyle
-	nextOrd, step := resolveOrderedListCounter(node, countListItems(node))
-	for _, child := range tmpl.ElemChildren(node) {
-		if child.Data != "li" {
+	nextOrd, step := resolveOrderedListCounter(node, liCount)
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type != html.ElementNode || child.Data != "li" {
 			continue
 		}
 		ord := 0

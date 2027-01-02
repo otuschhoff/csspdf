@@ -1,6 +1,9 @@
 package pdfrender
 
-import "strings"
+import (
+	"math"
+	"strings"
+)
 
 func (e *PDFTextEngine) layoutChildren(plan *textPlan, style PDFTextStyle, box PDFTextBox, children []PDFNode, childLineBreaks []bool, baseWidth, baseHeight, lastLineWidth float64, baseLineCount int, baseClipped bool) (PDFTextMetrics, error) {
 	lineHeight := resolvedLineHeight(style)
@@ -95,10 +98,10 @@ func (e *PDFTextEngine) layoutTextLines(text string, style PDFTextStyle, box PDF
 	}
 
 	lineHeight := resolvedLineHeight(style)
-	if box.Height > 0 && lineHeight > 0 {
-		maxLines := int(box.Height / lineHeight)
-		if maxLines < len(lines) {
-			lines = lines[:max(0, maxLines)]
+	if len(lines) > 0 && box.Height > 0 && lineHeight > 0 {
+		ratio := math.Floor(box.Height / lineHeight)
+		if ratio >= 0 && ratio < float64(len(lines)) {
+			lines = lines[:int(ratio)]
 			wasClipped = true
 		}
 	}

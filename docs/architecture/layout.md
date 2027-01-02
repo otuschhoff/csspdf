@@ -113,7 +113,8 @@ page fails instead of looping or overflowing.
   in a single row, ignoring HTML whitespace-only text nodes and `display: none`
   children, with support for `gap`, `justify-content` (`flex-start`, `center`,
   `flex-end`, `space-between`, `space-around`, `space-evenly`), `align-items`
-  (`flex-start`, `center`, `flex-end`), and explicit child widths.
+  (`stretch` [default], `flex-start`, `center`, `flex-end`), and explicit child
+  widths.
 - **Tables & borders**: `border-collapse: separate` with `border-spacing`
   accounts for inter-row and outer spacing identically during rendering,
   `MeasureTableHeight`, and pagination. Flow blocks, spans, borders, `@page`

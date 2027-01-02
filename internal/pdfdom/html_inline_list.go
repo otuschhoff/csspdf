@@ -20,7 +20,14 @@ func htmlBuildSemanticInline(n *html.Node, inherited *PDFTextStyle, options Pars
 		return nil, true, wrapHTMLNodeError(n, err)
 	}
 	applySemanticInlineTrait(span, n)
-	if len(tmpl.ElemChildren(n)) > 0 {
+	hasElementChild := false
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode {
+			hasElementChild = true
+			break
+		}
+	}
+	if hasElementChild {
 		span.Text = ""
 		if err := htmlAppendNestedInlineChildren(span, n, span.Style, options); err != nil {
 			return nil, true, err
@@ -154,8 +161,8 @@ func hasHTMLAttr(n *html.Node, key string) bool {
 
 func countListItems(n *html.Node) int {
 	count := 0
-	for _, child := range tmpl.ElemChildren(n) {
-		if child.Data == "li" {
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && child.Data == "li" {
 			count++
 		}
 	}
@@ -172,9 +179,11 @@ func htmlBuildBlockList(n *html.Node, inherited *PDFTextStyle, options ParseOpti
 	}
 	listStyle := mergeDeclaredTextStyles(inherited, span.Style)
 
-	nextOrd, step := resolveOrderedListCounter(n, countListItems(n))
-	for _, child := range tmpl.ElemChildren(n) {
-		if child.Data != "li" {
+	liCount := countListItems(n)
+	listDiv.growChildren(liCount)
+	nextOrd, step := resolveOrderedListCounter(n, liCount)
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type != html.ElementNode || child.Data != "li" {
 			continue
 		}
 		marker := "• "

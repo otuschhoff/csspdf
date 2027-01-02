@@ -73,14 +73,24 @@ func (e *PDFTextEngine) drawPlanImage(plan *textPlan, shiftY float64) {
 }
 
 func (e *PDFTextEngine) renderPlanText(plan *textPlan) {
+	if len(plan.lines) == 0 {
+		return
+	}
 	e.applyStyle(plan.style)
 	y := plan.box.Y + plan.style.PaddingTop + plan.style.FontSize
 	contentX := plan.box.X + plan.style.PaddingLeft
 	contentW := max(0, plan.box.Width-plan.style.PaddingLeft-plan.style.PaddingRight)
+	needWidth := (plan.style.Align != "" && plan.style.Align != TextAlignLeft) ||
+		(plan.style.TextDecoration != "" && plan.style.TextDecoration != cssKeywordNone)
 	for _, line := range plan.lines {
-		lineWidth := e.measureLineWidth(line, plan.style)
-		x := alignedX(plan.style.Align, contentX, contentW, lineWidth)
-		e.drawStyledTextLine(x, y, line, lineWidth, plan.style)
+		if line != "" {
+			lineWidth := 0.0
+			if needWidth {
+				lineWidth = e.measureLineWidth(line, plan.style)
+			}
+			x := alignedX(plan.style.Align, contentX, contentW, lineWidth)
+			e.drawStyledTextLine(x, y, line, lineWidth, plan.style)
+		}
 		y += plan.lineHeight
 	}
 }

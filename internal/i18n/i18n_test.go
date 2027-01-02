@@ -136,3 +136,28 @@ func TestBCP47CaseInsensitiveLookupAndConcurrentReadOnlyTemplateData(t *testing.
 		t.Fatalf("ReadOnlyTemplateData(vars) mutated or misformatted data: vars=%#v static=%#v", withVars, results[0])
 	}
 }
+
+func TestDefaultNewSharesImmutableSeparatorTablesWithMinimalAllocs(t *testing.T) {
+	allocs := testing.AllocsPerRun(100, func() {
+		inst, err := New("de-AT")
+		if err != nil || inst == nil {
+			t.Fatalf("New(de-AT) = (%v, %v)", inst, err)
+		}
+		data := inst.ReadOnlyTemplateData(nil)
+		if data["_floatSeparator"] != "," || data["_kiloSeparator"] != "." {
+			t.Fatalf("unexpected de-AT static template data: %#v", data)
+		}
+	})
+	if allocs > 1 {
+		t.Fatalf("i18n.New + ReadOnlyTemplateData(nil) allocs = %v, want <= 1", allocs)
+	}
+	enInst, err := New("en")
+	if err != nil {
+		t.Fatalf("New(en) failed: %v", err)
+	}
+	freshCopy := enInst.TemplateData(nil)
+	freshCopy["_floatSeparator"] = "MUTATED"
+	if enInst.ReadOnlyTemplateData(nil)["_floatSeparator"] != "." {
+		t.Fatal("mutating TemplateData(nil) corrupted shared defaultENTemplateData")
+	}
+}

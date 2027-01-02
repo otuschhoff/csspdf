@@ -726,3 +726,53 @@ func TestSVGStyleAndInlineImportantCascadePrecedence(t *testing.T) {
 		t.Fatal("expected plain SVG element without !important to keep ImportantMap == nil")
 	}
 }
+
+func TestSVGPathInitialMovetoStrictViewBoxDashUnitsAndPolyTruncation(t *testing.T) {
+	// 1. SVG 1.1 §8.3.2: non-empty <path d="..."> must begin with M or m.
+	for _, badPath := range []string{"L 10 10", "Z", "C 0 0 5 5 10 10", "H 20"} {
+		if _, err := parsePathData(badPath, 64); err == nil {
+			t.Errorf("parsePathData(%q) unexpectedly accepted path not starting with moveto", badPath)
+		}
+	}
+	if segs, err := parsePathData("m 10 20 5 5", 64); err != nil || len(segs) != 2 || segs[1].x != 15 || segs[1].y != 25 {
+		t.Fatalf("parsePathData('m 10 20 5 5') = (%+v, %v)", segs, err)
+	}
+	if segs := splitArcToCubics(0, 0, 10, 10, 1, 0, 0, 1e20); len(segs) > maxArcCubicSegments {
+		t.Fatalf("splitArcToCubics(huge dTheta) = %d segs, want <= %d", len(segs), maxArcCubicSegments)
+	}
+
+	// 2. SVG 1.1 §7.7: strict zero-alloc parseViewBox rejects trailing units and garbage tokens.
+	for _, invalidVB := range []string{"0 0 100px 50px", "foo 0 0 100 50", "0 0 100 50 60", "0 0 0 50"} {
+		if vb := parseViewBox(invalidVB); vb.Valid {
+			t.Errorf("parseViewBox(%q) unexpectedly succeeded: %+v", invalidVB, vb)
+		}
+	}
+	vbAllocs := testing.AllocsPerRun(100, func() {
+		if vb := parseViewBox("0, -10, 200.5, 100.25"); !vb.Valid || vb.Width != 200.5 {
+			t.Fatalf("unexpected parseViewBox: %+v", vb)
+		}
+	})
+	if vbAllocs != 0 {
+		t.Fatalf("parseViewBox heap allocs = %v, want 0", vbAllocs)
+	}
+
+	// 3. SVG 1.1 §11.4: stroke-dasharray supports <length> units and <percentage>s, and rejects garbage tokens.
+	if _, ok := parseValidDashArrayWithRef("4 bogus 2", 100); ok {
+		t.Fatal("expected stroke-dasharray with invalid token to be rejected")
+	}
+	dashes, ok := parseValidDashArrayWithRef("6pt, 10%, 4px", 50)
+	if !ok || len(dashes) != 3 || dashes[0] != 6 || dashes[1] != 5 || dashes[2] != 4 {
+		t.Fatalf("parseValidDashArrayWithRef('6pt, 10%%, 4px', 50) = (%v, %v), want [6 5 4]", dashes, ok)
+	}
+
+	// 4. SVG 1.1 §9.8.1: <polygon>/<polyline> points truncate at the first invalid coordinate
+	// and drop a trailing odd coordinate.
+	truncSegs, err := buildPolySegments("0,0 20,0 20,20 bad 40,40", true, 64)
+	if err != nil || len(truncSegs) != 4 || truncSegs[2].x != 20 || truncSegs[2].y != 20 || truncSegs[3].kind != segClose {
+		t.Fatalf("expected 3 vertices + close before invalid token, got (%+v, %v)", truncSegs, err)
+	}
+	oddSegs, err := buildPolySegments("0,0 20,10 99", false, 64)
+	if err != nil || len(oddSegs) != 2 || oddSegs[1].x != 20 || oddSegs[1].y != 10 {
+		t.Fatalf("expected trailing odd coordinate to be dropped, got (%+v, %v)", oddSegs, err)
+	}
+}

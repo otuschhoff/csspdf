@@ -31,6 +31,7 @@ func (state *docFlowState) renderBlockContinuation(ctx context.Context, node pdf
 		if !ok {
 			return fmt.Errorf("%s content at offset %.2f exceeds available page height %.2f", node.ElementType(), start, available)
 		}
+		state.engine.fontSet = false
 		if err := state.engine.renderPlanWindow(ctx, plan, box.Y, start, end, targetY); err != nil {
 			return err
 		}
@@ -129,25 +130,36 @@ func (e *PDFTextEngine) renderPlanWindow(ctx context.Context, plan *textPlan, or
 	if err := e.renderPlanWindowReplaced(ctx, plan, windowTop, windowBottom, shiftY); err != nil {
 		return err
 	}
-
-	e.applyStyle(plan.style)
-	contentX := plan.box.X + plan.style.PaddingLeft
-	contentW := max(0, plan.box.Width-plan.style.PaddingLeft-plan.style.PaddingRight)
-	for line, text := range plan.lines {
-		top := plan.box.Y + plan.style.PaddingTop + float64(line)*plan.lineHeight
-		if top < windowTop || top+plan.lineHeight > windowBottom {
-			continue
-		}
-		lineWidth := e.measureLineWidth(text, plan.style)
-		x := alignedX(plan.style.Align, contentX, contentW, lineWidth)
-		e.drawStyledTextLine(x, top+shiftY+plan.style.FontSize, text, lineWidth, plan.style)
-	}
+	e.renderPlanWindowText(plan, windowTop, windowBottom, shiftY)
 	for _, child := range plan.children {
 		if err := e.renderPlanWindow(ctx, child, originY, start, end, targetY); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (e *PDFTextEngine) renderPlanWindowText(plan *textPlan, windowTop, windowBottom, shiftY float64) {
+	if len(plan.lines) == 0 {
+		return
+	}
+	e.applyStyle(plan.style)
+	contentX := plan.box.X + plan.style.PaddingLeft
+	contentW := max(0, plan.box.Width-plan.style.PaddingLeft-plan.style.PaddingRight)
+	needWidth := (plan.style.Align != "" && plan.style.Align != TextAlignLeft) ||
+		(plan.style.TextDecoration != "" && plan.style.TextDecoration != cssKeywordNone)
+	for line, text := range plan.lines {
+		top := plan.box.Y + plan.style.PaddingTop + float64(line)*plan.lineHeight
+		if text == "" || top < windowTop || top+plan.lineHeight > windowBottom {
+			continue
+		}
+		lineWidth := 0.0
+		if needWidth {
+			lineWidth = e.measureLineWidth(text, plan.style)
+		}
+		x := alignedX(plan.style.Align, contentX, contentW, lineWidth)
+		e.drawStyledTextLine(x, top+shiftY+plan.style.FontSize, text, lineWidth, plan.style)
+	}
 }
 
 func (e *PDFTextEngine) renderPlanWindowReplaced(ctx context.Context, plan *textPlan, windowTop, windowBottom, shiftY float64) error {

@@ -50,7 +50,11 @@ func parsePathData(d string, maxCommands int) ([]pathSegment, error) {
 			break
 		}
 		if isPathCommand(p.src[p.pos]) {
-			cmd = p.src[p.pos]
+			nextCmd := p.src[p.pos]
+			if p.cmdCount == 0 && nextCmd != 'M' && nextCmd != 'm' {
+				return nil, fmt.Errorf("svg path: initial command must be moveto at offset %d", p.pos)
+			}
+			cmd = nextCmd
 			p.pos++
 		} else if cmd == 0 {
 			return nil, fmt.Errorf("svg path: expected command at offset %d", p.pos)
@@ -451,11 +455,17 @@ func vectorAngle(ux, uy, vx, vy float64) float64 {
 	return angle
 }
 
+const maxArcCubicSegments = 16
+
 func splitArcToCubics(cx, cy, rx, ry, cosPhi, sinPhi, theta1, dTheta float64) []pathSegment {
 	if math.IsNaN(dTheta) || math.IsInf(dTheta, 0) || math.IsNaN(theta1) || math.IsInf(theta1, 0) {
 		return nil
 	}
-	nSegs := max(int(math.Ceil(math.Abs(dTheta)/(math.Pi/2))), 1)
+	rawSegs := math.Ceil(math.Abs(dTheta) / (math.Pi / 2))
+	if math.IsNaN(rawSegs) || math.IsInf(rawSegs, 0) || rawSegs > maxArcCubicSegments {
+		rawSegs = maxArcCubicSegments
+	}
+	nSegs := max(int(rawSegs), 1)
 	delta := dTheta / float64(nSegs)
 	alpha := arcCubicKappaFactor * math.Tan(delta/arcQuarterDivisor)
 	out := make([]pathSegment, 0, nSegs)

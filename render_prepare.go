@@ -81,39 +81,33 @@ func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, *templatel
 
 func (b *artifactBuilder) analyzeAndParseCSS(ctx context.Context, assets Assets, effectiveCSS string) (*templateload.CSSBundle, error) {
 	if len(assets.CSSLayers) == 0 {
-		bundle, err := templateload.ParseCSSBundle(effectiveCSS)
-		if err != nil {
-			return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "css-analysis", Layer: "legacy", Err: fmt.Errorf("analyze CSS support: %w", err)}
-		}
-		b.emitCSSSupportDiagnostics(ctx, bundle.SupportDiagnostics(), "legacy")
-		return bundle, nil
+		return b.parseAndWarnCSSLayer(ctx, effectiveCSS, "legacy")
 	}
+	bundles := make([]*templateload.CSSBundle, 0, len(assets.CSSLayers)+1)
 	for _, layer := range assets.CSSLayers {
-		if err := b.warnUnsupportedCSSSource(ctx, layer.CSS, layer.Name); err != nil {
+		bundle, err := b.parseAndWarnCSSLayer(ctx, layer.CSS, layer.Name)
+		if err != nil {
 			return nil, err
 		}
+		bundles = append(bundles, bundle)
 	}
-	if err := b.warnUnsupportedCSSSource(ctx, assets.CSS, "legacy"); err != nil {
-		return nil, err
-	}
-	bundle, err := templateload.ParseCSSBundle(effectiveCSS)
-	if err != nil {
-		return nil, &DiagnosticError{
-			Code:  DiagnosticTemplate,
-			Stage: "preparation",
-			Err:   fmt.Errorf("failed to parse @page settings from template CSS: %w", err),
+	if strings.TrimSpace(assets.CSS) != "" {
+		legacyBundle, err := b.parseAndWarnCSSLayer(ctx, assets.CSS, "legacy")
+		if err != nil {
+			return nil, err
 		}
+		bundles = append(bundles, legacyBundle)
 	}
-	return bundle, nil
+	return templateload.MergeCSSBundles(bundles...), nil
 }
 
-func (b *artifactBuilder) warnUnsupportedCSSSource(ctx context.Context, cssText, layer string) error {
-	diagnostics, err := AnalyzeCSSSupport(cssText)
+func (b *artifactBuilder) parseAndWarnCSSLayer(ctx context.Context, cssText, layer string) (*templateload.CSSBundle, error) {
+	bundle, err := templateload.ParseCSSBundle(cssText)
 	if err != nil {
-		return &DiagnosticError{Code: DiagnosticTemplate, Stage: "css-analysis", Layer: layer, Err: err}
+		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "css-analysis", Layer: layer, Err: fmt.Errorf("analyze CSS support: %w", err)}
 	}
-	b.emitCSSSupportDiagnostics(ctx, diagnostics, layer)
-	return nil
+	b.emitCSSSupportDiagnostics(ctx, bundle.SupportDiagnostics(), layer)
+	return bundle, nil
 }
 
 func (b *artifactBuilder) emitCSSSupportDiagnostics(ctx context.Context, diagnostics []CSSSupportDiagnostic, layer string) {

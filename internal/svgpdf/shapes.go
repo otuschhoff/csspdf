@@ -128,27 +128,52 @@ func buildLineSegments(node *Node, refW, refH float64) []pathSegment {
 }
 
 func buildPolySegments(rawPoints string, closed bool, maxPathCmds int) ([]pathSegment, error) {
-	maxNums := 0
-	if maxPathCmds > 0 {
-		maxNums = maxPathCmds * 2
+	var segs []pathSegment
+	i := 0
+	pairCount := 0
+	for i < len(rawPoints) {
+		x, nextX, okX := scanPolyCoord(rawPoints, i)
+		if !okX {
+			break
+		}
+		y, nextY, okY := scanPolyCoord(rawPoints, nextX)
+		if !okY {
+			break
+		}
+		pairCount++
+		if maxPathCmds > 0 && pairCount > maxPathCmds {
+			return nil, fmt.Errorf("svg poly points limit exceeded: limit=%d", maxPathCmds)
+		}
+		if len(segs) == 0 {
+			segs = make([]pathSegment, 0, 8)
+			segs = append(segs, pathSegment{kind: segMove, x: x, y: y})
+		} else {
+			segs = append(segs, pathSegment{kind: segLine, x: x, y: y})
+		}
+		i = nextY
 	}
-	nums, exceeded := parseNumberListBounded(rawPoints, maxNums)
-	if exceeded {
-		return nil, fmt.Errorf("svg poly points limit exceeded: limit=%d", maxPathCmds)
-	}
-	if len(nums) < 2 {
+	if len(segs) == 0 {
 		return nil, nil
-	}
-	nPairs := len(nums) / 2
-	segs := make([]pathSegment, 0, nPairs+1)
-	segs = append(segs, pathSegment{kind: segMove, x: nums[0], y: nums[1]})
-	for i := 1; i < nPairs; i++ {
-		segs = append(segs, pathSegment{kind: segLine, x: nums[2*i], y: nums[2*i+1]})
 	}
 	if closed {
 		segs = append(segs, pathSegment{kind: segClose})
 	}
 	return segs, nil
+}
+
+func scanPolyCoord(s string, pos int) (float64, int, bool) {
+	i := skipSeparators(s, pos)
+	if i >= len(s) {
+		return 0, pos, false
+	}
+	v, next, ok := scanFloatToken(s, i)
+	if !ok {
+		return 0, pos, false
+	}
+	if next < len(s) && !isSVGSeparator(s[next]) && s[next] != '+' && s[next] != '-' && s[next] != '.' {
+		return 0, pos, false
+	}
+	return v, next, true
 }
 
 // segmentsBounds returns a conservative bounding box for a slice of path

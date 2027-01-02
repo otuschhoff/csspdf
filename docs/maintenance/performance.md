@@ -59,27 +59,30 @@ maps and repeated dynamic function-map signatures, single-map preallocation in
 `DefaultTemplateFuncMapWithContext`, and skipped `text/template/parse`
 template-name discovery when `Flow` sections are already configured). CSS
 `@page` rules, margin boxes, support diagnostics, declarations, and selectors
-are parsed in a single pass per render (`CSSBundle`) and reused across CSS
-validation, main sections, and page-number overlays.
+are parsed once per stylesheet/layer (`CSSBundle` + `MergeCSSBundles`) and
+reused across CSS validation, `@page` layout setup, main sections, and
+page-number overlays without re-tokenizing concatenated layers.
 In-memory `map[string]any` `SourceData` payloads normalize directly without
 round-tripping through `json.Marshal`/`json.Decoder`, and implicit `page`
 section metadata is memoized across consecutive sections on the same page via
-`PageTemplateState`. Static `i18n` translation
-maps are built once per `*I18n` instance (`ReadOnlyTemplateData`), font files
+`PageTemplateState`. Default `i18n.New` instances share immutable EN/DE
+separator maps and pre-built `ReadOnlyTemplateData` without per-render map or
+slice allocation, and `pdfdom` pre-sizes element attribute and child slices via
+`slices.Grow` while walking HTML child linked lists directly. Font files
 are validated and preloaded into memory once during `CompileAssets`, per-render
 image loading memoizes decoded `ImageResource` metadata across repeated
 `<img>`/`<svg><image>` references (with a bounded circular-ring FIFO
 single-flight `imageResourceCache` keyed by base directory and byte/pixel
 budgets, panic-safe inflight cleanup, and deduplicated embedded SVG raster
 XObjects), pure-ASCII strings bypass CP-1252 re-encoding
-and per-table encoding caches without allocation, table measurement and
-rendering passes track active PDF font/text-color/stroke state per pass (and
-single-line cells use a stack `[1]string` buffer without heap slice allocation,
-avoiding redundant `BT /F... Tf ET` and `G`/`w` stream operators across uniform
-table cells), `clipToWidth` uses binary
-search over rune/byte boundaries, SVG `transform` attributes parse into
-stack-allocated matrices without heap slice allocation, built-in template
-factories share a static read-only registry, `FontGlyphRegistry`
+and per-table encoding caches without allocation, text-engine and table
+measurement/rendering passes track active PDF font/text-color/stroke state per
+pass (and single-line cells use a stack `[1]string` buffer without heap slice
+allocation, avoiding redundant `BT /F... Tf ET` and `G`/`w` stream operators),
+`clipToWidth` uses binary
+search over rune/byte boundaries, SVG `transform` and `viewBox` attributes
+parse into stack-allocated buffers without heap slice allocation, built-in
+template factories share a static read-only registry, `FontGlyphRegistry`
 records ASCII glyphs in a 128-bit bitset without per-rune map hashing, and
 `CompiledAssets` shares a bounded ring-buffer `SVGDocCache` that coalesces
 concurrent cold SVG parses into a single parse per key. Templates are cloned

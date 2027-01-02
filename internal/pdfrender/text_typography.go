@@ -271,11 +271,29 @@ func (e *PDFTextEngine) resolveText(node *PDFTextNode) string {
 	return e.i18n.T(node.I18nKey)
 }
 
+func (e *PDFTextEngine) applyFont(style PDFTextStyle) {
+	face := normalizeCSSFontFamily(style.FontFace)
+	normStyle := normalizeTableFontStyle(style.FontStyle)
+	page := e.pdf.PageNo()
+	if e.fontSet && e.fontPage == page && e.fontFace == face && e.fontStyle == normStyle && e.fontSize == style.FontSize {
+		return
+	}
+	e.pdf.SetFont(face, normStyle, style.FontSize)
+	e.fontSet = true
+	e.fontPage = page
+	e.fontFace = face
+	e.fontStyle = normStyle
+	e.fontSize = style.FontSize
+}
+
 func (e *PDFTextEngine) applyStyle(style PDFTextStyle) {
-	e.pdf.SetFont(normalizeCSSFontFamily(style.FontFace), normalizeTableFontStyle(style.FontStyle), style.FontSize)
+	e.applyFont(style)
 	if style.FontColor != "" {
 		red, green, blue := hexToRGB(style.FontColor)
-		e.pdf.SetTextColor(red, green, blue)
+		curR, curG, curB := e.pdf.GetTextColor()
+		if curR != red || curG != green || curB != blue {
+			e.pdf.SetTextColor(red, green, blue)
+		}
 	}
 }
 

@@ -41,18 +41,7 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	subHeight := tr.measureSubTextHeightTracked(cell, contentWidth, fontSize, tracker)
 	totalContentHeight := mainHeight + subHeight
 
-	startY := y + topP
-	innerHeight := math.Max(height-topP-bottomP, 0)
-	switch cell.VAlign {
-	case "middle":
-		if innerHeight > totalContentHeight {
-			startY = y + topP + (innerHeight-totalContentHeight)/2
-		}
-	case "bottom":
-		if innerHeight > totalContentHeight {
-			startY = y + height - bottomP - totalContentHeight
-		}
-	}
+	startY := alignedCellStartY(cell.VAlign, y, height, topP, bottomP, totalContentHeight)
 
 	hasBadge := strings.TrimSpace(cell.BadgeBackground) != "" && len(mainLines) > 0
 	var badgeX, badgeW float64
@@ -62,8 +51,12 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	}
 
 	baseline := startY + fontSize
+	needMainWidth := cellNeedsLineWidth(cell, align, hasBadge)
 	for _, line := range mainLines {
-		lw := measureSpacedLineWidth(tr.pdf, line, cell.LetterSpacing)
+		lw := 0.0
+		if needMainWidth {
+			lw = measureSpacedLineWidth(tr.pdf, line, cell.LetterSpacing)
+		}
 		textX := tr.alignedCellLineX(lw, align, x, width, leftP, rightP, contentWidth)
 		if hasBadge {
 			textX = badgeX + (badgeW-lw)/2
@@ -74,6 +67,26 @@ func (tr *TableRenderer) renderCell(cell *CellDef, x, y, width, height, padding 
 	if cell.SubText != "" {
 		tr.renderCellSubTextTracked(cell, align, x, width, leftP, rightP, contentWidth, baseline, fontSize, tracker)
 	}
+}
+
+func alignedCellStartY(vAlign string, y, height, topP, bottomP, contentHeight float64) float64 {
+	innerHeight := math.Max(height-topP-bottomP, 0)
+	if innerHeight <= contentHeight {
+		return y + topP
+	}
+	switch vAlign {
+	case "middle":
+		return y + topP + (innerHeight-contentHeight)/2
+	case "bottom":
+		return y + height - bottomP - contentHeight
+	default:
+		return y + topP
+	}
+}
+
+func cellNeedsLineWidth(cell *CellDef, align string, hasBadge bool) bool {
+	return hasBadge || (align != "" && align != "L") ||
+		(cell.TextDecoration != "" && cell.TextDecoration != cssKeywordNone)
 }
 
 func resolvedCellLineHeight(cell *CellDef, fontSize, lineHeightMul float64) float64 {
@@ -142,8 +155,12 @@ func resolvedCellTextAlign(cell *CellDef) string {
 
 func (tr *TableRenderer) renderCellSpacedLines(text, align string, letterSpacing float64, noWrap bool, x, width, left, right, contentWidth, baseline, lineHeight float64) float64 {
 	var singleBuf [1]string
+	needWidth := align != "" && align != "L"
 	for _, line := range tr.wrapSpacedTextLinesInto(text, contentWidth, letterSpacing, noWrap, &singleBuf) {
-		lw := measureSpacedLineWidth(tr.pdf, line, letterSpacing)
+		lw := 0.0
+		if needWidth {
+			lw = measureSpacedLineWidth(tr.pdf, line, letterSpacing)
+		}
 		drawSpacedTextLine(tr.pdf, tr.alignedCellLineX(lw, align, x, width, left, right, contentWidth), baseline, line, letterSpacing)
 		baseline += lineHeight
 	}

@@ -286,6 +286,7 @@ func (e *PDFTextEngine) renderPlanSVG(ctx context.Context, plan *textPlan, shift
 		}
 		var err error
 		tpl, err = svgpdf.CreateTemplate(ctx, e.pdf, plan.svgDoc, opts)
+		e.fontSet = false
 		if err != nil {
 			return fmt.Errorf("render inline svg: %w", err)
 		}

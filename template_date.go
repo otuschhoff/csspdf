@@ -141,8 +141,9 @@ func parseTemplateTimeString(value string) (time.Time, bool) {
 }
 
 func isGermanLocale(locale string) bool {
-	lower := strings.ToLower(strings.TrimSpace(locale))
-	return lower == "de" || strings.HasPrefix(lower, "de-") || strings.HasPrefix(lower, "de_")
+	s := strings.TrimSpace(locale)
+	return strings.EqualFold(s, "de") ||
+		(len(s) >= 3 && strings.EqualFold(s[:2], "de") && (s[2] == '-' || s[2] == '_'))
 }
 
 func mondayLocale(locale string) monday.Locale {

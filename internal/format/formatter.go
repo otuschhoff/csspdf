@@ -72,13 +72,6 @@ func New(i *i18n.I18n, currency string) *Formatter {
 	}
 }
 
-func (f *Formatter) locale() string {
-	if f == nil || f.i18n == nil {
-		return "en"
-	}
-	return strings.ToLower(strings.TrimSpace(f.i18n.Locale()))
-}
-
 func (f *Formatter) floatSeparator() string {
 	if f == nil || f.i18n == nil {
 		return "."
@@ -100,8 +93,12 @@ var germanMonths = [...]string{
 }
 
 func (f *Formatter) isGermanLocale() bool {
-	loc := f.locale()
-	return loc == "de" || strings.HasPrefix(loc, "de-") || strings.HasPrefix(loc, "de_")
+	if f == nil || f.i18n == nil {
+		return false
+	}
+	s := strings.TrimSpace(f.i18n.Locale())
+	return strings.EqualFold(s, "de") ||
+		(len(s) >= 3 && strings.EqualFold(s[:2], "de") && (s[2] == '-' || s[2] == '_'))
 }
 
 // FormatCurrency formats a float as currency with proper separators.

@@ -150,7 +150,7 @@ func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
 	if raw := node.prop("stroke-dasharray"); raw != "" {
 		if strings.EqualFold(raw, svgValueNone) {
 			s.dashArray = nil
-		} else if dashes, ok := parseValidDashArray(raw); ok {
+		} else if dashes, ok := parseValidDashArrayWithRef(raw, refSize); ok {
 			s.dashArray = dashes
 		}
 	}
@@ -161,23 +161,39 @@ func applyDashStyle(s *renderStyle, node *Node, refSize float64) {
 	}
 }
 
-// parseValidDashArray parses an SVG stroke-dasharray list, rejecting negative
-// values per SVG 1.1 §11.4, normalizing all-zero lists to (nil, true) so they
-// render as "none" per SVG 1.1 §11.4 without emitting invalid all-zero PDF dash
-// arrays (ISO 32000-1 §8.4.3.6), and bounding entry count.
+// parseValidDashArray parses an SVG stroke-dasharray list with refSize=0.
 func parseValidDashArray(raw string) ([]float64, bool) {
-	dashes, exceeded := parseNumberListBounded(raw, maxDashArrayEntries)
-	if exceeded || len(dashes) == 0 {
-		return nil, false
-	}
+	return parseValidDashArrayWithRef(raw, 0)
+}
+
+// parseValidDashArrayWithRef parses an SVG stroke-dasharray list of <length>
+// or <percentage> tokens, rejecting negative or malformed tokens per SVG 1.1
+// §11.4, normalizing all-zero lists to (nil, true) so they render as "none"
+// without emitting invalid all-zero PDF dash arrays (ISO 32000-1 §8.4.3.6),
+// and bounding entry count.
+func parseValidDashArrayWithRef(raw string, refSize float64) ([]float64, bool) {
+	var dashes []float64
 	nonZero := false
-	for _, d := range dashes {
-		if d < 0 {
+	for tok := range strings.FieldsFuncSeq(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\r' || r == '\n'
+	}) {
+		if len(dashes) >= maxDashArrayEntries {
+			return nil, false
+		}
+		d, ok := parseUserCoord(tok, refSize)
+		if !ok || d < 0 {
 			return nil, false
 		}
 		if d > 0 {
 			nonZero = true
 		}
+		if dashes == nil {
+			dashes = make([]float64, 0, 4)
+		}
+		dashes = append(dashes, d)
+	}
+	if len(dashes) == 0 {
+		return nil, false
 	}
 	if !nonZero {
 		return nil, true

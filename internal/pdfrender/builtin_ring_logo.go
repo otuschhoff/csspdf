@@ -1,12 +1,15 @@
 package pdfrender
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math"
 	"strings"
 
 	"github.com/otuschhoff/gofpdf"
+
+	"github.com/otuschhoff/csspdf/internal/fileout"
 )
 
 const (
@@ -26,23 +29,21 @@ const (
 	logoWhiteChannel   = 0xFF
 )
 
-func shadowGradientStops() []gofpdf.ColorStop {
-	return []gofpdf.ColorStop{
+//nolint:gochecknoglobals // read-only gradient stop tables for built-in ring logo
+var (
+	shadowGradientStops = []gofpdf.ColorStop{
 		{Position: 0.0, R: logoWhiteChannel, G: logoWhiteChannel, B: logoWhiteChannel},
 		{Position: 0.333, R: logoWhiteChannel, G: logoWhiteChannel, B: logoWhiteChannel}, //nolint:mnd // radial shadow stop geometry
 		{Position: 0.666, R: 0x6D, G: 0x6D, B: 0x6D},                                     //nolint:mnd // radial shadow stop geometry and neutral gray
 		{Position: 0.933, R: logoWhiteChannel, G: logoWhiteChannel, B: logoWhiteChannel}, //nolint:mnd // radial shadow stop geometry
 		{Position: 1.0, R: logoWhiteChannel, G: logoWhiteChannel, B: logoWhiteChannel},
 	}
-}
-
-func mainGradientStops() []gofpdf.ColorStop {
-	return []gofpdf.ColorStop{
+	mainGradientStops = []gofpdf.ColorStop{
 		{Position: 0.0, R: 0xF4, G: 0xDC, B: 0xDB}, //nolint:mnd // brand gradient highlight RGB
 		{Position: 0.4, R: 0xE2, G: 0x76, B: 0x72}, //nolint:mnd // brand gradient midpoint stop and RGB
 		{Position: 1.0, R: 0xAA, G: 0x39, B: 0x2D}, //nolint:mnd // brand gradient shadow RGB
 	}
-}
+)
 
 //nolint:interfacebloat // unexported seam bridging *gofpdf.Fpdf and *gofpdf.Tpl drawing methods
 type logoDrawer interface {
@@ -140,7 +141,7 @@ func drawShadowRing(d logoDrawer, g logoGeometry) {
 		g.shadowY-g.outerShadowRadius,
 		2*g.outerShadowRadius,
 		2*g.outerShadowRadius,
-		shadowGradientStops(),
+		shadowGradientStops,
 		gradientCenterUnit, gradientCenterUnit,
 		gradientCenterUnit, gradientCenterUnit,
 		gradientCenterUnit,
@@ -163,7 +164,7 @@ func drawMainRing(d logoDrawer, cx, cy float64, g logoGeometry) {
 		cy-g.outerMainRadius,
 		2*g.outerMainRadius,
 		2*g.outerMainRadius,
-		mainGradientStops(),
+		mainGradientStops,
 		gradientCenterUnit-g.linGradOffsetX/(2*g.outerMainRadius),
 		gradientCenterUnit+g.linGradOffsetY/(2*g.outerMainRadius),
 		gradientCenterUnit+g.linGradOffsetX/(2*g.outerMainRadius),
@@ -231,7 +232,11 @@ func RenderLogoPDF(outputPath string, pageWidth, pageHeight, x, y, r float64, re
 
 	drawRingLogoCore(pdf, r, x, y, renderBg, renderFg)
 
-	if err := pdf.OutputFileAndClose(outputPath); err != nil {
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		return fmt.Errorf("failed to render logo PDF for %s: %w", outputPath, err)
+	}
+	if err := fileout.WriteAtomically(outputPath, buf.Bytes()); err != nil {
 		return fmt.Errorf("failed to write logo PDF to %s: %w", outputPath, err)
 	}
 

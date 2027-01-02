@@ -65,6 +65,11 @@ type PDFTextEngine struct {
 	svgTplCache     map[svgTemplateKey]gofpdf.Template
 	imageLoader     ImageLoader
 	warningf        func(format string, args ...any)
+	fontSet         bool
+	fontPage        int
+	fontFace        string
+	fontStyle       string
+	fontSize        float64
 }
 
 func NewPDFTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEngine {
@@ -141,6 +146,7 @@ func (e *PDFTextEngine) MeasureInBox(node PDFNode, box *PDFTextBox) (PDFTextMetr
 	if node == nil {
 		return PDFTextMetrics{}, errors.New("node cannot be nil")
 	}
+	e.fontSet = false
 	_, metrics, err := e.layoutNode(node, e.defaultStyle, resolveBox(box))
 	return metrics, err
 }
@@ -156,10 +162,12 @@ func (e *PDFTextEngine) RenderInBox(ctx context.Context, node PDFNode, box *PDFT
 	if node == nil {
 		return PDFTextMetrics{}, errors.New("node cannot be nil")
 	}
+	e.fontSet = false
 	planned, metrics, err := e.layoutNode(node, e.defaultStyle, resolveBox(box))
 	if err != nil {
 		return PDFTextMetrics{}, err
 	}
+	e.fontSet = false
 	if err := e.renderPlan(ctx, planned); err != nil {
 		return PDFTextMetrics{}, err
 	}
@@ -356,7 +364,7 @@ func firstElementAttribute(node PDFElementNode, names ...string) string {
 
 func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextStyle, box PDFTextBox) (*textPlan, PDFTextMetrics, error) {
 	style := withoutBoxStyle(parentStyle).Merge(node.Style)
-	e.applyStyle(style)
+	e.applyFont(style)
 
 	contentBox := insetTextPaddingBox(box, style)
 	resolvedText := applyTextTransform(e.resolveText(node), style.TextTransform)
@@ -369,8 +377,8 @@ func (e *PDFTextEngine) layoutTextNode(node *PDFTextNode, parentStyle PDFTextSty
 	lines, textWidth, wasClipped := e.layoutTextLines(encodedText, style, contentBox)
 	lineHeight := resolvedLineHeight(style)
 	textHeight := lineHeight * float64(len(lines))
-	lastLineWidth := 0.0
-	if len(lines) > 0 {
+	lastLineWidth := textWidth
+	if len(lines) > 1 {
 		lastLineWidth = e.measureLineWidth(lines[len(lines)-1], style)
 	}
 

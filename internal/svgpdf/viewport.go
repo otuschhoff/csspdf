@@ -107,8 +107,26 @@ func parseUserCoord(raw string, ref float64) (float64, bool) {
 const viewBoxValueCount = 4
 
 func parseViewBox(raw string) ViewBox {
-	nums, exceeded := parseNumberListBounded(raw, viewBoxValueCount)
-	if exceeded || len(nums) != viewBoxValueCount || nums[2] <= 0 || nums[3] <= 0 {
+	var nums [viewBoxValueCount]float64
+	count := 0
+	i := 0
+	for i < len(raw) {
+		i = skipSeparators(raw, i)
+		if i >= len(raw) {
+			break
+		}
+		if count >= viewBoxValueCount {
+			return ViewBox{}
+		}
+		num, next, ok := scanFloatToken(raw, i)
+		if !ok || (next < len(raw) && !isSVGSeparator(raw[next])) {
+			return ViewBox{}
+		}
+		nums[count] = num
+		count++
+		i = next
+	}
+	if count != viewBoxValueCount || nums[2] <= 0 || nums[3] <= 0 {
 		return ViewBox{}
 	}
 	return ViewBox{

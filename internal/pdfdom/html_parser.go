@@ -115,12 +115,33 @@ func htmlBuildRootElement(node *html.Node, options ParseOptions) (PDFElementNode
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
+type elementCapacityGrower interface {
+	growAttributes(n int)
+	growChildren(n int)
+}
+
 // htmlSetAttrs copies all attributes from an HTML node to a PDFElementNode,
 // normalising hyphenated names to camelCase where needed.
 func htmlSetAttrs(dst PDFElementNode, attrs []html.Attribute) {
+	if len(attrs) == 0 {
+		return
+	}
+	if grower, ok := dst.(elementCapacityGrower); ok {
+		grower.growAttributes(len(attrs))
+	}
 	for _, a := range attrs {
 		dst.SetAttribute(htmlNormaliseAttrKey(a.Key), a.Val)
 	}
+}
+
+func countDirectHTMLNodes(n *html.Node, elementsOnly bool) int {
+	count := 0
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if !elementsOnly || c.Type == html.ElementNode {
+			count++
+		}
+	}
+	return count
 }
 
 func htmlBuildSectionDiv(n *html.Node, options ParseOptions) (*ElemDiv, error) {
@@ -135,6 +156,7 @@ func htmlBuildSectionDivWithInherited(n *html.Node, inherited *PDFTextStyle, opt
 		return nil, wrapHTMLNodeError(n, err)
 	}
 	baseStyle := mergeDeclaredTextStyles(inherited, span.Style)
+	div.growChildren(countDirectHTMLNodes(n, false))
 
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		if err := htmlAppendSectionChild(div, child, baseStyle, options); err != nil {

@@ -56,7 +56,11 @@ Inline `<svg>` parsing and rendering enforce `svgpdf.Limits` for element nodes,
 tree depth, `<style>` bytes, `<use>`/`<marker>` cycles and expansion count,
 `<pattern>` tile count and overflow-safe tile ranges, `<image>` bytes/pixels,
 and path/polygon/polyline command counts (`MaxPathCommands` bounds both
-`<path d="...">` and `<polygon>`/`<polyline>` `points` lists), with context
+`<path d="...">` — requiring an initial `M`/`m` `moveto` and capping elliptical
+arc segment expansion — and `<polygon>`/`<polyline>` `points` lists, which
+truncate at the first invalid token per SVG 1.1 §9.8.1), strict unitless
+`viewBox` parsing (§7.7), `<length>`/`<percentage>` `stroke-dasharray` parsing
+(§11.4), and context
 cancellation propagated through node and `<textPath>` loops. Numeric template
 value elements (`<currency-value>`, `<duration-value>`, `<man-days-value>`),
 table/column/element widths and percentages, `@page` size declarations, SVG

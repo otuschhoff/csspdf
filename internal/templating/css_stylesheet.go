@@ -58,6 +58,46 @@ func ParseCSSBundle(cssText string) (*CSSBundle, error) {
 	}, nil
 }
 
+// MergeCSSBundles combines already-parsed layer CSSBundles in low-to-high
+// cascade order without re-tokenizing or re-parsing concatenated CSS text.
+func MergeCSSBundles(bundles ...*CSSBundle) *CSSBundle {
+	totalRules := 0
+	totalBoxes := 0
+	for _, b := range bundles {
+		if b == nil {
+			continue
+		}
+		totalBoxes += len(b.MarginBoxes)
+		if b.sheet != nil {
+			totalRules += len(b.sheet.Rules)
+		}
+	}
+	if totalRules == 0 && totalBoxes == 0 {
+		return &CSSBundle{}
+	}
+	merged := &CSSBundle{}
+	if totalBoxes > 0 {
+		merged.MarginBoxes = make([]PageMarginBoxRule, 0, totalBoxes)
+	}
+	var rules []*css.Rule
+	if totalRules > 0 {
+		rules = make([]*css.Rule, 0, totalRules)
+	}
+	for _, b := range bundles {
+		if b == nil {
+			continue
+		}
+		merged.MarginBoxes = append(merged.MarginBoxes, b.MarginBoxes...)
+		if b.sheet != nil {
+			rules = append(rules, b.sheet.Rules...)
+		}
+	}
+	if len(rules) > 0 {
+		merged.sheet = &css.Stylesheet{Rules: rules}
+	}
+	return merged
+}
+
 // PageSettings resolves @page and @page :first settings from the parsed AST.
 func (b *CSSBundle) PageSettings(defaults PageSettings, parseLength func(string) (float64, bool)) (PageSettings, PageSettings, error) {
 	if b == nil || b.sheet == nil {

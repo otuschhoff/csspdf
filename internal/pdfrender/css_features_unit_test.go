@@ -805,3 +805,93 @@ func TestHeadingListPaddingIntrinsicImgAspectAndAbsoluteBottom(t *testing.T) {
 		t.Fatalf("RenderDocTemplateFlow(position:absolute; bottom:0) failed: %v", fErr)
 	}
 }
+
+func TestHeightClipIntOverflowFlexStretchAndPostTableFontRestore(t *testing.T) {
+	// 1. Huge box.Height / tiny lineHeight (> math.MaxInt64) must NOT overflow int(ratio)
+	// to math.MinInt64 and falsely clip lines to empty.
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	pdf.SetFont("Helvetica", "", 10)
+	engine := NewPDFTextEngine(pdf, nil)
+
+	lines, _, wasClipped := engine.layoutTextLines(
+		"Line 1\nLine 2",
+		PDFTextStyle{FontFace: "Helvetica", FontSize: 10, LineHeightPt: 0.01},
+		PDFTextBox{Width: 200, Height: 1e25, Fit: TextFitWrap},
+	)
+	if wasClipped || len(lines) != 2 {
+		t.Fatalf("huge Height/lineHeight overflowed maxLines: lines=%q wasClipped=%v", lines, wasClipped)
+	}
+	clippedLines, _, didClip := engine.layoutTextLines(
+		"Line 1\nLine 2\nLine 3",
+		PDFTextStyle{FontFace: "Helvetica", FontSize: 10, LineHeightPt: 10},
+		PDFTextBox{Width: 200, Height: 15, Fit: TextFitWrap},
+	)
+	if !didClip || len(clippedLines) != 1 || clippedLines[0] != "Line 1" {
+		t.Fatalf("expected 1 clipped line, got %q (didClip=%v)", clippedLines, didClip)
+	}
+
+	// 2. CSS Flexbox align-items defaults to stretch (equalizing card backgroundHeight
+	// while respecting vertical margins and explicit height), and align-items: flex-start preserves intrinsic height.
+	flexElems, err := pdfdom.ParseHTMLDocFlow(`
+<div style="display: flex; gap: 10pt">
+  <div style="background-color: #eeeeee; padding: 6pt">Tall line 1<br>Tall line 2</div>
+  <div style="background-color: #dddddd; padding: 6pt">Short</div>
+  <div style="background-color: #cccccc; padding: 6pt; height: 20pt">Fixed</div>
+</div>
+<div style="display: flex; align-items: flex-start; gap: 10pt">
+  <div style="background-color: #eeeeee; padding: 6pt">Tall line 1<br>Tall line 2</div>
+  <div style="background-color: #dddddd; padding: 6pt">Short</div>
+</div>`, "")
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlow(flex) failed: %v", err)
+	}
+	stretchPlan, _, err := engine.layoutNode(flexElems[0], engine.defaultStyle, PDFTextBox{X: 0, Y: 0, Width: 300, Fit: TextFitWrap})
+	if err != nil {
+		t.Fatalf("layoutNode(stretch flex) failed: %v", err)
+	}
+	if math.Abs(stretchPlan.children[0].backgroundHeight-stretchPlan.children[1].backgroundHeight) > 1e-4 {
+		t.Fatalf("expected default align-items:stretch to equalize card backgroundHeight: tall=%v short=%v",
+			stretchPlan.children[0].backgroundHeight, stretchPlan.children[1].backgroundHeight)
+	}
+	if stretchPlan.children[2].backgroundHeight >= stretchPlan.children[0].backgroundHeight {
+		t.Fatalf("expected explicit height child not to stretch: fixed=%v tall=%v",
+			stretchPlan.children[2].backgroundHeight, stretchPlan.children[0].backgroundHeight)
+	}
+	startPlan, _, err := engine.layoutNode(flexElems[1], engine.defaultStyle, PDFTextBox{X: 0, Y: 0, Width: 300, Fit: TextFitWrap})
+	if err != nil {
+		t.Fatalf("layoutNode(flex-start) failed: %v", err)
+	}
+	if startPlan.children[1].backgroundHeight >= startPlan.children[0].backgroundHeight {
+		t.Fatalf("expected align-items:flex-start to keep shorter card height: short=%v tall=%v",
+			startPlan.children[1].backgroundHeight, startPlan.children[0].backgroundHeight)
+	}
+
+	// 3. Interleaved <p> (10pt) -> <table> (7pt bold) -> <p> (10pt) must restore 10pt regular font after table.
+	interleaved, err := pdfdom.ParseHTMLDocFlow(`
+<p>Before table</p>
+<table width="200"><thead><tr><th style="font-size: 7pt">HDR</th></tr></thead><tbody><tr><td style="font-size: 7pt">CELL</td></tr></tbody></table>
+<p>After table</p>`, "")
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlow(interleaved) failed: %v", err)
+	}
+	flowLayout := newFlowTestLayout(t)
+	flowLayout.PDF.SetCompression(false)
+	if rErr := RenderDocTemplateFlow(t.Context(), flowLayout, interleaved); rErr != nil {
+		t.Fatalf("RenderDocTemplateFlow(interleaved) failed: %v", rErr)
+	}
+	var outBuf bytes.Buffer
+	if oErr := flowLayout.PDF.Output(&outBuf); oErr != nil {
+		t.Fatalf("flowLayout.PDF.Output failed: %v", oErr)
+	}
+	stream := outBuf.String()
+	cellIdx := strings.Index(stream, "(CELL) Tj")
+	afterIdx := strings.Index(stream, "(After table) Tj")
+	if cellIdx < 0 || afterIdx <= cellIdx {
+		t.Fatal("missing CELL or After table text in PDF stream")
+	}
+	between := stream[cellIdx:afterIdx]
+	if !strings.Contains(between, " 10 Tf") {
+		t.Fatalf("expected 10pt Tf font restore between 7pt table and 10pt paragraph, got:\n%s", between)
+	}
+}

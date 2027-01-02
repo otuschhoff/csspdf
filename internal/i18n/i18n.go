@@ -25,8 +25,9 @@ type I18n struct {
 }
 
 func isGermanLocale(locale string) bool {
-	lower := strings.ToLower(strings.TrimSpace(locale))
-	return lower == "de" || strings.HasPrefix(lower, "de-") || strings.HasPrefix(lower, "de_")
+	s := strings.TrimSpace(locale)
+	return strings.EqualFold(s, "de") ||
+		(len(s) >= 3 && strings.EqualFold(s[:2], "de") && (s[2] == '-' || s[2] == '_'))
 }
 
 func canonicalBCP47Tag(locale string) string {
@@ -41,17 +42,51 @@ func baseLanguageTag(locale string) string {
 	return ""
 }
 
+const (
+	keyFloatSeparator = "_floatSeparator"
+	keyKiloSeparator  = "_kiloSeparator"
+)
+
+//nolint:gochecknoglobals // read-only default locale separator maps and parsed keys
+var (
+	defaultSortedKeys = []parsedI18nKey{
+		{raw: keyFloatSeparator, parts: []string{keyFloatSeparator}},
+		{raw: keyKiloSeparator, parts: []string{keyKiloSeparator}},
+	}
+	defaultENTranslations = map[string]string{
+		keyFloatSeparator: ".",
+		keyKiloSeparator:  ",",
+	}
+	defaultDETranslations = map[string]string{
+		keyFloatSeparator: ",",
+		keyKiloSeparator:  ".",
+	}
+	defaultENTemplateData = map[string]any{
+		keyFloatSeparator: ".",
+		keyKiloSeparator:  ",",
+	}
+	defaultDETemplateData = map[string]any{
+		keyFloatSeparator: ",",
+		keyKiloSeparator:  ".",
+	}
+)
+
 // New creates a self-contained I18n instance with generic number separators.
 func New(locale string) (*I18n, error) {
-	i := newI18n(locale)
-	i.translations["_floatSeparator"] = "."
-	i.translations["_kiloSeparator"] = ","
 	if isGermanLocale(locale) {
-		i.translations["_floatSeparator"] = ","
-		i.translations["_kiloSeparator"] = "."
+		return &I18n{
+			locale:       locale,
+			translations: defaultDETranslations,
+			sortedKeys:   defaultSortedKeys,
+			staticData:   defaultDETemplateData,
+		}, nil
 	}
-	i.initSortedKeys()
-	return i, nil
+	return &I18n{
+		locale:       locale,
+		translations: defaultENTranslations,
+		sortedKeys:   defaultSortedKeys,
+		staticData:   defaultENTemplateData,
+	}, nil
 }
 
 // NewFromSource creates a new I18n instance from a parsed JSON source object.
@@ -234,7 +269,9 @@ func (i *I18n) ReadOnlyTemplateData(vars map[string]string) map[string]any {
 		return i.TemplateData(vars)
 	}
 	i.staticDataOnce.Do(func() {
-		i.staticData = i.TemplateData(nil)
+		if i.staticData == nil {
+			i.staticData = i.TemplateData(nil)
+		}
 	})
 	return i.staticData
 }
