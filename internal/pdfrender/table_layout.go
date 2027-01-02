@@ -311,7 +311,7 @@ func (tr *TableRenderer) maxLineWidthNoWrap(text string, letterSpacing float64) 
 
 func (tr *TableRenderer) calculateRowHeight(row *RowDef, minimum, padding float64, widths []float64) float64 {
 	height := minimum
-	for _, placement := range tableCellPlacements(row, widths) {
+	for placement := range eachTableCellPlacement(row, widths) {
 		height = math.Max(height, tr.measureCellHeight(&row.Cells[placement.cellIndex], placement.width, padding))
 	}
 	return height
@@ -322,16 +322,16 @@ func (tr *TableRenderer) resolvedCellPadding(cell *CellDef, fallback float64) (f
 	if cell == nil {
 		return top, right, bottom, left
 	}
-	if cell.PaddingTop > 0 {
+	if cell.PaddingTopSet || cell.PaddingTop > 0 {
 		top = cell.PaddingTop
 	}
-	if cell.PaddingRight > 0 {
+	if cell.PaddingRightSet || cell.PaddingRight > 0 {
 		right = cell.PaddingRight
 	}
-	if cell.PaddingBottom > 0 {
+	if cell.PaddingBottomSet || cell.PaddingBottom > 0 {
 		bottom = cell.PaddingBottom
 	}
-	if cell.PaddingLeft > 0 {
+	if cell.PaddingLeftSet || cell.PaddingLeft > 0 {
 		left = cell.PaddingLeft
 	}
 	return top, right, bottom, left

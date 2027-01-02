@@ -3,6 +3,7 @@ package i18n
 import (
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -85,5 +86,53 @@ func TestNewFromSourceFallsBackToLocaleSeparatorsAndSinglePassVars(t *testing.T)
 	}
 	if deAT.T("title") != "Rechnung" || deAT.FloatSeparator() != "," || deAT.KiloSeparator() != "." {
 		t.Fatalf("de-AT fallback = (%q, %q, %q), want (Rechnung, ',', '.')", deAT.T("title"), deAT.FloatSeparator(), deAT.KiloSeparator())
+	}
+}
+
+func TestBCP47CaseInsensitiveLookupAndConcurrentReadOnlyTemplateData(t *testing.T) {
+	t.Parallel()
+
+	source := map[string]any{
+		"greeting": map[string]any{"en-US": "Hello {{user}}", "de": "Hallo {{user}}", "FR": "Bonjour"},
+	}
+	upperDE, err := NewFromSource("DE", source)
+	if err != nil || upperDE.T("greeting") != "Hallo {{user}}" {
+		t.Fatalf("NewFromSource(DE) = (%q, %v), want Hallo {{user}}", upperDE.T("greeting"), err)
+	}
+	enUnderscore, err := NewFromSource("en_us", source)
+	if err != nil || enUnderscore.T("greeting") != "Hello {{user}}" {
+		t.Fatalf("NewFromSource(en_us) = (%q, %v), want Hello {{user}}", enUnderscore.T("greeting"), err)
+	}
+	frCA, err := NewFromSource("fr_CA", source)
+	if err != nil || frCA.T("greeting") != "Bonjour" {
+		t.Fatalf("NewFromSource(fr_CA) = (%q, %v), want Bonjour", frCA.T("greeting"), err)
+	}
+
+	var nilInst *I18n
+	if nilInst.ReadOnlyTemplateData(nil) != nil {
+		t.Fatal("expected nil *I18n.ReadOnlyTemplateData(nil) to return nil")
+	}
+
+	const workers = 16
+	results := make([]map[string]any, workers)
+	var wg sync.WaitGroup
+	for idx := range workers {
+		wg.Add(1)
+		go func(slot int) {
+			defer wg.Done()
+			results[slot] = enUnderscore.ReadOnlyTemplateData(nil)
+		}(idx)
+	}
+	wg.Wait()
+
+	basePtr := reflect.ValueOf(results[0]).Pointer()
+	for idx := 1; idx < workers; idx++ {
+		if reflect.ValueOf(results[idx]).Pointer() != basePtr {
+			t.Fatalf("worker %d did not share ReadOnlyTemplateData map instance", idx)
+		}
+	}
+	withVars := enUnderscore.ReadOnlyTemplateData(map[string]string{"user": "Ada"})
+	if withVars["greeting"] != "Hello Ada" || results[0]["greeting"] != "Hello {{user}}" {
+		t.Fatalf("ReadOnlyTemplateData(vars) mutated or misformatted data: vars=%#v static=%#v", withVars, results[0])
 	}
 }

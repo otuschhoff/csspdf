@@ -30,14 +30,24 @@ func makeSVGDocCacheKey(raw string, limits svgpdf.Limits) svgDocCacheKey {
 	}
 }
 
+type svgInflightParse struct {
+	done chan struct{}
+	doc  *svgpdf.Document
+	err  error
+}
+
 // SVGDocCache is a bounded, concurrency-safe cache of immutable parsed SVG
-// documents keyed by raw SVG markup and structural parse limits. Share one
-// instance across renders of a CompiledAssets configuration to avoid
-// re-parsing static inline SVG logos.
+// documents keyed by raw SVG markup and structural parse limits. Concurrent
+// cold misses for the same key coalesce into a single parse, and once
+// maxEntries is reached the oldest entry is evicted in FIFO ring order.
 type SVGDocCache struct {
 	mu         sync.RWMutex
 	maxEntries int
 	docs       map[svgDocCacheKey]*svgpdf.Document
+	ring       []svgDocCacheKey
+	evictIdx   int
+	inflightMu sync.Mutex
+	inflight   map[svgDocCacheKey]*svgInflightParse
 }
 
 // NewSVGDocCache creates a bounded SVG document cache. When maxEntries <= 0,
@@ -49,6 +59,7 @@ func NewSVGDocCache(maxEntries int) *SVGDocCache {
 	return &SVGDocCache{
 		maxEntries: maxEntries,
 		docs:       make(map[svgDocCacheKey]*svgpdf.Document),
+		inflight:   make(map[svgDocCacheKey]*svgInflightParse),
 	}
 }
 
@@ -67,7 +78,8 @@ func (c *SVGDocCache) getWithLimits(raw string, limits svgpdf.Limits) (*svgpdf.D
 	return doc, ok
 }
 
-// Put stores a parsed SVG document under default limits if capacity remains.
+// Put stores a parsed SVG document under default limits, evicting the oldest
+// cached entry if maxEntries is reached.
 func (c *SVGDocCache) Put(raw string, doc *svgpdf.Document) {
 	c.putWithLimits(raw, svgpdf.Limits{}, doc)
 }
@@ -78,10 +90,54 @@ func (c *SVGDocCache) putWithLimits(raw string, limits svgpdf.Limits, doc *svgpd
 	}
 	key := makeSVGDocCacheKey(raw, limits)
 	c.mu.Lock()
-	if _, exists := c.docs[key]; !exists && len(c.docs) < c.maxEntries {
+	defer c.mu.Unlock()
+	if _, exists := c.docs[key]; exists {
 		c.docs[key] = doc
+		return
 	}
-	c.mu.Unlock()
+	if len(c.ring) < c.maxEntries {
+		c.ring = append(c.ring, key)
+		c.docs[key] = doc
+		return
+	}
+	victim := c.ring[c.evictIdx]
+	delete(c.docs, victim)
+	c.ring[c.evictIdx] = key
+	c.evictIdx = (c.evictIdx + 1) % c.maxEntries
+	c.docs[key] = doc
+}
+
+func (c *SVGDocCache) loadOrParse(raw string, limits svgpdf.Limits, parseFn func() (*svgpdf.Document, error)) (*svgpdf.Document, error) {
+	if c == nil {
+		return parseFn()
+	}
+	if cached, ok := c.getWithLimits(raw, limits); ok {
+		return cached, nil
+	}
+	key := makeSVGDocCacheKey(raw, limits)
+	c.inflightMu.Lock()
+	if cached, ok := c.getWithLimits(raw, limits); ok {
+		c.inflightMu.Unlock()
+		return cached, nil
+	}
+	if call, busy := c.inflight[key]; busy {
+		c.inflightMu.Unlock()
+		<-call.done
+		return call.doc, call.err
+	}
+	call := &svgInflightParse{done: make(chan struct{})}
+	c.inflight[key] = call
+	c.inflightMu.Unlock()
+
+	call.doc, call.err = parseFn()
+	if call.err == nil && call.doc != nil {
+		c.putWithLimits(raw, limits, call.doc)
+	}
+	c.inflightMu.Lock()
+	delete(c.inflight, key)
+	close(call.done)
+	c.inflightMu.Unlock()
+	return call.doc, call.err
 }
 
 // Len returns the number of cached SVG documents.
@@ -136,22 +192,20 @@ func (e *PDFTextEngine) parseSVGCached(raw string) (*svgpdf.Document, error) {
 			return cached, nil
 		}
 	}
-	if cached, ok := e.sharedSVGDocs.getWithLimits(raw, e.svgLimits); ok {
-		if e.svgDocCache == nil {
-			e.svgDocCache = make(map[string]*svgpdf.Document)
+	doc, err := e.sharedSVGDocs.loadOrParse(raw, e.svgLimits, func() (*svgpdf.Document, error) {
+		parsed, parseErr := svgpdf.ParseString(raw, e.svgLimits)
+		if parseErr != nil {
+			return nil, fmt.Errorf("parse inline svg: %w", parseErr)
 		}
-		e.svgDocCache[raw] = cached
-		return cached, nil
-	}
-	doc, err := svgpdf.ParseString(raw, e.svgLimits)
+		return parsed, nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("parse inline svg: %w", err)
+		return nil, err
 	}
 	if e.svgDocCache == nil {
 		e.svgDocCache = make(map[string]*svgpdf.Document)
 	}
 	e.svgDocCache[raw] = doc
-	e.sharedSVGDocs.putWithLimits(raw, e.svgLimits, doc)
 	return doc, nil
 }
 

@@ -34,16 +34,59 @@ func ParseStyledFragment(htmlStr, cssText string) (*html.Node, error) {
 	return ParsePreparedStyledFragment(htmlStr, stylesheet)
 }
 
-// PrepareStylesheet compiles CSS selectors once for repeated fragment styling.
-func PrepareStylesheet(cssText string) (*PreparedStylesheet, error) {
-	prepared := &PreparedStylesheet{}
+// CSSBundle holds the single-pass parsed CSS AST and @page margin-box rules
+// so layout preparation and DOM stylesheet compilation share one CSS parse.
+type CSSBundle struct {
+	MarginBoxes []PageMarginBoxRule
+	sheet       *css.Stylesheet
+}
+
+// ParseCSSBundle parses cssText once into an AST and @page margin-box rules.
+func ParseCSSBundle(cssText string) (*CSSBundle, error) {
 	if strings.TrimSpace(cssText) == "" {
-		return prepared, nil
+		return &CSSBundle{}, nil
 	}
 	sheet, err := parseCSSStylesheet(cssText)
 	if err != nil {
 		return nil, fmt.Errorf("css parse: %w", err)
 	}
+	return &CSSBundle{
+		MarginBoxes: ParsePageMarginBoxes(cssText),
+		sheet:       sheet,
+	}, nil
+}
+
+// PageSettings resolves @page and @page :first settings from the parsed AST.
+func (b *CSSBundle) PageSettings(defaults PageSettings, parseLength func(string) (float64, bool)) (PageSettings, PageSettings, error) {
+	if b == nil || b.sheet == nil {
+		return defaults, defaults, nil
+	}
+	return pageSettingsFromSheet(b.sheet, defaults, parseLength)
+}
+
+// CompileStylesheet compiles Cascadia selectors and normalized attribute pairs
+// from the already-parsed CSS AST.
+func (b *CSSBundle) CompileStylesheet() (*PreparedStylesheet, error) {
+	if b == nil || b.sheet == nil {
+		return &PreparedStylesheet{}, nil
+	}
+	return prepareStylesheetFromAST(b.sheet)
+}
+
+// PrepareStylesheet compiles CSS selectors once for repeated fragment styling.
+func PrepareStylesheet(cssText string) (*PreparedStylesheet, error) {
+	if strings.TrimSpace(cssText) == "" {
+		return &PreparedStylesheet{}, nil
+	}
+	sheet, err := parseCSSStylesheet(cssText)
+	if err != nil {
+		return nil, fmt.Errorf("css parse: %w", err)
+	}
+	return prepareStylesheetFromAST(sheet)
+}
+
+func prepareStylesheetFromAST(sheet *css.Stylesheet) (*PreparedStylesheet, error) {
+	prepared := &PreparedStylesheet{}
 	for _, rule := range sheet.Rules {
 		if len(rule.Selectors) == 0 || len(rule.Declarations) == 0 {
 			continue

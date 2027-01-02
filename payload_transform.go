@@ -64,7 +64,7 @@ func transformGenericSection(ctx context.Context, section Section, tctx *transfo
 
 func buildSectionI18nPayload(ctx context.Context, section Section, tctx *transformContext, payload map[string]any, locale string) (map[string]any, error) {
 	vars := extractStringVarsFromSourcePaths(tctx.Source, section.Payload.I18nVars)
-	i18nData := tctx.Layout.I18n.TemplateData(vars)
+	i18nData := tctx.Layout.I18n.ReadOnlyTemplateData(vars)
 	if !tctx.Input.EnableI18nTemplateMacros {
 		return i18nData, nil
 	}
@@ -245,13 +245,16 @@ func resolveRuntimeValue(expr string, ctx *transformContext) (any, error) {
 }
 
 func setNestedValue(target map[string]any, path string, value any) {
-	parts := strings.Split(path, ".")
 	current := target
-	for index, part := range parts {
-		if index == len(parts)-1 {
-			current[part] = value
+	rem := path
+	for {
+		dotIdx := strings.IndexByte(rem, '.')
+		if dotIdx < 0 {
+			current[rem] = value
 			return
 		}
+		part := rem[:dotIdx]
+		rem = rem[dotIdx+1:]
 		next, ok := current[part].(map[string]any)
 		if !ok {
 			next = make(map[string]any)

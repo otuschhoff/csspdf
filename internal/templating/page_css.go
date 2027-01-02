@@ -83,7 +83,13 @@ func ParseCSSPageSettings(cssText string, defaults PageSettings, parseLength fun
 	if err != nil {
 		return PageSettings{}, PageSettings{}, fmt.Errorf("css parse: %w", err)
 	}
+	return pageSettingsFromSheet(sheet, defaults, parseLength)
+}
 
+func pageSettingsFromSheet(sheet *css.Stylesheet, defaults PageSettings, parseLength func(string) (float64, bool)) (PageSettings, PageSettings, error) {
+	if sheet == nil {
+		return defaults, defaults, nil
+	}
 	var defaultOverride pageSettingsOverride
 	var firstOverride pageSettingsOverride
 

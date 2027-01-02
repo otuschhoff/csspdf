@@ -73,7 +73,7 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}
-	defaultPage, firstPage, err := resolveEffectivePageSettings(input, assets.CSS)
+	cssBundle, defaultPage, firstPage, err := resolveEffectivePageSettingsFromCSS(input, assets.CSS)
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}
@@ -84,10 +84,11 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", fmt.Errorf("failed to initialize i18n: %w", err))
 	}
 
-	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
+	stylesheet, err := cssBundle.CompileStylesheet()
 	if err != nil {
-		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
+		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: fmt.Errorf("prepare flow stylesheet: %w", err)}
 	}
+	prepared := flowrender.PrepareFlowWithStylesheet(templateSourcesInRenderOrder(assets), stylesheet)
 	funcs, staticFuncs := buildSectionFuncMap(input, locale, locale)
 	pageNumberDefined, warmErr := prepared.WarmTemplates(funcs, staticFuncs, assets.Flow.PageNumber.Template)
 	if warmErr != nil {
@@ -105,7 +106,7 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 		i18n:              i18nInst,
 		defaultPage:       defaultPage,
 		firstPage:         firstPage,
-		marginBoxes:       templateload.ParsePageMarginBoxes(assets.CSS),
+		marginBoxes:       cssBundle.MarginBoxes,
 		pageNumberDefined: pageNumberDefined,
 		svgDocCache:       pdfrender.NewSVGDocCache(0),
 		warnf:             warnf,

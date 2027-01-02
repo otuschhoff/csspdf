@@ -243,3 +243,58 @@ func TestInlineSpanPaddingBorderRadiusDashedAndChildIsolation(t *testing.T) {
 		t.Fatalf("expected context.Canceled from renderPlan, got %v", cErr)
 	}
 }
+
+func TestTableCellZeroPaddingOverridesTablePaddingAndCellMarginWrapBoundary(t *testing.T) {
+	t.Parallel()
+
+	sheet, err := templateload.PrepareStylesheet(`
+table { width: 100%; padding: 8pt; }
+td.zero-all { padding: 0; }
+td.zero-left { padding-left: 0; }
+`)
+	if err != nil {
+		t.Fatalf("PrepareStylesheet failed: %v", err)
+	}
+	elems, err := pdfdom.ParseHTMLDocFlowPrepared(
+		`<table><tbody><tr><td class="zero-all">A</td><td class="zero-left">B</td><td>C</td></tr></tbody></table>`,
+		sheet,
+	)
+	if err != nil || len(elems) != 1 {
+		t.Fatalf("ParseHTMLDocFlowPrepared(table) = (%d, %v)", len(elems), err)
+	}
+
+	layout := newFlowTestLayout(t)
+	def, tErr := layout.TableDefFromElement(elems[0].(*pdfdom.ElemTable), 400)
+	if tErr != nil {
+		t.Fatalf("TableDefFromElement failed: %v", tErr)
+	}
+	tr := layout.tableRenderer
+	c0 := &def.Rows[0].Cells[0]
+	c1 := &def.Rows[0].Cells[1]
+	c2 := &def.Rows[0].Cells[2]
+
+	if pTop, pRight, pBot, pLeft := tr.resolvedCellPadding(c0, def.Padding); pTop != 0 || pRight != 0 || pBot != 0 || pLeft != 0 {
+		t.Fatalf("td.zero-all padding = (%v,%v,%v,%v), want (0,0,0,0)", pTop, pRight, pBot, pLeft)
+	}
+	if pTop, pRight, pBot, pLeft := tr.resolvedCellPadding(c1, def.Padding); pTop != 8 || pRight != 8 || pBot != 8 || pLeft != 0 {
+		t.Fatalf("td.zero-left padding = (%v,%v,%v,%v), want (8,8,8,0)", pTop, pRight, pBot, pLeft)
+	}
+	if pTop, pRight, pBot, pLeft := tr.resolvedCellPadding(c2, def.Padding); pTop != 8 || pRight != 8 || pBot != 8 || pLeft != 8 {
+		t.Fatalf("default td padding = (%v,%v,%v,%v), want (8,8,8,8)", pTop, pRight, pBot, pLeft)
+	}
+
+	// Verify single-line fast path agrees with SplitLines right around width - 2*cMargin.
+	layout.PDF.SetFont("Helvetica", "", 10)
+	sample := "Alpha Beta"
+	rawW := layout.PDF.GetStringWidth(sample)
+	cMargin := layout.PDF.GetCellMargin()
+	// Just tighter than rawW + 2*cMargin: must wrap into 2 lines rather than falsely taking fast path.
+	tightLines := tr.wrapSpacedTextLines(sample, rawW+cMargin, 0, false)
+	if len(tightLines) < 2 {
+		t.Fatalf("expected %q to wrap when width < rawW + 2*cMargin, got %q", sample, tightLines)
+	}
+	wideLines := tr.wrapSpacedTextLines(sample, rawW+2*cMargin+1, 0, false)
+	if len(wideLines) != 1 || wideLines[0] != sample {
+		t.Fatalf("expected %q to stay on 1 line when width > rawW + 2*cMargin, got %q", sample, wideLines)
+	}
+}

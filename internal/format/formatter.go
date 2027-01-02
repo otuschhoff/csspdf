@@ -47,6 +47,7 @@ func LookupCurrencyMeta(code string) (CurrencyMeta, bool) {
 
 const (
 	threeDecimalMinorUnits = 3
+	maxFormatDecimals      = 100
 	thousandsGroupSize     = 3
 	minutesPerHour         = 60
 	isoSundayWeekday       = 7
@@ -54,9 +55,9 @@ const (
 
 func lookupCurrencyMinorUnits(code string) (int, bool) {
 	switch code {
-	case "BHD", "KWD":
+	case "BHD", "JOD", "KWD", "OMR", "TND":
 		return threeDecimalMinorUnits, true
-	case "JPY":
+	case "CLP", "ISK", "JPY", "KRW", "VND":
 		return 0, true
 	default:
 		return 0, false
@@ -151,18 +152,33 @@ func (f *Formatter) FormatFloat(value float64, decimals int) string {
 	}
 	if decimals < 0 {
 		decimals = 0
+	} else if decimals > maxFormatDecimals {
+		decimals = maxFormatDecimals
 	}
 
 	rounded := strconv.FormatFloat(math.Abs(value), 'f', decimals, 64)
-	parts := strings.SplitN(rounded, ".", 2)
-	result := f.formatDigitsWithSeparator(parts[0])
-	if len(parts) == 2 {
-		result += f.floatSeparator() + parts[1]
+	intPart, fracPart, hasFrac := strings.Cut(rounded, ".")
+	negative := value < 0 && (!isAllZeros(intPart) || (hasFrac && !isAllZeros(fracPart)))
+	formattedInt := f.formatDigitsWithSeparator(intPart)
+	if !negative && !hasFrac {
+		return formattedInt
 	}
-	if value < 0 && !isFormattedZero(parts) {
-		result = "-" + result
+	floatSep := f.floatSeparator()
+	var out strings.Builder
+	extra := len(formattedInt) + 1
+	if hasFrac {
+		extra += len(floatSep) + len(fracPart)
 	}
-	return result
+	out.Grow(extra)
+	if negative {
+		out.WriteByte('-')
+	}
+	out.WriteString(formattedInt)
+	if hasFrac {
+		out.WriteString(floatSep)
+		out.WriteString(fracPart)
+	}
+	return out.String()
 }
 
 func (f *Formatter) formatDigitsWithSeparator(str string) string {
@@ -174,29 +190,30 @@ func (f *Formatter) formatDigitsWithSeparator(str string) string {
 	}
 
 	var result strings.Builder
-	for i, digit := range str {
+	result.Grow(length + (length/thousandsGroupSize)*len(sep))
+	for i := range length {
 		if i > 0 && (length-i)%thousandsGroupSize == 0 {
 			result.WriteString(sep)
 		}
-		result.WriteRune(digit)
+		result.WriteByte(str[i])
 	}
 
 	return result.String()
 }
 
-func isFormattedZero(parts []string) bool {
-	for _, part := range parts {
-		if strings.Trim(part, "0") != "" {
+func isAllZeros(s string) bool {
+	for i := range len(s) {
+		if s[i] != '0' {
 			return false
 		}
 	}
 	return true
 }
 
-// FormatDate formats an ISO date string to a localized format.
-// Input: "2026-03-02"; output depends on locale and longFormat flag.
+// FormatDate formats an ISO-8601 / RFC-3339 date string to a localized format.
+// Input: "2026-03-02" or RFC-3339 timestamp; output depends on locale and longFormat flag.
 func (f *Formatter) FormatDate(dateStr string, longFormat bool) string {
-	date, err := time.Parse("2006-01-02", dateStr)
+	date, err := parseISOOrRFC3339Date(dateStr)
 	if err != nil {
 		return dateStr
 	}
@@ -246,7 +263,7 @@ func (f *Formatter) FormatDuration(hours float64) string {
 
 // FormatWorkWeek formats a date as ISO work-week notation "W.D".
 func (f *Formatter) FormatWorkWeek(dateStr string) string {
-	date, err := time.Parse("2006-01-02", dateStr)
+	date, err := parseISOOrRFC3339Date(dateStr)
 	if err != nil {
 		return ""
 	}
@@ -265,21 +282,26 @@ func (f *Formatter) FormatPercent(value float64) string {
 	return f.FormatFloat(value, 0) + "%"
 }
 
-// ParseDate parses a date string in various formats.
-func ParseDate(dateStr string) (time.Time, error) {
-	formats := []string{
-		"2006-01-02",
-		"2006-01-02T15:04:05Z07:00",
-		"2006-01-02T15:04:05Z",
-		"02.01.2006",
-		"01/02/2006",
-	}
-
-	for _, format := range formats {
-		if t, err := time.Parse(format, dateStr); err == nil {
+func parseISOOrRFC3339Date(dateStr string) (time.Time, error) {
+	trimmed := strings.TrimSpace(dateStr)
+	for _, layout := range [...]string{"2006-01-02", time.RFC3339Nano, time.RFC3339} {
+		if t, err := time.Parse(layout, trimmed); err == nil {
 			return t, nil
 		}
 	}
+	return time.Time{}, fmt.Errorf("unable to parse ISO date: %s", dateStr)
+}
 
+// ParseDate parses a date string in various formats.
+func ParseDate(dateStr string) (time.Time, error) {
+	if t, err := parseISOOrRFC3339Date(dateStr); err == nil {
+		return t, nil
+	}
+	trimmed := strings.TrimSpace(dateStr)
+	for _, layout := range [...]string{"02.01.2006", "01/02/2006"} {
+		if t, err := time.Parse(layout, trimmed); err == nil {
+			return t, nil
+		}
+	}
 	return time.Time{}, fmt.Errorf("unable to parse date: %s", dateStr)
 }

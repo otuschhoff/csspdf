@@ -204,11 +204,23 @@ func stripCSSComments(cssText string) string {
 	return out.String()
 }
 
+func containsMarginBoxKeyword(s string) bool {
+	for i := range len(s) {
+		if s[i] != '@' {
+			continue
+		}
+		rem := s[i:]
+		if (len(rem) >= 5 && strings.EqualFold(rem[:5], "@top-")) || (len(rem) >= 8 && strings.EqualFold(rem[:8], "@bottom-")) {
+			return true
+		}
+	}
+	return false
+}
+
 // stripPageMarginBoxes removes nested @top-* / @bottom-* blocks from @page rules
 // so Douceur can parse the remaining standard @page declarations cleanly.
 func stripPageMarginBoxes(cssText string) string {
-	lower := strings.ToLower(cssText)
-	if !strings.Contains(lower, "@top-") && !strings.Contains(lower, "@bottom-") {
+	if !containsMarginBoxKeyword(cssText) {
 		return cssText
 	}
 	cleaned := stripCSSComments(cssText)
@@ -256,7 +268,7 @@ func isInsideCSSString(s string, target int) bool {
 // declared inside @page and @page :first blocks. Named page rules (e.g.
 // @page landscape) and commented-out blocks are ignored.
 func ParsePageMarginBoxes(cssText string) []PageMarginBoxRule {
-	if strings.TrimSpace(cssText) == "" {
+	if !containsMarginBoxKeyword(cssText) {
 		return nil
 	}
 	cleaned := stripCSSComments(cssText)

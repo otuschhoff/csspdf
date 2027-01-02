@@ -7,12 +7,21 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
+
+type parsedI18nKey struct {
+	raw   string
+	parts []string
+}
 
 // I18n handles internationalization and translation lookups.
 type I18n struct {
-	translations map[string]string
-	locale       string
+	translations   map[string]string
+	locale         string
+	sortedKeys     []parsedI18nKey
+	staticDataOnce sync.Once
+	staticData     map[string]any
 }
 
 func isGermanLocale(locale string) bool {
@@ -20,10 +29,14 @@ func isGermanLocale(locale string) bool {
 	return lower == "de" || strings.HasPrefix(lower, "de-") || strings.HasPrefix(lower, "de_")
 }
 
+func canonicalBCP47Tag(locale string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(locale)), "_", "-")
+}
+
 func baseLanguageTag(locale string) string {
-	trimmed := strings.TrimSpace(locale)
-	if idx := strings.IndexAny(trimmed, "-_"); idx > 0 {
-		return strings.ToLower(trimmed[:idx])
+	canonical := canonicalBCP47Tag(locale)
+	if idx := strings.IndexByte(canonical, '-'); idx > 0 {
+		return canonical[:idx]
 	}
 	return ""
 }
@@ -37,6 +50,7 @@ func New(locale string) (*I18n, error) {
 		i.translations["_floatSeparator"] = ","
 		i.translations["_kiloSeparator"] = "."
 	}
+	i.initSortedKeys()
 	return i, nil
 }
 
@@ -49,6 +63,7 @@ func NewFromSource(locale string, source map[string]any) (*I18n, error) {
 		return nil, fmt.Errorf("failed to load %s translations from provided source: %w", locale, err)
 	}
 	i.translations = translations
+	i.initSortedKeys()
 	return i, nil
 }
 
@@ -57,6 +72,19 @@ func newI18n(locale string) *I18n {
 		locale:       locale,
 		translations: make(map[string]string),
 	}
+}
+
+func (i *I18n) initSortedKeys() {
+	rawKeys := make([]string, 0, len(i.translations))
+	for key := range i.translations {
+		rawKeys = append(rawKeys, key)
+	}
+	sort.Strings(rawKeys)
+	parsed := make([]parsedI18nKey, len(rawKeys))
+	for idx, key := range rawKeys {
+		parsed[idx] = parsedI18nKey{raw: key, parts: strings.Split(key, ".")}
+	}
+	i.sortedKeys = parsed
 }
 
 func flattenTranslationsForLocale(source map[string]any, locale string) (map[string]string, error) {
@@ -89,12 +117,33 @@ func lookupLocalizedLeaf(typed map[string]any, locale string) (any, string, bool
 	if val, ok := typed[locale]; ok {
 		return val, locale, true
 	}
+	canonical := canonicalBCP47Tag(locale)
+	if canonical != "" {
+		if val, key, ok := lookupCaseInsensitiveLocaleKey(typed, canonical); ok {
+			return val, key, true
+		}
+	}
 	if base := baseLanguageTag(locale); base != "" {
 		if val, ok := typed[base]; ok {
 			return val, base, true
 		}
+		if val, key, ok := lookupCaseInsensitiveLocaleKey(typed, base); ok {
+			return val, key, true
+		}
 	}
 	return nil, "", false
+}
+
+func lookupCaseInsensitiveLocaleKey(typed map[string]any, wantCanonical string) (any, string, bool) {
+	matchedKey := ""
+	var matchedVal any
+	for k, v := range typed {
+		if canonicalBCP47Tag(k) == wantCanonical && (matchedKey == "" || k < matchedKey) {
+			matchedKey = k
+			matchedVal = v
+		}
+	}
+	return matchedVal, matchedKey, matchedKey != ""
 }
 
 func flattenTranslationMap(typed map[string]any, prefix, locale string, out map[string]string) error {
@@ -131,11 +180,6 @@ func flattenTranslationMap(typed map[string]any, prefix, locale string, out map[
 // T translates a key to the current locale.
 // If the key is not found, returns the key itself.
 func (i *I18n) T(key string) string {
-	return i.rawT(key)
-}
-
-// rawT returns the raw translated string without any variable substitution.
-func (i *I18n) rawT(key string) string {
 	if i == nil {
 		return key
 	}
@@ -147,7 +191,7 @@ func (i *I18n) rawT(key string) string {
 
 // TWithVars translates a key and replaces {{varName}} placeholders.
 func (i *I18n) TWithVars(key string, vars map[string]string) string {
-	return applyVars(i.rawT(key), vars)
+	return applyVars(i.T(key), vars)
 }
 
 func applyVars(text string, vars map[string]string) string {
@@ -166,22 +210,33 @@ func applyVars(text string, vars map[string]string) string {
 	return strings.NewReplacer(pairs...).Replace(text)
 }
 
-// TemplateData returns all translations as a nested template object, applying
-// placeholder vars to every value in deterministic key order.
+// TemplateData returns all translations as a fresh nested template object,
+// applying placeholder vars to every value in deterministic key order.
 func (i *I18n) TemplateData(vars map[string]string) map[string]any {
 	out := make(map[string]any)
 	if i == nil {
 		return out
 	}
-	keys := make([]string, 0, len(i.translations))
-	for key := range i.translations {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		setNestedValue(out, strings.Split(key, "."), i.TWithVars(key, vars))
+	for _, entry := range i.sortedKeys {
+		setNestedValue(out, entry.parts, i.TWithVars(entry.raw, vars))
 	}
 	return out
+}
+
+// ReadOnlyTemplateData returns a shared read-only nested translation map when
+// vars is empty, avoiding per-section and per-page map rebuilds during
+// concurrent rendering. Callers must not mutate the returned map.
+func (i *I18n) ReadOnlyTemplateData(vars map[string]string) map[string]any {
+	if i == nil {
+		return nil
+	}
+	if len(vars) > 0 {
+		return i.TemplateData(vars)
+	}
+	i.staticDataOnce.Do(func() {
+		i.staticData = i.TemplateData(nil)
+	})
+	return i.staticData
 }
 
 func setNestedValue(target map[string]any, path []string, value string) {

@@ -362,3 +362,52 @@ func TestParseBoxShorthandAndPrecompiledCSSAndZeroAttrNodes(t *testing.T) {
 		t.Fatalf("inline style mapper must skip <svg> subtrees, got attrs=%+v", svgElem)
 	}
 }
+
+func TestParseCSSBundleSinglePassAndCaseInsensitiveMarginBoxScan(t *testing.T) {
+	t.Parallel()
+
+	var nilBundle *CSSBundle
+	defSettings := PageSettings{Width: 595.28, Height: 841.89}
+	if d, f, err := nilBundle.PageSettings(defSettings, ParseLengthValue); err != nil || d != defSettings || f != defSettings {
+		t.Fatalf("nil CSSBundle.PageSettings = (%+v, %+v, %v)", d, f, err)
+	}
+	if s, err := nilBundle.CompileStylesheet(); err != nil || s == nil {
+		t.Fatalf("nil CSSBundle.CompileStylesheet = (%+v, %v)", s, err)
+	}
+
+	cssText := `
+@page {
+  size: A4 landscape;
+  margin: 24pt;
+  @TOP-LEFT { content: "HDR"; font-size: 8pt; }
+}
+@page :first {
+  margin: 36pt;
+  @BOTTOM-RIGHT { content: counter(page); }
+}
+.title { color: #123456; font-weight: bold; }
+`
+	bundle, err := ParseCSSBundle(cssText)
+	if err != nil {
+		t.Fatalf("ParseCSSBundle failed: %v", err)
+	}
+	if len(bundle.MarginBoxes) != 2 {
+		t.Fatalf("len(bundle.MarginBoxes) = %d, want 2", len(bundle.MarginBoxes))
+	}
+	defPage, firstPage, err := bundle.PageSettings(defSettings, ParseLengthValue)
+	if err != nil || defPage.Width != 841.89 || defPage.Height != 595.28 || firstPage.Margins.Top != 36 {
+		t.Fatalf("unexpected bundle page settings: default=%+v first=%+v err=%v", defPage, firstPage, err)
+	}
+	sheet, err := bundle.CompileStylesheet()
+	if err != nil {
+		t.Fatalf("bundle.CompileStylesheet failed: %v", err)
+	}
+	doc, err := ParsePreparedStyledFragment(`<div class="title">T</div>`, sheet)
+	if err != nil {
+		t.Fatalf("ParsePreparedStyledFragment failed: %v", err)
+	}
+	div := FindFirst(doc, "div")
+	if div == nil || AttrVal(div, "font-color") != "#123456" || AttrVal(div, "font-weight") != "bold" {
+		t.Fatalf("compiled bundle stylesheet not applied: %+v", div)
+	}
+}

@@ -183,7 +183,10 @@ func (l *LayoutPDF) appendTableRow(tableDef *TableDef, row *pdfdom.ElemTr, isHea
 		}
 		tableDef.Columns, *columnsDefined = columns, true
 	}
-	rowDef := RowDef{Header: isHeader}
+	rowDef := RowDef{
+		Header: isHeader,
+		Cells:  make([]CellDef, 0, len(cells)),
+	}
 	if fill := firstTrimmedAttribute(row, "fill", "backgroundColor", "background-color"); fill != "" {
 		rowDef.Fill = fill
 	}
@@ -282,9 +285,35 @@ func applyCellDimensions(cell *CellDef, elem pdfdom.PDFElementNode) {
 	cell.TextTransform = strings.ToLower(firstTrimmedAttribute(elem, "textTransform", "text-transform"))
 	cell.LetterSpacing = htmlLengthToFloat(elem, "letterSpacing", "letter-spacing")
 	top, right, bottom, left := parsePaddingBox(elem)
-	if hasAnyAttribute(elem, "padding", "paddingTop", "padding-top", "paddingRight", "padding-right", "paddingBottom", "padding-bottom", "paddingLeft", "padding-left") {
-		cell.PaddingTop, cell.PaddingRight, cell.PaddingBottom, cell.PaddingLeft = top, right, bottom, left
+	if raw, ok := elem.Attribute("padding"); ok {
+		if _, _, _, _, valid := templateload.ParseBoxShorthand(raw); valid {
+			cell.PaddingTopSet, cell.PaddingRightSet, cell.PaddingBottomSet, cell.PaddingLeftSet = true, true, true, true
+		}
 	}
+	if hasValidSidePadding(elem, "paddingTop", "padding-top") {
+		cell.PaddingTopSet = true
+	}
+	if hasValidSidePadding(elem, "paddingRight", "padding-right") {
+		cell.PaddingRightSet = true
+	}
+	if hasValidSidePadding(elem, "paddingBottom", "padding-bottom") {
+		cell.PaddingBottomSet = true
+	}
+	if hasValidSidePadding(elem, "paddingLeft", "padding-left") {
+		cell.PaddingLeftSet = true
+	}
+	cell.PaddingTop, cell.PaddingRight, cell.PaddingBottom, cell.PaddingLeft = top, right, bottom, left
+}
+
+func hasValidSidePadding(elem pdfdom.PDFElementNode, camel, kebab string) bool {
+	for _, key := range [...]string{camel, kebab} {
+		if raw, ok := elem.Attribute(key); ok {
+			if v, valid := templateload.ParseLengthValue(raw); valid && v >= 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func hasCSSLengthUnit(trimmed string) bool {

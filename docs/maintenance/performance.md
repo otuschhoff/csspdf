@@ -54,10 +54,15 @@ These values are medians from five 10-iteration reference runs.
 ## Measured Improvements
 
 Per-render template variants are compiled once for each distinct function-map
-signature. CSS declarations and selectors are compiled once per render and
-reused across main sections and page-number overlays. Templates are cloned and
-bound to current functions for each execution, preserving locale, clock, and
-custom factory behavior. There is no process-global render cache.
+signature (with a lock-free `atomic.Pointer` fast path for static function
+maps). CSS `@page` rules, margin boxes, declarations, and selectors are parsed
+in a single pass per render (`CSSBundle`) and reused across main sections and
+page-number overlays. Static `i18n` translation maps are built once per `*I18n`
+instance (`ReadOnlyTemplateData`), and `CompiledAssets` shares a bounded
+ring-buffer `SVGDocCache` that coalesces concurrent cold SVG parses into a
+single parse per key. Templates are cloned and bound to current functions when
+dynamic function factories are configured, preserving locale, clock, and custom
+factory behavior. There is no process-global render cache.
 
 On the reference runner, the four-section workload moved from 4,930 to 4,440
 allocations per render (about 10% fewer) with identical page count and output

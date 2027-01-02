@@ -3,6 +3,7 @@ package pdfrender
 import (
 	"errors"
 	"fmt"
+	"iter"
 )
 
 type tableCellPlacement struct {
@@ -13,19 +14,29 @@ type tableCellPlacement struct {
 	width     float64
 }
 
+func eachTableCellPlacement(row *RowDef, colWidths []float64) iter.Seq[tableCellPlacement] {
+	return func(yield func(tableCellPlacement) bool) {
+		column := 0
+		offset := 0.0
+		for cellIndex := range row.Cells {
+			span := normalizedColspan(row.Cells[cellIndex].Colspan)
+			width := 0.0
+			for idx := column; idx < column+span && idx < len(colWidths); idx++ {
+				width += colWidths[idx]
+			}
+			if !yield(tableCellPlacement{cellIndex: cellIndex, column: column, span: span, offset: offset, width: width}) {
+				return
+			}
+			column += span
+			offset += width
+		}
+	}
+}
+
 func tableCellPlacements(row *RowDef, colWidths []float64) []tableCellPlacement {
 	placements := make([]tableCellPlacement, 0, len(row.Cells))
-	column := 0
-	offset := 0.0
-	for cellIndex := range row.Cells {
-		span := normalizedColspan(row.Cells[cellIndex].Colspan)
-		width := 0.0
-		for idx := column; idx < column+span && idx < len(colWidths); idx++ {
-			width += colWidths[idx]
-		}
-		placements = append(placements, tableCellPlacement{cellIndex: cellIndex, column: column, span: span, offset: offset, width: width})
-		column += span
-		offset += width
+	for placement := range eachTableCellPlacement(row, colWidths) {
+		placements = append(placements, placement)
 	}
 	return placements
 }

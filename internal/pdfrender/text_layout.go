@@ -80,13 +80,18 @@ func (e *PDFTextEngine) layoutTextLines(text string, style PDFTextStyle, box PDF
 		return []string{""}, 0, false
 	}
 
-	segments := strings.Split(text, "\n")
-	lines := make([]string, 0, len(segments))
+	var lines []string
 	wasClipped := false
-	for _, segment := range segments {
-		segmentLines, clipped := e.layoutTextSegment(segment, style, box)
-		lines = append(lines, segmentLines...)
-		wasClipped = wasClipped || clipped
+	if !strings.ContainsRune(text, '\n') {
+		lines, wasClipped = e.layoutTextSegment(text, style, box)
+	} else {
+		segments := strings.Split(text, "\n")
+		lines = make([]string, 0, len(segments))
+		for _, segment := range segments {
+			segmentLines, clipped := e.layoutTextSegment(segment, style, box)
+			lines = append(lines, segmentLines...)
+			wasClipped = wasClipped || clipped
+		}
 	}
 
 	lineHeight := resolvedLineHeight(style)
@@ -121,6 +126,9 @@ func (e *PDFTextEngine) layoutTextSegment(segment string, style PDFTextStyle, bo
 	}
 	if style.LetterSpacing != 0 {
 		return e.wrapSpacedSegment(segment, box.Width, style.LetterSpacing), false
+	}
+	if fitsSingleUnspacedLine(e.pdf, segment, box.Width) {
+		return []string{segment}, false
 	}
 	if e.pdf.CurrentFontIsUTF8() {
 		lines := e.pdf.SplitText(segment, box.Width)

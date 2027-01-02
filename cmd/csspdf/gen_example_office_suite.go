@@ -45,43 +45,48 @@ func runOfficeSuite(programName string, args []string, stdout, stderr io.Writer)
 		cmd.PrintDefaults()
 	}
 	if err := cmd.Parse(args); err != nil {
-		return 2
+		return exitUsage
+	}
+	if cmd.NArg() > 0 {
+		fmt.Fprintf(stderr, "Error: unexpected positional arguments %v\n\n", cmd.Args())
+		cmd.Usage()
+		return exitUsage
 	}
 
 	baseDir, err := resolveOfficeSuiteBaseDir()
 	if err != nil {
 		fmt.Fprintf(stderr, "Error locating office suite: %v\n", err)
-		return 1
+		return exitError
 	}
 	catalog, err := loadOfficeSuiteCatalog(baseDir)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error loading office suite: %v\n", err)
-		return 1
+		return exitError
 	}
 	cases := selectOfficeSuiteCases(catalog.Cases, *caseID)
 	if len(cases) == 0 {
 		fmt.Fprintf(stderr, "Error: office-suite case %q not found\n", *caseID)
-		return 2
+		return exitUsage
 	}
 	if *list {
 		listOfficeSuiteCases(stdout, cases)
-		return 0
+		return exitOK
 	}
 
 	if err := os.MkdirAll(*outputDir, outputDirPerm); err != nil {
 		fmt.Fprintf(stderr, "Error creating output directory: %v\n", err)
-		return 1
+		return exitError
 	}
 	logoPath := filepath.Join(*outputDir, "images", "northstar-mark.png")
 	if err := writeOfficeSuiteLogo(logoPath); err != nil {
 		fmt.Fprintf(stderr, "Error creating example image: %v\n", err)
-		return 1
+		return exitError
 	}
 
 	if runOfficeSuiteCases(baseDir, *outputDir, logoPath, cases, stdout, stderr) {
-		return 1
+		return exitError
 	}
-	return 0
+	return exitOK
 }
 
 func runOfficeSuiteCases(baseDir, outputDir, logoPath string, cases []officeSuiteCase, stdout, stderr io.Writer) bool {

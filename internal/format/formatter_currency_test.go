@@ -163,3 +163,42 @@ func TestFormatterNilSafetyAndFallbackSeparators(t *testing.T) {
 		t.Fatalf("FormatDuration(-1e20) = %q, want -Inf", got)
 	}
 }
+
+func TestFormatFloatCapDecimalsISO4217MinorUnitsAndRFC3339Dates(t *testing.T) {
+	t.Parallel()
+
+	enFmt := newTestFormatter(t, "en", "EUR")
+	// Extreme decimal precision must be capped at maxFormatDecimals (100) to prevent multi-GB OOM.
+	capped := enFmt.FormatFloat(1.5, 1_000_000_000)
+	if len(capped) != 1+1+maxFormatDecimals || !strings.HasPrefix(capped, "1.500") {
+		t.Fatalf("FormatFloat(1.5, 1e9) len=%d prefix=%q, want len=%d", len(capped), capped[:min(8, len(capped))], 2+maxFormatDecimals)
+	}
+
+	// ISO-4217 0-decimal and 3-decimal currencies.
+	for _, tc := range []struct {
+		code  string
+		value float64
+		want  string
+	}{
+		{"KRW", 99.6, "KRW 100"},
+		{"ISK", 42.2, "ISK 42"},
+		{"OMR", 3.14159, "OMR 3.142"},
+		{"JOD", 1.0004, "JOD 1.000"},
+	} {
+		f := newTestFormatter(t, "en", tc.code)
+		if got := f.FormatCurrency(tc.value); got != tc.want {
+			t.Fatalf("FormatCurrency(%s, %v) = %q, want %q", tc.code, tc.value, got, tc.want)
+		}
+	}
+
+	// RFC-3339 timestamps and surrounding whitespace in FormatDate, FormatWorkWeek, and ParseDate.
+	if got := enFmt.FormatDate("  2026-03-02T14:30:00.123Z  ", true); got != "March 2, 2026" {
+		t.Fatalf("FormatDate(RFC3339Nano) = %q, want March 2, 2026", got)
+	}
+	if got := enFmt.FormatWorkWeek(" 2026-03-01T23:59:59Z "); got != "9.7" {
+		t.Fatalf("FormatWorkWeek(RFC3339) = %q, want 9.7", got)
+	}
+	if parsed, err := ParseDate(" 02.03.2026 "); err != nil || parsed.Year() != 2026 {
+		t.Fatalf("ParseDate(02.03.2026) = (%v, %v), want 2026", parsed, err)
+	}
+}

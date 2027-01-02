@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/otuschhoff/gofpdf"
@@ -188,5 +190,83 @@ func TestSVGDocCacheBoundedAndNilSafe(t *testing.T) {
 	}
 	if svgFontStyleCode("600", "italic") != "BI" {
 		t.Fatalf("svgFontStyleCode(600, italic) = %q, want BI", svgFontStyleCode("600", "italic"))
+	}
+}
+
+func TestSVGDocCacheFIFOEvictionAndConcurrentSingleflightCoalescing(t *testing.T) {
+	t.Parallel()
+
+	// 1. Ring-buffer FIFO eviction admits new SVGs past maxEntries by evicting the oldest entry.
+	fifo := NewSVGDocCache(2)
+	s1 := `<svg viewBox="0 0 10 10"><rect width="1" height="1"/></svg>`
+	s2 := `<svg viewBox="0 0 10 10"><rect width="2" height="2"/></svg>`
+	s3 := `<svg viewBox="0 0 10 10"><rect width="3" height="3"/></svg>`
+	d1, _ := svgpdf.ParseString(s1, svgpdf.Limits{})
+	d2, _ := svgpdf.ParseString(s2, svgpdf.Limits{})
+	d3, _ := svgpdf.ParseString(s3, svgpdf.Limits{})
+	fifo.Put(s1, d1)
+	fifo.Put(s2, d2)
+	fifo.Put(s3, d3)
+	if fifo.Len() != 2 {
+		t.Fatalf("fifo.Len() = %d, want 2", fifo.Len())
+	}
+	if _, ok := fifo.Get(s1); ok {
+		t.Fatal("expected oldest entry s1 to be evicted from capacity-2 FIFO cache")
+	}
+	if got2, ok2 := fifo.Get(s2); !ok2 || got2 != d2 {
+		t.Fatal("expected s2 to remain cached after evicting s1")
+	}
+	if got3, ok3 := fifo.Get(s3); !ok3 || got3 != d3 {
+		t.Fatal("expected newly inserted s3 to be cached after evicting s1")
+	}
+
+	// 2. Concurrent cold misses for the same SVG coalesce into a single parseFn execution.
+	coalesceCache := NewSVGDocCache(8)
+	const workers = 16
+	startGate := make(chan struct{})
+	releaseParse := make(chan struct{})
+	parseStarted := make(chan struct{})
+	var parseCalls atomic.Int32
+	results := make([]*svgpdf.Document, workers)
+	errs := make([]error, workers)
+
+	var wg sync.WaitGroup
+	for idx := range workers {
+		wg.Add(1)
+		go func(slot int) {
+			defer wg.Done()
+			<-startGate
+			results[slot], errs[slot] = coalesceCache.loadOrParse(s1, svgpdf.Limits{}, func() (*svgpdf.Document, error) {
+				if parseCalls.Add(1) == 1 {
+					close(parseStarted)
+				}
+				<-releaseParse
+				return d1, nil
+			})
+		}(idx)
+	}
+	close(startGate)
+	<-parseStarted
+	close(releaseParse)
+	wg.Wait()
+
+	if gotCalls := parseCalls.Load(); gotCalls != 1 {
+		t.Fatalf("expected 1 coalesced parse call across %d concurrent misses, got %d", workers, gotCalls)
+	}
+	for idx := range workers {
+		if errs[idx] != nil || results[idx] != d1 {
+			t.Fatalf("worker %d got (%p, %v), want (%p, nil)", idx, results[idx], errs[idx], d1)
+		}
+	}
+
+	// 3. Failed parses are not cached; a subsequent retry succeeds.
+	sentinel := errors.New("transient parse failure")
+	if _, err := coalesceCache.loadOrParse(s2, svgpdf.Limits{}, func() (*svgpdf.Document, error) {
+		return nil, sentinel
+	}); !errors.Is(err, sentinel) {
+		t.Fatalf("expected sentinel parse error, got %v", err)
+	}
+	if _, ok := coalesceCache.Get(s2); ok {
+		t.Fatal("failed parse must not populate SVGDocCache")
 	}
 }

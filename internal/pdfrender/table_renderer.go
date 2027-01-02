@@ -82,43 +82,47 @@ type RowDef struct {
 
 // CellDef defines a cell.
 type CellDef struct {
-	Text            string
-	SubText         string
-	FontFace        string
-	FontStyle       string
-	FontSize        float64
-	FontColor       string
-	Background      string
-	BorderColor     string
-	BorderStyle     string
-	BorderWidth     float64
-	BorderWidthSet  bool
-	Borders         boxBorders
-	LineHeight      float64
-	LineHeightPt    float64
-	TextDecoration  string
-	TextTransform   string
-	LetterSpacing   float64
-	Value           any
-	Type            string
-	Align           string
-	VAlign          string
-	PaddingTop      float64
-	PaddingRight    float64
-	PaddingBottom   float64
-	PaddingLeft     float64
-	Bold            bool
-	Small           bool
-	SubFontFace     string
-	SubFontStyle    string
-	SubFontColor    string
-	SubFontSize     float64
-	BadgeBackground string
-	BadgeRadius     float64
-	BadgePaddingX   float64
-	BadgePaddingY   float64
-	NoWrap          bool
-	Colspan         int
+	Text             string
+	SubText          string
+	FontFace         string
+	FontStyle        string
+	FontSize         float64
+	FontColor        string
+	Background       string
+	BorderColor      string
+	BorderStyle      string
+	BorderWidth      float64
+	BorderWidthSet   bool
+	Borders          boxBorders
+	LineHeight       float64
+	LineHeightPt     float64
+	TextDecoration   string
+	TextTransform    string
+	LetterSpacing    float64
+	Value            any
+	Type             string
+	Align            string
+	VAlign           string
+	PaddingTop       float64
+	PaddingRight     float64
+	PaddingBottom    float64
+	PaddingLeft      float64
+	PaddingTopSet    bool
+	PaddingRightSet  bool
+	PaddingBottomSet bool
+	PaddingLeftSet   bool
+	Bold             bool
+	Small            bool
+	SubFontFace      string
+	SubFontStyle     string
+	SubFontColor     string
+	SubFontSize      float64
+	BadgeBackground  string
+	BadgeRadius      float64
+	BadgePaddingX    float64
+	BadgePaddingY    float64
+	NoWrap           bool
+	Colspan          int
 }
 
 const (
@@ -187,11 +191,11 @@ func (tr *TableRenderer) renderTableRows(ctx context.Context, table *TableDef, l
 		}
 		row := &table.Rows[rowIdx]
 		rh := rowHeights[rowIdx]
-		bgColor, drawStroke := tableRowDecoration(*row)
+		bgColor, drawStroke := tableRowDecoration(row)
 		if bgColor != "" || drawStroke {
 			tr.drawRowBackground(startX, currentY, layout.tableWidth, rh, bgColor, drawStroke)
 		}
-		for _, placement := range tableCellPlacements(row, layout.colWidths) {
+		for placement := range eachTableCellPlacement(row, layout.colWidths) {
 			cell := &row.Cells[placement.cellIndex]
 			cx := startX + placement.offset + cellSpacing/2
 			cw := max(placement.width-cellSpacing, 1)
@@ -212,7 +216,7 @@ func checkTableContext(ctx context.Context, rowIdx int) error {
 	return nil
 }
 
-func tableRowDecoration(row RowDef) (string, bool) {
+func tableRowDecoration(row *RowDef) (string, bool) {
 	background := row.Fill
 	if background == "" {
 		background = row.Background
@@ -260,6 +264,9 @@ func (tr *TableRenderer) wrapSpacedTextLines(text string, width, letterSpacing f
 	if width <= 0 {
 		return []string{normalized}
 	}
+	if !strings.ContainsRune(normalized, '\n') {
+		return tr.wrapSegmentLines(normalized, width, letterSpacing, noWrap)
+	}
 	segments := strings.Split(normalized, "\n")
 	out := make([]string, 0, len(segments))
 	for _, seg := range segments {
@@ -268,8 +275,19 @@ func (tr *TableRenderer) wrapSpacedTextLines(text string, width, letterSpacing f
 	return out
 }
 
+func fitsSingleUnspacedLine(pdf *gofpdf.Fpdf, seg string, width float64) bool {
+	if strings.IndexByte(seg, '\r') >= 0 {
+		return false
+	}
+	effectiveWidth := width - 2*pdf.GetCellMargin()
+	return effectiveWidth > 0 && pdf.GetStringWidth(seg) < effectiveWidth
+}
+
 func (tr *TableRenderer) wrapSegmentLines(seg string, width, letterSpacing float64, noWrap bool) []string {
 	if seg == "" || noWrap {
+		return []string{seg}
+	}
+	if letterSpacing == 0 && fitsSingleUnspacedLine(tr.pdf, seg, width) {
 		return []string{seg}
 	}
 	var lines []string

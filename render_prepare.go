@@ -37,7 +37,7 @@ func buildArtifactContext(ctx context.Context, input *RenderInput, limits Render
 	if err != nil {
 		return nil, err
 	}
-	layout, err := builder.prepareLayout(ctx, assets, fonts)
+	layout, cssBundle, err := builder.prepareLayout(ctx, assets, fonts)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func buildArtifactContext(ctx context.Context, input *RenderInput, limits Render
 	if err != nil {
 		return nil, err
 	}
-	return builder.renderArtifact(ctx, layout, assets, sourceData)
+	return builder.renderArtifact(ctx, layout, assets, cssBundle, sourceData)
 }
 
 func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, error) {
@@ -127,24 +127,24 @@ func (b *artifactBuilder) warnResolvedCSS(ctx context.Context, assets Assets) {
 	}
 }
 
-func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {
-	defaultPage, firstPage, err := resolveEffectivePageSettings(&b.input, assets.CSS)
+func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, *templateload.CSSBundle, error) {
+	cssBundle, defaultPage, firstPage, err := resolveEffectivePageSettingsFromCSS(&b.input, assets.CSS)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	locale := defaultString(b.input.DefaultLocale, DefaultLocale)
 	i18nInst, err := resolveI18nInputContext(ctx, locale, &b.input, b.limits)
 	if err != nil {
-		return nil, fmt.Errorf("failed to initialize i18n: %w", err)
+		return nil, nil, fmt.Errorf("failed to initialize i18n: %w", err)
 	}
 	layout, err := newRenderLayout(ctx, &b.input, b.limits, defaultPage, firstPage, i18nInst, fonts, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if boxes := templateload.ParsePageMarginBoxes(assets.CSS); len(boxes) > 0 {
-		layout.SetPageMarginBoxes(boxes)
+	if len(cssBundle.MarginBoxes) > 0 {
+		layout.SetPageMarginBoxes(cssBundle.MarginBoxes)
 	}
-	return layout, nil
+	return layout, cssBundle, nil
 }
 
 func newRenderLayout(ctx context.Context, input *RenderInput, limits RenderLimits, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, fonts []pdfrender.FontRegistration, svgCache *pdfrender.SVGDocCache) (*pdfrender.LayoutPDF, error) {
@@ -194,11 +194,12 @@ func (b *artifactBuilder) prepareSourceData(assets Assets) (map[string]any, erro
 	return data, nil
 }
 
-func (b *artifactBuilder) renderArtifact(ctx context.Context, layout *pdfrender.LayoutPDF, assets Assets, sourceData map[string]any) (*renderArtifact, error) {
-	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
+func (b *artifactBuilder) renderArtifact(ctx context.Context, layout *pdfrender.LayoutPDF, assets Assets, cssBundle *templateload.CSSBundle, sourceData map[string]any) (*renderArtifact, error) {
+	stylesheet, err := cssBundle.CompileStylesheet()
 	if err != nil {
-		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: err}
+		return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "flow-preparation", Err: fmt.Errorf("prepare flow stylesheet: %w", err)}
 	}
+	prepared := flowrender.PrepareFlowWithStylesheet(templateSourcesInRenderOrder(assets), stylesheet)
 	var pageNumDefined bool
 	if layout.HasPageCounterMarginBoxes() {
 		pageNumDefined = isPageNumberTemplateDefined(assets)

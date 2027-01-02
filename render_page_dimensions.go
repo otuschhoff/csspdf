@@ -8,19 +8,27 @@ import (
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
-func resolveEffectivePageSettings(input *RenderInput, cssText string) (templateload.PageSettings, templateload.PageSettings, error) {
+func resolveEffectivePageSettingsFromCSS(input *RenderInput, cssText string) (*templateload.CSSBundle, templateload.PageSettings, templateload.PageSettings, error) {
 	baseWidth, baseHeight, err := resolvePageDimensions(input)
 	if err != nil {
-		return templateload.PageSettings{}, templateload.PageSettings{}, err
+		return nil, templateload.PageSettings{}, templateload.PageSettings{}, err
+	}
+	bundle, err := templateload.ParseCSSBundle(cssText)
+	if err != nil {
+		return nil, templateload.PageSettings{}, templateload.PageSettings{}, &DiagnosticError{
+			Code:  DiagnosticTemplate,
+			Stage: "preparation",
+			Err:   fmt.Errorf("failed to parse @page settings from template CSS: %w", err),
+		}
 	}
 	defaults := templateload.PageSettings{
 		Width:   baseWidth,
 		Height:  baseHeight,
 		Margins: templateload.PageMargins{Top: input.DefaultMargins.Top, Right: input.DefaultMargins.Right, Bottom: input.DefaultMargins.Bottom, Left: input.DefaultMargins.Left},
 	}
-	defaultPage, firstPage, err := templateload.ParseCSSPageSettings(cssText, defaults, templateload.ParseLengthValue)
+	defaultPage, firstPage, err := bundle.PageSettings(defaults, templateload.ParseLengthValue)
 	if err != nil {
-		return templateload.PageSettings{}, templateload.PageSettings{}, &DiagnosticError{
+		return nil, templateload.PageSettings{}, templateload.PageSettings{}, &DiagnosticError{
 			Code:  DiagnosticTemplate,
 			Stage: "preparation",
 			Err:   fmt.Errorf("failed to parse @page settings from template CSS: %w", err),
@@ -28,7 +36,7 @@ func resolveEffectivePageSettings(input *RenderInput, cssText string) (templatel
 	}
 	applyExplicitPageOverrides(&defaultPage, input, baseWidth, baseHeight)
 	applyExplicitPageOverrides(&firstPage, input, baseWidth, baseHeight)
-	return defaultPage, firstPage, nil
+	return bundle, defaultPage, firstPage, nil
 }
 
 func applyExplicitPageOverrides(page *templateload.PageSettings, input *RenderInput, baseWidth, baseHeight float64) {

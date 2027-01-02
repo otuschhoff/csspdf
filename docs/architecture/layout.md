@@ -97,17 +97,21 @@ page fails instead of looping or overflowing.
   `MeasureTableHeight`, and pagination. Table cells honor named CSS colors
   (in addition to hex) on both main text and subtext, wrap text honoring
   `letter-spacing`, share identical subtext font sizing across measurement and
-  rendering, and fall back safely when `CellFormatter` is `nil`. Box and
-  per-side border shorthands distinguish omitted width
-  (`border-top: solid #333` → default `1pt`) from explicit zero width
-  (`border-top: 0 solid #333` → none), render `dashed` and `dotted` stroke
-  patterns with immediate dash-pattern reset, and temporarily use `"square"`
-  line caps on per-side borders (immediately restoring `"butt"`) so adjacent
-  perpendicular hairlines meet cleanly at corners. Inline `<span>` boxes
-  similarly honor 1/2/3/4-value `padding`, `border-radius`, `background-color`,
-  and `solid`/`dashed`/`dotted` `border` (including border-only and
-  child-bearing spans) without inheriting non-inherited box properties onto
-  nested inline descendants.
+  rendering, and fall back safely when `CellFormatter` is `nil` (with explicit
+  `padding: 0` or per-side `padding-*: 0` on `<td>`/`<th>` overriding
+  table-level fallback `padding`). Box and per-side border shorthands
+  distinguish omitted width (`border-top: solid #333` → default `1pt`) from
+  explicit zero width (`border-top: 0 solid #333` → none), render `dashed` and
+  `dotted` stroke patterns with immediate dash-pattern reset, and temporarily
+  use `"square"` line caps on per-side borders (immediately restoring `"butt"`)
+  so adjacent perpendicular hairlines meet cleanly at corners. Inline `<span>`
+  boxes similarly honor 1/2/3/4-value `padding`, `border-radius`,
+  `background-color`, and `solid`/`dashed`/`dotted` `border` (including
+  border-only and child-bearing spans) without inheriting non-inherited box
+  properties onto nested inline descendants. `<date-value>` accepts both
+  `YYYY-MM-DD` and RFC-3339 timestamps, ISO-4217 0/2/3-decimal minor units
+  govern currency rounding, and BCP-47 locale lookups are case-insensitive with
+  `-`/`_` normalization.
 
 ## Paged Media Margin Boxes & Running Elements
 

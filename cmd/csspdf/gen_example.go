@@ -120,6 +120,11 @@ func runLayered(programName string, args []string, stdout, stderr io.Writer) int
 	if err := cmd.Parse(args); err != nil {
 		return exitUsage
 	}
+	if cmd.NArg() > 0 {
+		fmt.Fprintf(stderr, "Error: unexpected positional arguments %v\n\n", cmd.Args())
+		cmd.Usage()
+		return exitUsage
+	}
 
 	if err := os.MkdirAll(filepath.Dir(*outputPath), outputDirPerm); err != nil {
 		fmt.Fprintf(stderr, "Error creating output directory: %v\n", err)

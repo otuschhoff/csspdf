@@ -40,12 +40,19 @@ func PrepareFlow(templateSources []string, cssStyle string) (*PreparedFlow, erro
 	if err != nil {
 		return nil, fmt.Errorf("prepare flow stylesheet: %w", err)
 	}
+	return PrepareFlowWithStylesheet(templateSources, stylesheet), nil
+}
+
+// PrepareFlowWithStylesheet constructs a PreparedFlow from an already-compiled
+// stylesheet so callers that already parsed CSS for @page rules do not parse
+// the stylesheet a second time.
+func PrepareFlowWithStylesheet(templateSources []string, stylesheet *templateload.PreparedStylesheet) *PreparedFlow {
 	return &PreparedFlow{
 		templateSources:  append([]string(nil), templateSources...),
 		stylesheet:       stylesheet,
 		templates:        make(map[string]*templateload.PreparedTemplates),
 		stylesheetParses: 1,
-	}, nil
+	}
 }
 
 // Build executes one flow section using the prepared inputs.

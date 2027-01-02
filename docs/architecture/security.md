@@ -56,7 +56,11 @@ table/column/element widths and percentages, `@page` size declarations, SVG
 color/opacity/gradient/marker/transform/viewBox parsers (including singular
 `skewX`/`skewY` angles, zero/negative radial radii, and overflowing matrix or
 gradient coordinates), and CSS length parsers reject non-finite (`NaN`, `±Inf`)
-and post-scale overflowing values.
+and post-scale overflowing values. `Formatter.FormatFloat` caps fractional
+precision at 100 decimal places to prevent multi-gigabyte string allocations
+from extreme template arguments, and `csspdf dom-parse` bounds input file
+bytes, rendered template output bytes, DOM print depth, and non-TTY ANSI
+emission.
 
 ## PDF Inspection
 

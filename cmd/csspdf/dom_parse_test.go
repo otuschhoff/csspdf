@@ -64,3 +64,61 @@ func TestLoadOfficeSuiteCatalogReportsMissingFile(t *testing.T) {
 		t.Fatalf("expected wrapped catalog read error, got %v", err)
 	}
 }
+
+func TestDOMParseBoundsNoANSIPollutionDirectoriesAndExpansionLimit(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	// 1. Directory input must be rejected cleanly.
+	var stderr bytes.Buffer
+	if code := runDOMParse("csspdf dom-parse", []string{tmpDir}, &bytes.Buffer{}, &stderr); code != exitError || !strings.Contains(stderr.String(), "directory") {
+		t.Fatalf("directory input code=%d stderr=%q, want exitError with directory message", code, stderr.String())
+	}
+
+	// 2. Non-TTY buffers must receive clean text with zero ANSI escape sequences.
+	validFile := filepath.Join(tmpDir, "clean.html")
+	if err := os.WriteFile(validFile, []byte(`<div data-k="v"><!-- note -->Plain</div>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	stderr.Reset()
+	if code := runDOMParse("csspdf dom-parse", []string{validFile}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("runDOMParse(clean.html) code=%d stderr=%q", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "\033[") {
+		t.Fatalf("expected zero ANSI escape codes on non-TTY writer, got %q", stdout.String())
+	}
+
+	// 3. Nested template amplification ("billion laughs") exceeding maxDOMParseRenderedBytes must fail without OOM.
+	bombTemplate := `{{define "t0"}}0123456789ABCDEF{{end}}` +
+		`{{define "t1"}}{{template "t0"}}{{template "t0"}}{{template "t0"}}{{template "t0"}}{{template "t0"}}{{template "t0"}}{{template "t0"}}{{template "t0"}}{{end}}` +
+		`{{define "t2"}}{{template "t1"}}{{template "t1"}}{{template "t1"}}{{template "t1"}}{{template "t1"}}{{template "t1"}}{{template "t1"}}{{template "t1"}}{{end}}` +
+		`{{define "t3"}}{{template "t2"}}{{template "t2"}}{{template "t2"}}{{template "t2"}}{{template "t2"}}{{template "t2"}}{{template "t2"}}{{template "t2"}}{{end}}` +
+		`{{define "t4"}}{{template "t3"}}{{template "t3"}}{{template "t3"}}{{template "t3"}}{{template "t3"}}{{template "t3"}}{{template "t3"}}{{template "t3"}}{{end}}` +
+		`{{define "t5"}}{{template "t4"}}{{template "t4"}}{{template "t4"}}{{template "t4"}}{{template "t4"}}{{template "t4"}}{{template "t4"}}{{template "t4"}}{{end}}` +
+		`{{define "t6"}}{{template "t5"}}{{template "t5"}}{{template "t5"}}{{template "t5"}}{{template "t5"}}{{template "t5"}}{{template "t5"}}{{template "t5"}}{{end}}` +
+		`{{define "t7"}}{{template "t6"}}{{template "t6"}}{{template "t6"}}{{template "t6"}}{{template "t6"}}{{template "t6"}}{{template "t6"}}{{template "t6"}}{{end}}` +
+		`{{template "t7"}}`
+	bombFile := filepath.Join(tmpDir, "bomb.html")
+	if err := os.WriteFile(bombFile, []byte(bombTemplate), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	if code := runDOMParse("csspdf dom-parse", []string{bombFile}, &bytes.Buffer{}, &stderr); code != exitError || !strings.Contains(stderr.String(), "exceeds") {
+		t.Fatalf("bomb template code=%d stderr=%q, want bounded byte-limit failure", code, stderr.String())
+	}
+
+	// 4. Deep DOM trees stop at maxDOMPrintDepth without stack overflow.
+	root := &html.Node{Type: html.ElementNode, Data: "div"}
+	cur := root
+	for range maxDOMPrintDepth + 20 {
+		child := &html.Node{Type: html.ElementNode, Data: "span"}
+		cur.AppendChild(child)
+		cur = child
+	}
+	var deepOut bytes.Buffer
+	printNode(&deepOut, root, 0)
+	if lines := strings.Count(deepOut.String(), "\n"); lines != maxDOMPrintDepth+1 {
+		t.Fatalf("deep printNode emitted %d lines, want %d", lines, maxDOMPrintDepth+1)
+	}
+}
