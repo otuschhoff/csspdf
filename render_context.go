@@ -14,7 +14,7 @@ func warningFunc(input *RenderInput) func(string, ...any) {
 	if input.SlogLogger != nil {
 		logger := input.SlogLogger
 		return func(format string, args ...any) {
-			logger.Warn(fmt.Sprintf(format, args...))
+			logger.Warn(fmt.Sprintf(format, args...)) //nolint:sloglint // printf-style callback adapter for internal layout/SVG warnings
 		}
 	}
 	if input.Logger != nil {
@@ -23,7 +23,7 @@ func warningFunc(input *RenderInput) func(string, ...any) {
 	if input.WarningWriter != nil {
 		logger := slog.New(slog.NewTextHandler(input.WarningWriter, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		return func(format string, args ...any) {
-			logger.Warn(fmt.Sprintf(format, args...))
+			logger.Warn(fmt.Sprintf(format, args...)) //nolint:sloglint // printf-style callback adapter for WarningWriter sink
 		}
 	}
 	return func(string, ...any) {}
@@ -31,7 +31,7 @@ func warningFunc(input *RenderInput) func(string, ...any) {
 
 func warnStructured(ctx context.Context, input *RenderInput, warnf func(string, ...any), msg string, attrs []slog.Attr, fallbackFmt string, fallbackArgs ...any) {
 	if input != nil && input.SlogLogger != nil {
-		input.SlogLogger.LogAttrs(ctx, slog.LevelWarn, msg, attrs...)
+		input.SlogLogger.LogAttrs(ctx, slog.LevelWarn, msg, attrs...) //nolint:sloglint // msg is a static string literal at every caller
 		return
 	}
 	if warnf != nil {

@@ -108,20 +108,18 @@ func NewLayoutPDFWithOptions(ctx context.Context, defaultPage, firstPage templat
 		imageLoader:        options.ImageLoader,
 		strictRenderErrors: options.StrictRenderErrors,
 		tableRenderer:      tableRenderer,
-		warningf: func(format string, args ...any) {
-			slog.Default().Warn(fmt.Sprintf(format, args...))
-		},
-		pageWidth:         firstPage.Width,
-		pageHeight:        firstPage.Height,
-		currentMargins:    firstPage.Margins,
-		defaultPage:       defaultPage,
-		firstPage:         firstPage,
-		defaultAssets:     defaultAssets,
-		firstAssets:       firstAssets,
-		templateFactories: normalizedTemplateFactories(options.TemplateFactories),
-		maxPages:          options.MaxPages,
-		svgLimits:         options.SVGLimits,
-		svgDocCache:       options.SVGDocCache,
+		warningf:           defaultLayoutWarningf,
+		pageWidth:          firstPage.Width,
+		pageHeight:         firstPage.Height,
+		currentMargins:     firstPage.Margins,
+		defaultPage:        defaultPage,
+		firstPage:          firstPage,
+		defaultAssets:      defaultAssets,
+		firstAssets:        firstAssets,
+		templateFactories:  normalizedTemplateFactories(options.TemplateFactories),
+		maxPages:           options.MaxPages,
+		svgLimits:          options.SVGLimits,
+		svgDocCache:        options.SVGDocCache,
 	}, nil
 }
 
@@ -134,6 +132,10 @@ func (l *LayoutPDF) newTextEngine(pdf *gofpdf.Fpdf, i18n Translator) *PDFTextEng
 	engine.SetImageLoader(l.imageLoader)
 	engine.SetWarningFunc(l.warnf)
 	return engine
+}
+
+func defaultLayoutWarningf(format string, args ...any) {
+	slog.Default().Warn(fmt.Sprintf(format, args...)) //nolint:sloglint // fallback printf-style warning sink when SetWarningFunc is unset
 }
 
 // SetWarningFunc sets the warning sink used by non-fatal renderer warnings.

@@ -19,6 +19,7 @@ formatters:
     paths:
       - vendor$
       - testdata$
+      - tools$
 
 linters:
   default: none # Explicit allowlist prevents surprise breakage on upgrades
@@ -53,8 +54,10 @@ linters:
     - nilaway
 
     # Readability, Simplicity, Performance & Local Reasoning
+    - gocyclo
     - gocognit
     - nestif
+    - funlen
     - gochecknoglobals
     - gochecknoinits
     - nonamedreturns
@@ -68,6 +71,11 @@ linters:
     - goconst
     - mnd
     - modernize
+    - intrange
+    - exptostd
+    - predeclared
+    - misspell
+    - dupword
     - mirror
     - perfsprint
     - usestdlibvars
@@ -75,6 +83,7 @@ linters:
     - loggercheck
     - thelper
     - tparallel
+    - usetesting
 
     # Architecture, Security & Hygiene
     - depguard
@@ -98,6 +107,7 @@ linters:
         - fieldalignment # Avoid premature struct-layout micro-optimization
 
     errcheck:
+      check-type-assertions: true
       exclude-functions:
         # Formatted output to caller-supplied writers in CLI usage/diagnostic text.
         - fmt.Fprint
@@ -109,11 +119,26 @@ linters:
         - (io.ReadCloser).Close
         - (io/fs.File).Close
 
+    gocyclo:
+      min-complexity: 16 # Matches scripts/check-maintainability.sh MAX_CYCLO
+
     gocognit:
       min-complexity: 20 # Allows flat defensive guard clauses without forcing zero-value helpers
 
     nestif:
       min-complexity: 4  # Encourages early-return guard clauses
+
+    funlen:
+      lines: 80          # Matches scripts/check-maintainability.sh MAX_FUNC_LINES
+      statements: -1
+
+    sloglint:
+      no-mixed-args: true
+      context: scope
+      static-msg: true
+
+    dupword:
+      comments-only: true
 
     goconst:
       min-len: 3
@@ -132,13 +157,21 @@ linters:
       enabled-checks:
         - appendCombine
         - equalFold
+        - evalOrder
+        - filepathJoin
         - hugeParam
         - indexAlloc
+        - preferFprint
         - preferStringWriter
         - preferWriteByte
         - rangeValCopy
+        - redundantSprint
         - sliceClear
+        - sprintfQuotedString
         - stringXbytes
+        - timeExprSimplify
+        - unnecessaryBlock
+        - weakCond
       settings:
         hugeParam:
           sizeThreshold: 256 # Flag passing >=256B structs by value without nagging small value types
@@ -281,6 +314,7 @@ linters:
     paths:
       - vendor$
       - testdata$
+      - tools$
     rules:
       # go/analysis analyzers idiomatically expose a package-level *analysis.Analyzer.
       - path: '^internal/errorwrapcheck/'
@@ -294,7 +328,9 @@ linters:
       # Relax complexity, global-table, magic-literal, and error-wrapping rules in test files
       - path: _test\.go
         linters:
+          - gocyclo
           - gocognit
+          - funlen
           - gochecknoglobals
           - wrapcheck
           - exhaustruct_v5
@@ -314,3 +350,12 @@ linters:
           - forbidigo
           - forcetypeassert
           - unparam
+      # Allow direct AST/map type assertions in tests while keeping call-error checks active.
+      - path: _test\.go
+        linters:
+          - errcheck
+        text: '^Error return value is not checked$'
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

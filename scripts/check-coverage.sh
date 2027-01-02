@@ -18,7 +18,7 @@ trap cleanup EXIT
 cd "$ROOT_DIR"
 
 echo "[coverage] Running root-module tests with statement coverage..."
-go test ./... -count=1 -covermode=atomic -coverprofile="$PROFILE"
+go test ./... -count=1 -shuffle=on -covermode=atomic -coverprofile="$PROFILE"
 
 exit_code=0
 while read -r package minimum extra; do

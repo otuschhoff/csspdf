@@ -21,7 +21,7 @@ type slogWarningAdapter struct {
 }
 
 func (a slogWarningAdapter) Warnf(format string, args ...any) {
-	a.logger.Warn(fmt.Sprintf(format, args...))
+	a.logger.Warn(fmt.Sprintf(format, args...)) //nolint:sloglint // printf-style Logger.Warnf compatibility adapter
 }
 
 // NewSlogLogger adapts a *slog.Logger to the Logger warning interface.
