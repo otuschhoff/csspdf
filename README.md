@@ -22,7 +22,8 @@ that repository; csspdf does not require a sibling checkout or local replace.
 
 Supported release lines, compatibility rules, deprecations, provenance, and
 release checks are documented in [API compatibility](docs/architecture/api-compatibility.md),
-[asset provenance](docs/maintenance/provenance.md), and the
+[asset provenance](docs/maintenance/provenance.md), the
+[changelog](CHANGELOG.md), and the
 [release procedure](docs/maintenance/release.md). The complete documentation
 map is in [docs/README.md](docs/README.md). The project is distributed under the
 [MIT License](LICENSE).
