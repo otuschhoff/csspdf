@@ -58,19 +58,27 @@ func buildFuncMap(input *RenderInput, defaultLocale, payloadLocale string) htmlt
 	if nowFn == nil {
 		nowFn = time.Now
 	}
-	funcs := compareTemplateFuncs()
-	if input.FuncMapFactoryEx != nil {
-		maps.Copy(funcs, input.FuncMapFactoryEx(FuncContext{
+	var funcs htmltmpl.FuncMap
+	switch {
+	case input.FuncMapFactoryEx != nil:
+		funcs = input.FuncMapFactoryEx(FuncContext{
 			DefaultLocale:       defaultLocale,
 			PayloadLocale:       payloadLocale,
 			DefaultCurrencyCode: defaultCurrencyCode,
 			Now:                 nowFn,
-		}))
+		})
+	case input.FuncMapFactory != nil:
+		funcs = input.FuncMapFactory(defaultLocale, payloadLocale)
+	}
+	if funcs == nil {
+		funcs = make(htmltmpl.FuncMap, len(staticCompareFuncMap))
+		maps.Copy(funcs, staticCompareFuncMap)
 		return funcs
 	}
-	if input.FuncMapFactory != nil {
-		maps.Copy(funcs, input.FuncMapFactory(defaultLocale, payloadLocale))
-		return funcs
+	for name, fn := range staticCompareFuncMap {
+		if _, exists := funcs[name]; !exists {
+			funcs[name] = fn
+		}
 	}
 	return funcs
 }

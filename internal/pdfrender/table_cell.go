@@ -243,31 +243,37 @@ func columnsFromCells(cells []pdfdom.PDFNode) ([]ColumnDef, error) {
 // CellDefFromTableCell builds a CellDef from an HTML table cell element.
 func (l *LayoutPDF) CellDefFromTableCell(cellElem pdfdom.PDFElementNode, isHeader bool) CellDef {
 	cell := CellDef{}
-	applyCellFontAndColors(&cell, cellElem)
+	explicitNormalWeight := applyCellFontAndColors(&cell, cellElem)
 	applyCellDimensions(&cell, cellElem)
 	explicitAlign := applyCellAlignment(&cell, cellElem, isHeader)
 	if colspan, ok := cellElem.Attribute("colspan"); ok {
 		scanIntAttribute(colspan, &cell.Colspan)
 	}
-	if _, ok := cellElem.(*pdfdom.ElemTh); ok {
+	if _, ok := cellElem.(*pdfdom.ElemTh); ok && !explicitNormalWeight {
 		cell.Bold = true
 	}
-	if l.applyCellValue(&cell, cellElem, isHeader) {
+	if l.applyCellValue(&cell, cellElem, isHeader && !explicitNormalWeight) {
 		return cell
 	}
 	l.applyCellText(&cell, cellElem, explicitAlign)
 	return cell
 }
 
-func applyCellFontAndColors(cell *CellDef, elem pdfdom.PDFElementNode) {
+func applyCellFontAndColors(cell *CellDef, elem pdfdom.PDFElementNode) bool {
 	cell.FontFace = firstTrimmedAttribute(elem, "fontFace", "font-face")
 	cell.FontStyle = firstTrimmedAttribute(elem, "fontStyle", "font-style")
-	if weight := firstTrimmedAttribute(elem, "font-weight"); weight != "" && !strings.EqualFold(weight, "normal") {
-		cell.FontStyle = strings.TrimSpace(cell.FontStyle + " " + weight)
+	explicitNormalWeight := false
+	if normalized, ok := templateload.NormalizeCSSFontWeight(firstTrimmedAttribute(elem, "font-weight")); ok {
+		if normalized == cssFontWeightBold {
+			cell.FontStyle = strings.TrimSpace(cell.FontStyle + " " + cssFontWeightBold)
+		} else {
+			explicitNormalWeight = true
+		}
 	}
 	cell.FontColor = firstTrimmedAttribute(elem, "fontColor", "font-color")
 	cell.Background = firstTrimmedAttribute(elem, "fill", "backgroundColor", "background-color")
 	applyCellBorder(cell, elem)
+	return explicitNormalWeight
 }
 
 func applyCellBorder(cell *CellDef, elem pdfdom.PDFElementNode) {

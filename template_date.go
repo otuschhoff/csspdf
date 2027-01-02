@@ -9,27 +9,25 @@ import (
 	"github.com/goodsign/monday"
 )
 
-func dateTemplateFuncs(ctx FuncContext, nowFn func() time.Time) htmltmpl.FuncMap {
-	return htmltmpl.FuncMap{
-		"now": nowFn,
-		"formatLocalizedDate": func(value any, style string, localeOverride ...string) string {
-			return formatTemplateLocalizedDate(value, style, localeOverride, ctx, nil)
-		},
-		"formatLocalizedDateOrNow": func(value any, style string, localeOverride ...string) string {
-			return formatTemplateLocalizedDate(value, style, localeOverride, ctx, nowFn)
-		},
-		"formatDate": func(value any, localeOverride ...string) string {
-			return formatTemplateDateValue(value, localeOverride, ctx, nil, formatTemplateDate)
-		},
-		"formatDateTime": func(value any, localeOverride ...string) string {
-			return formatTemplateDateValue(value, localeOverride, ctx, nil, formatTemplateDateTime)
-		},
-		"dateLocalizedOrNow": func(value any, localeOverride ...string) string {
-			return formatTemplateDateValue(value, localeOverride, ctx, nowFn, formatTemplateDate)
-		},
-		"firstDate": firstTemplateDate,
-		"workWeek":  formatTemplateWorkWeek,
+func registerDateTemplateFuncs(funcs htmltmpl.FuncMap, ctx FuncContext, nowFn func() time.Time) {
+	funcs["now"] = nowFn
+	funcs["formatLocalizedDate"] = func(value any, style string, localeOverride ...string) string {
+		return formatTemplateLocalizedDate(value, style, localeOverride, ctx, nil)
 	}
+	funcs["formatLocalizedDateOrNow"] = func(value any, style string, localeOverride ...string) string {
+		return formatTemplateLocalizedDate(value, style, localeOverride, ctx, nowFn)
+	}
+	funcs["formatDate"] = func(value any, localeOverride ...string) string {
+		return formatTemplateDateValue(value, localeOverride, ctx, nil, formatTemplateDate)
+	}
+	funcs["formatDateTime"] = func(value any, localeOverride ...string) string {
+		return formatTemplateDateValue(value, localeOverride, ctx, nil, formatTemplateDateTime)
+	}
+	funcs["dateLocalizedOrNow"] = func(value any, localeOverride ...string) string {
+		return formatTemplateDateValue(value, localeOverride, ctx, nowFn, formatTemplateDate)
+	}
+	funcs["firstDate"] = firstTemplateDate
+	funcs["workWeek"] = formatTemplateWorkWeek
 }
 
 func formatTemplateLocalizedDate(value any, style string, localeOverride []string, ctx FuncContext, fallbackNow func() time.Time) string {

@@ -12,7 +12,8 @@ import (
 // PreparedStylesheet holds pre-compiled CSS selectors and declarations for
 // repeated application across HTML fragments.
 type PreparedStylesheet struct {
-	rules []preparedCSSRule
+	rules        []preparedCSSRule
+	hasImportant bool
 }
 
 type preparedCSSRule struct {
@@ -21,8 +22,9 @@ type preparedCSSRule struct {
 }
 
 type preparedCSSAttr struct {
-	name  string
-	value string
+	name      string
+	value     string
+	important bool
 }
 
 // ParseStyledFragment parses cssText and applies matching rules to htmlStr.
@@ -91,7 +93,10 @@ func prepareStylesheetFromAST(sheet *css.Stylesheet) (*PreparedStylesheet, error
 		if len(rule.Selectors) == 0 || len(rule.Declarations) == 0 {
 			continue
 		}
-		attrs := compileCSSDeclarations(rule.Declarations)
+		attrs, anyImportant := compileCSSDeclarations(rule.Declarations)
+		if anyImportant {
+			prepared.hasImportant = true
+		}
 		for _, selectorText := range rule.Selectors {
 			selector, err := cascadia.ParseGroup(selectorText)
 			if err != nil {
@@ -105,17 +110,21 @@ func prepareStylesheetFromAST(sheet *css.Stylesheet) (*PreparedStylesheet, error
 	return prepared, nil
 }
 
-func compileCSSDeclarations(declarations []*css.Declaration) []preparedCSSAttr {
+func compileCSSDeclarations(declarations []*css.Declaration) ([]preparedCSSAttr, bool) {
 	attrs := make([]preparedCSSAttr, 0, len(declarations))
+	anyImportant := false
 	for _, decl := range declarations {
 		if decl == nil {
 			continue
 		}
 		if name, value, ok := CSSDeclarationToAttr(decl); ok {
-			attrs = append(attrs, preparedCSSAttr{name: name, value: value})
+			attrs = append(attrs, preparedCSSAttr{name: name, value: value, important: decl.Important})
+			if decl.Important {
+				anyImportant = true
+			}
 		}
 	}
-	return attrs
+	return attrs, anyImportant
 }
 
 // ParsePreparedStyledFragment parses an HTML fragment and applies stylesheet.
@@ -131,8 +140,9 @@ func ParsePreparedStyledFragment(htmlStr string, stylesheet *PreparedStylesheet)
 }
 
 // ApplyPreparedStylesheet applies pre-compiled CSS rules and HTML inline
-// style="..." declarations onto root without overwriting attributes explicitly
-// declared directly as HTML attributes.
+// style="..." declarations onto root in CSS Cascade Level 4 §6.1-6.2 origin and
+// !important precedence order without overwriting attributes explicitly declared
+// directly as HTML attributes.
 func ApplyPreparedStylesheet(root *html.Node, stylesheet *PreparedStylesheet) error {
 	if root == nil {
 		return nil
@@ -143,24 +153,45 @@ func ApplyPreparedStylesheet(root *html.Node, stylesheet *PreparedStylesheet) er
 		return nil
 	}
 	inlineAttrs := CaptureAttrNames(root)
+	if hasRules && !stylesheet.hasImportant {
+		for _, rule := range stylesheet.rules {
+			applyPreparedRule(root, rule, inlineAttrs, false, false)
+		}
+		if hasInlineStyle {
+			applyInlineStyleAttrs(root, inlineAttrs, false, false)
+			applyInlineStyleAttrs(root, inlineAttrs, true, true)
+		}
+		return nil
+	}
 	if hasRules {
 		for _, rule := range stylesheet.rules {
-			applyPreparedRule(root, rule, inlineAttrs)
+			applyPreparedRule(root, rule, inlineAttrs, true, false)
 		}
 	}
 	if hasInlineStyle {
-		applyInlineStyleAttrs(root, inlineAttrs)
+		applyInlineStyleAttrs(root, inlineAttrs, true, false)
+	}
+	if hasRules {
+		for _, rule := range stylesheet.rules {
+			applyPreparedRule(root, rule, inlineAttrs, true, true)
+		}
+	}
+	if hasInlineStyle {
+		applyInlineStyleAttrs(root, inlineAttrs, true, true)
 	}
 	return nil
 }
 
-func applyPreparedRule(root *html.Node, rule preparedCSSRule, inlineAttrs map[*html.Node]map[string]struct{}) {
+func applyPreparedRule(root *html.Node, rule preparedCSSRule, inlineAttrs map[*html.Node]map[string]struct{}, filterImportance, wantImportant bool) {
 	for _, node := range cascadia.QueryAll(root, rule.selector) {
 		if node.Type != html.ElementNode {
 			continue
 		}
 		nodeInline := inlineAttrs[node]
 		for _, attr := range rule.attrs {
+			if filterImportance && attr.important != wantImportant {
+				continue
+			}
 			if _, exists := nodeInline[attr.name]; exists {
 				continue
 			}
@@ -191,7 +222,7 @@ func hasInlineStyleAttr(n *html.Node) bool {
 	return false
 }
 
-func applyInlineStyleAttrs(n *html.Node, inlineAttrs map[*html.Node]map[string]struct{}) {
+func applyInlineStyleAttrs(n *html.Node, inlineAttrs map[*html.Node]map[string]struct{}, filterImportance, wantImportant bool) {
 	if n == nil {
 		return
 	}
@@ -200,15 +231,15 @@ func applyInlineStyleAttrs(n *html.Node, inlineAttrs map[*html.Node]map[string]s
 			return
 		}
 		if rawStyle := AttrVal(n, "style"); strings.TrimSpace(rawStyle) != "" {
-			applyNodeInlineStyle(n, rawStyle, inlineAttrs[n])
+			applyNodeInlineStyle(n, rawStyle, inlineAttrs[n], filterImportance, wantImportant)
 		}
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		applyInlineStyleAttrs(c, inlineAttrs)
+		applyInlineStyleAttrs(c, inlineAttrs, filterImportance, wantImportant)
 	}
 }
 
-func applyNodeInlineStyle(node *html.Node, rawStyle string, nodeInline map[string]struct{}) {
+func applyNodeInlineStyle(node *html.Node, rawStyle string, nodeInline map[string]struct{}, filterImportance, wantImportant bool) {
 	for segment := range strings.SplitSeq(rawStyle, ";") {
 		prop, val, ok := strings.Cut(segment, ":")
 		if !ok {
@@ -216,8 +247,13 @@ func applyNodeInlineStyle(node *html.Node, rawStyle string, nodeInline map[strin
 		}
 		val = strings.TrimSpace(val)
 		const importantSuffix = "!important"
+		isImportant := false
 		if len(val) >= len(importantSuffix) && strings.EqualFold(val[len(val)-len(importantSuffix):], importantSuffix) {
 			val = strings.TrimSpace(val[:len(val)-len(importantSuffix)])
+			isImportant = true
+		}
+		if filterImportance && isImportant != wantImportant {
+			continue
 		}
 		attrName, attrValue, mapped := CSSDeclarationToAttr(&css.Declaration{Property: prop, Value: val})
 		if !mapped {
@@ -264,11 +300,8 @@ func CSSDeclarationToAttr(decl *css.Declaration) (string, string, bool) {
 		return mapping.attribute, value, true
 	}
 	if property == cssPropFontWeight {
-		switch strings.ToLower(value) {
-		case "bold", "700":
-			return cssPropFontWeight, "bold", true
-		case "normal", "400":
-			return cssPropFontWeight, "normal", true
+		if normalized, ok := NormalizeCSSFontWeight(value); ok {
+			return cssPropFontWeight, normalized, true
 		}
 	}
 	return "", "", false

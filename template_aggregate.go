@@ -2,16 +2,9 @@ package csspdf
 
 import (
 	"encoding/json"
-	htmltmpl "html/template"
 	"math"
 	"strings"
 )
-
-func aggregateTemplateFuncs() htmltmpl.FuncMap {
-	return htmltmpl.FuncMap{
-		"sumNumbers": sumRowNumbers,
-	}
-}
 
 func sumRowNumbers(rows any, key string) float64 {
 	total := 0.0

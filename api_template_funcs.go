@@ -59,6 +59,8 @@ func DefaultTemplateFuncMap(defaultLocale, payloadLocale string) htmltmpl.FuncMa
 	})
 }
 
+const defaultTemplateFuncCount = 19
+
 // DefaultTemplateFuncMapWithContext returns the same generic helper set as
 // DefaultTemplateFuncMap but uses FuncContext to support deterministic clocks.
 func DefaultTemplateFuncMapWithContext(ctx FuncContext) htmltmpl.FuncMap {
@@ -67,10 +69,11 @@ func DefaultTemplateFuncMapWithContext(ctx FuncContext) htmltmpl.FuncMap {
 		nowFn = time.Now
 	}
 	currency := resolveCurrencyMeta(ctx.DefaultCurrencyCode)
-	funcs := dateTemplateFuncs(ctx, nowFn)
-	maps.Copy(funcs, aggregateTemplateFuncs())
-	maps.Copy(funcs, currencyTemplateFuncs(currency))
-	maps.Copy(funcs, compareTemplateFuncs())
+	funcs := make(htmltmpl.FuncMap, defaultTemplateFuncCount)
+	registerDateTemplateFuncs(funcs, ctx, nowFn)
+	funcs["sumNumbers"] = sumRowNumbers
+	registerCurrencyTemplateFuncs(funcs, currency)
+	maps.Copy(funcs, staticCompareFuncMap)
 	return funcs
 }
 

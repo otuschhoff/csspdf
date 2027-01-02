@@ -15,12 +15,44 @@ import (
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
+type funcSigEntry struct {
+	name string
+	typ  reflect.Type
+}
+
+type cachedFuncTemplate struct {
+	entries   []funcSigEntry
+	templates *templateload.PreparedTemplates
+}
+
+func newCachedFuncTemplate(funcs htmltmpl.FuncMap, templates *templateload.PreparedTemplates) *cachedFuncTemplate {
+	entries := make([]funcSigEntry, 0, len(funcs))
+	for name, fn := range funcs {
+		entries = append(entries, funcSigEntry{name: name, typ: reflect.TypeOf(fn)})
+	}
+	return &cachedFuncTemplate{entries: entries, templates: templates}
+}
+
+func (c *cachedFuncTemplate) matches(funcs htmltmpl.FuncMap) bool {
+	if len(funcs) != len(c.entries) {
+		return false
+	}
+	for _, entry := range c.entries {
+		fn, ok := funcs[entry.name]
+		if !ok || reflect.TypeOf(fn) != entry.typ {
+			return false
+		}
+	}
+	return true
+}
+
 // PreparedFlow caches immutable parsing work for one render or a shared
 // CompiledAssets instance. All methods are safe for concurrent use.
 type PreparedFlow struct {
 	templateSources  []string
 	stylesheet       *templateload.PreparedStylesheet
 	staticTemplates  atomic.Pointer[templateload.PreparedTemplates]
+	primaryTemplates atomic.Pointer[cachedFuncTemplate]
 	mu               sync.RWMutex
 	templates        map[string]*templateload.PreparedTemplates
 	templateParses   int
@@ -117,13 +149,14 @@ func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap, staticFuncs b
 			return templates, nil
 		}
 	}
+	if primary := prepared.primaryTemplates.Load(); primary != nil && primary.matches(funcs) {
+		return primary.templates, nil
+	}
 	key := funcMapSignature(funcs)
 	prepared.mu.RLock()
 	if templates := prepared.templates[key]; templates != nil {
 		prepared.mu.RUnlock()
-		if staticFuncs {
-			prepared.staticTemplates.CompareAndSwap(nil, templates)
-		}
+		prepared.cacheFastPath(funcs, templates, staticFuncs)
 		return templates, nil
 	}
 	prepared.mu.RUnlock()
@@ -131,9 +164,7 @@ func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap, staticFuncs b
 	prepared.mu.Lock()
 	defer prepared.mu.Unlock()
 	if templates := prepared.templates[key]; templates != nil {
-		if staticFuncs {
-			prepared.staticTemplates.CompareAndSwap(nil, templates)
-		}
+		prepared.cacheFastPath(funcs, templates, staticFuncs)
 		return templates, nil
 	}
 	templates, err := templateload.PrepareTemplates(prepared.templateSources, funcs)
@@ -142,10 +173,17 @@ func (prepared *PreparedFlow) templatesFor(funcs htmltmpl.FuncMap, staticFuncs b
 	}
 	prepared.templates[key] = templates
 	prepared.templateParses++
+	prepared.cacheFastPath(funcs, templates, staticFuncs)
+	return templates, nil
+}
+
+func (prepared *PreparedFlow) cacheFastPath(funcs htmltmpl.FuncMap, templates *templateload.PreparedTemplates, staticFuncs bool) {
 	if staticFuncs {
 		prepared.staticTemplates.CompareAndSwap(nil, templates)
 	}
-	return templates, nil
+	if prepared.primaryTemplates.Load() == nil {
+		prepared.primaryTemplates.CompareAndSwap(nil, newCachedFuncTemplate(funcs, templates))
+	}
 }
 
 func funcMapSignature(funcs htmltmpl.FuncMap) string {

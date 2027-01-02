@@ -13,25 +13,35 @@ import (
 )
 
 func resolveLayoutFontRegistrations(ctx context.Context, input *RenderInput, limits RenderLimits) ([]pdfrender.FontRegistration, error) {
+	var (
+		registrations []FontRegistration
+		resolver      ResourceResolver
+		err           error
+	)
 	if input.ResourceResolver == nil {
-		registrations, err := resolveFontRegistrations(input)
-		if err != nil {
-			return nil, err
+		registrations, err = resolveFontRegistrations(input)
+		resolver = TrustedFileResolver{}
+	} else {
+		var raw []FontRegistration
+		raw, err = confinedFontRegistrations(ctx, input)
+		if err == nil {
+			normalized := make([]FontRegistration, 0, len(raw))
+			for _, registration := range raw {
+				normalized = append(normalized, normalizeFontRegistration(registration))
+			}
+			registrations = dedupeFontRegistrations(normalized)
 		}
-		return toLayoutFontRegistrations(registrations), nil
+		resolver = input.ResourceResolver
 	}
-	registrations, err := confinedFontRegistrations(ctx, input)
 	if err != nil {
 		return nil, err
 	}
-	normalized := make([]FontRegistration, 0, len(registrations))
-	for _, registration := range registrations {
-		normalized = append(normalized, normalizeFontRegistration(registration))
+	if len(registrations) == 0 {
+		return nil, nil
 	}
-	deduped := dedupeFontRegistrations(normalized)
-	resolved := make([]pdfrender.FontRegistration, 0, len(deduped))
-	for _, registration := range deduped {
-		font, err := resolveConfinedFont(ctx, input.ResourceResolver, registration, limits.SourceBytes)
+	resolved := make([]pdfrender.FontRegistration, 0, len(registrations))
+	for _, registration := range registrations {
+		font, err := resolveConfinedFont(ctx, resolver, registration, limits.SourceBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -99,21 +109,4 @@ func isSupportedFont(data []byte) bool {
 		bytes.Equal(magic, []byte("OTTO")) ||
 		bytes.Equal(magic, []byte("ttcf")) ||
 		bytes.Equal(magic, []byte("true"))
-}
-
-func toLayoutFontRegistrations(registrations []FontRegistration) []pdfrender.FontRegistration {
-	if len(registrations) == 0 {
-		return nil
-	}
-	out := make([]pdfrender.FontRegistration, 0, len(registrations))
-	for _, registration := range registrations {
-		sources := make([]string, 0, len(registration.Sources))
-		sources = append(sources, registration.Sources...)
-		out = append(out, pdfrender.FontRegistration{
-			Family:  registration.Family,
-			Style:   registration.Style,
-			Sources: sources,
-		})
-	}
-	return out
 }

@@ -56,30 +56,6 @@ func (env *flowRenderEnv) resolvedWarnf() func(string, ...any) {
 	return warningFunc(&env.input)
 }
 
-func renderMainFlow(renderCtx context.Context, limits RenderLimits, complexity *flowrender.ComplexityBudget, layout *pdfrender.LayoutPDF, assets Assets, source map[string]any, input *RenderInput) error {
-	if source != nil {
-		normalized, err := asJSONObject(source)
-		if err != nil {
-			return err
-		}
-		source = normalized
-	}
-	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
-	if err != nil {
-		return fmt.Errorf("prepare main flow: %w", err)
-	}
-	return renderMainFlowPrepared(renderCtx, &flowRenderEnv{
-		limits:     limits,
-		complexity: complexity,
-		prepared:   prepared,
-		layout:     layout,
-		assets:     assets,
-		source:     source,
-		input:      *input,
-		warnf:      warningFunc(input),
-	})
-}
-
 func renderMainFlowPrepared(renderCtx context.Context, env *flowRenderEnv) error {
 	tctx := &transformContext{
 		Layout: env.layout,
@@ -151,31 +127,6 @@ func asFlowBuildBudgetError(err error) (*BudgetError, bool) {
 		return &BudgetError{Stage: complexityLimit.Kind, Limit: int64(complexityLimit.Limit), Actual: int64(complexityLimit.Actual)}, true
 	}
 	return nil, false
-}
-
-func pageNumberTemplateFlowElements(renderCtx context.Context, limits RenderLimits, complexity *flowrender.ComplexityBudget, layout *pdfrender.LayoutPDF, assets Assets, source map[string]any, page, total int, input *RenderInput) error {
-	if source != nil {
-		normalized, err := asJSONObject(source)
-		if err != nil {
-			return err
-		}
-		source = normalized
-	}
-	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
-	if err != nil {
-		return fmt.Errorf("prepare page-number flow: %w", err)
-	}
-	_, err = pageNumberTemplateFlowElementsPrepared(renderCtx, &flowRenderEnv{
-		limits:     limits,
-		complexity: complexity,
-		prepared:   prepared,
-		layout:     layout,
-		assets:     assets,
-		source:     source,
-		input:      *input,
-		warnf:      warningFunc(input),
-	}, page, total)
-	return err
 }
 
 func pageNumberTemplateFlowElementsPrepared(renderCtx context.Context, env *flowRenderEnv, page, total int) ([]pdfdom.PDFElementNode, error) {

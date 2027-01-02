@@ -10,6 +10,7 @@ import (
 
 	"github.com/otuschhoff/csspdf/internal/pdfdom"
 	"github.com/otuschhoff/csspdf/internal/svgpdf"
+	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
 const defaultSVGDocCacheCap = 128
@@ -287,17 +288,23 @@ func (e *PDFTextEngine) renderPlanSVG(ctx context.Context, plan *textPlan, shift
 
 func svgFontResolver(defaultStyle PDFTextStyle) svgpdf.FontResolver {
 	baseFamily := normalizeCSSFontFamily(defaultStyle.FontFace)
-	return func(_, weight, style string) (svgpdf.FontSelection, bool) {
-		pdfStyle := svgFontStyleCode(weight, style)
-		if isCorePDFFont(baseFamily) {
-			return svgpdf.FontSelection{Family: baseFamily, Style: pdfStyle}, true
+	return func(family, weight, style string) (svgpdf.FontSelection, bool) {
+		if !isCorePDFFont(baseFamily) {
+			return svgpdf.FontSelection{Family: baseFamily, Style: defaultStyle.FontStyle}, true
 		}
-		return svgpdf.FontSelection{Family: baseFamily, Style: defaultStyle.FontStyle}, true
+		resolvedFamily := baseFamily
+		if strings.TrimSpace(family) != "" {
+			if candidate := normalizeCSSFontFamily(family); isCorePDFFont(candidate) {
+				resolvedFamily = candidate
+			}
+		}
+		return svgpdf.FontSelection{Family: resolvedFamily, Style: svgFontStyleCode(weight, style)}, true
 	}
 }
 
 func svgFontStyleCode(weight, style string) string {
-	bold := weight == "bold" || weight == "bolder" || weight == "600" || weight == "700" || weight == "800" || weight == "900"
+	normalizedWeight, ok := templateload.NormalizeCSSFontWeight(weight)
+	bold := ok && normalizedWeight == cssFontWeightBold
 	italic := style == "italic" || style == "oblique"
 	switch {
 	case bold && italic:

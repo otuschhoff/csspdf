@@ -29,6 +29,7 @@ type CompiledAssets struct {
 	marginBoxes       []templateload.PageMarginBoxRule
 	pageNumberDefined bool
 	svgDocCache       *pdfrender.SVGDocCache
+	imageCache        *imageResourceCache
 	warnf             func(string, ...any)
 }
 
@@ -109,6 +110,7 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 		marginBoxes:       cssBundle.MarginBoxes,
 		pageNumberDefined: pageNumberDefined,
 		svgDocCache:       pdfrender.NewSVGDocCache(0),
+		imageCache:        newImageResourceCacheForResolver(input.ResourceResolver),
 		warnf:             warnf,
 	}, nil
 }
@@ -164,7 +166,7 @@ func (c *CompiledAssets) buildArtifact(ctx context.Context, sourceData any) (*re
 	}
 	builder := &artifactBuilder{input: input, limits: c.limits, warnf: warnf}
 
-	layout, err := newRenderLayout(ctx, &input, c.limits, c.defaultPage, c.firstPage, c.i18n, c.fonts, c.svgDocCache)
+	layout, err := newRenderLayout(ctx, &input, c.limits, c.defaultPage, c.firstPage, c.i18n, c.fonts, c.svgDocCache, c.imageCache)
 	if err != nil {
 		return nil, err
 	}

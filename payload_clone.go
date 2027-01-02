@@ -6,6 +6,16 @@ import (
 	"maps"
 	"math"
 	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	jsonFloatPlainMin       = 1e-6
+	jsonFloatPlainMax       = 1e21
+	jsonWorstCaseEscapeMult = 6
+	jsonContainerOverhead   = 2
+	jsonScalarMaxBytes      = 24
 )
 
 func asJSONObject(data any) (map[string]any, error) {
@@ -13,6 +23,13 @@ func asJSONObject(data any) (map[string]any, error) {
 }
 
 func asJSONObjectWithLimit(data any, limit int64) (map[string]any, error) {
+	if srcMap, ok := data.(map[string]any); ok && srcMap != nil {
+		if normalized, fastOK, err := normalizeSourceMapWithLimit(srcMap, limit); err != nil {
+			return nil, err
+		} else if fastOK {
+			return normalized, nil
+		}
+	}
 	buf, err := json.Marshal(data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal data to JSON: %w", err)
@@ -25,6 +42,126 @@ func asJSONObjectWithLimit(data any, limit int64) (map[string]any, error) {
 		return nil, fmt.Errorf("failed to unmarshal data from JSON: %w", err)
 	}
 	return out, nil
+}
+
+func normalizeSourceMapWithLimit(src map[string]any, limit int64) (map[string]any, bool, error) {
+	var approxBytes int64
+	out, ok, err := normalizeSourceObjectMap(src, &approxBytes, limit)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	return out, true, nil
+}
+
+func addApproxJSONBytes(total *int64, delta, limit int64) bool {
+	if delta > math.MaxInt64-*total {
+		*total = math.MaxInt64
+	} else {
+		*total += delta
+	}
+	return limit <= 0 || *total <= limit
+}
+
+func approxJSONStringMaxBytes(s string) int64 {
+	n := int64(len(s))
+	if n > (math.MaxInt64-jsonContainerOverhead)/jsonWorstCaseEscapeMult {
+		return math.MaxInt64
+	}
+	return jsonContainerOverhead + n*jsonWorstCaseEscapeMult
+}
+
+func normalizeSourceObjectMap(src map[string]any, approxBytes *int64, limit int64) (map[string]any, bool, error) {
+	if !addApproxJSONBytes(approxBytes, jsonContainerOverhead, limit) {
+		return nil, false, nil
+	}
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		key := sanitizeJSONUTF8(k)
+		if !addApproxJSONBytes(approxBytes, approxJSONStringMaxBytes(key)+jsonContainerOverhead, limit) {
+			return nil, false, nil
+		}
+		nv, ok, err := normalizeSourceElem(v, approxBytes, limit)
+		if err != nil || !ok {
+			return nil, false, err
+		}
+		out[key] = nv
+	}
+	return out, true, nil
+}
+
+func normalizeSourceElem(value any, approxBytes *int64, limit int64) (any, bool, error) {
+	switch typed := value.(type) {
+	case nil, bool:
+		return typed, addApproxJSONBytes(approxBytes, jsonScalarMaxBytes, limit), nil
+	case string:
+		clean := sanitizeJSONUTF8(typed)
+		return clean, addApproxJSONBytes(approxBytes, approxJSONStringMaxBytes(clean), limit), nil
+	case json.Number:
+		if !isValidJSONNumber(typed) {
+			return nil, false, nil
+		}
+		return typed, addApproxJSONBytes(approxBytes, int64(len(typed))+1, limit), nil
+	case float64:
+		num, err := jsonNumberFloat(typed)
+		if err != nil {
+			return nil, false, fmt.Errorf("failed to marshal data to JSON: %w", err)
+		}
+		return num, addApproxJSONBytes(approxBytes, int64(len(num)), limit), nil
+	case float32:
+		num, err := jsonNumberFloat(float64(typed))
+		if err != nil {
+			return nil, false, fmt.Errorf("failed to marshal data to JSON: %w", err)
+		}
+		return num, addApproxJSONBytes(approxBytes, int64(len(num)), limit), nil
+	case map[string]any:
+		if typed == nil {
+			return nil, addApproxJSONBytes(approxBytes, jsonScalarMaxBytes, limit), nil
+		}
+		return normalizeSourceObjectMap(typed, approxBytes, limit)
+	case []any:
+		if typed == nil {
+			return nil, addApproxJSONBytes(approxBytes, jsonScalarMaxBytes, limit), nil
+		}
+		return normalizeSourceSlice(typed, approxBytes, limit)
+	default:
+		if num, ok := normalizeIntegerJSONNumber(value); ok {
+			return num, addApproxJSONBytes(approxBytes, int64(len(num)), limit), nil
+		}
+		return nil, false, nil
+	}
+}
+
+func normalizeSourceSlice(src []any, approxBytes *int64, limit int64) ([]any, bool, error) {
+	if !addApproxJSONBytes(approxBytes, jsonContainerOverhead, limit) {
+		return nil, false, nil
+	}
+	out := make([]any, len(src))
+	for i, v := range src {
+		if !addApproxJSONBytes(approxBytes, 1, limit) {
+			return nil, false, nil
+		}
+		nv, ok, err := normalizeSourceElem(v, approxBytes, limit)
+		if err != nil || !ok {
+			return nil, false, err
+		}
+		out[i] = nv
+	}
+	return out, true, nil
+}
+
+func sanitizeJSONUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "\ufffd")
+}
+
+func isValidJSONNumber(num json.Number) bool {
+	if num == "" {
+		return false
+	}
+	_, err := strconv.ParseFloat(num.String(), 64)
+	return err == nil
 }
 
 // normalizeSectionPayload normalizes a section payload map into decodeJSON
@@ -47,11 +184,27 @@ func normalizeSectionPayload(payload map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
+// jsonNumberFloat formats a finite float64 using Go's encoding/json floatEncoder
+// rules ('f' when 0 or 1e-6 <= |v| < 1e21, 'e' with compact exponent otherwise).
 func jsonNumberFloat(v float64) (json.Number, error) {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "", fmt.Errorf("unsupported non-finite float value %v", v)
 	}
-	return json.Number(strconv.FormatFloat(v, 'g', -1, 64)), nil
+	abs := math.Abs(v)
+	fmtByte := byte('f')
+	if abs != 0 && (abs < jsonFloatPlainMin || abs >= jsonFloatPlainMax) {
+		fmtByte = 'e'
+	}
+	var buf [32]byte
+	b := strconv.AppendFloat(buf[:0], v, fmtByte, -1, 64)
+	if fmtByte == 'e' {
+		n := len(b)
+		if n >= 4 && b[n-4] == 'e' && (b[n-3] == '-' || b[n-3] == '+') && b[n-2] == '0' {
+			b[n-2] = b[n-1]
+			b = b[:n-1]
+		}
+	}
+	return json.Number(b), nil
 }
 
 // normalizeJSONValue converts common in-memory Go primitives, maps, and slices

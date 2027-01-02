@@ -5,9 +5,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"golang.org/x/image/font/gofont/goregular"
+
+	"github.com/otuschhoff/csspdf/internal/pdfrender"
 )
 
 func TestCompiledAssetsConcurrentRender(t *testing.T) {
@@ -263,5 +273,137 @@ func TestCompileAssetsTemplateValidationAndBudgetActualBytes(t *testing.T) {
 	cancel()
 	if eErr := emitArtifactContext(canceledCtx, &renderArtifact{}, &out, 1024); !errors.Is(eErr, context.Canceled) {
 		t.Fatalf("expected context.Canceled from emitArtifactContext, got %v", eErr)
+	}
+}
+
+func TestCompiledAssetsImageCacheCoalescingEvictionAndFontPreload(t *testing.T) {
+	t.Parallel()
+
+	// 1. Unit-verify imageResourceCache concurrent single-flight coalescing,
+	// context.WithoutCancel waiter isolation, and FIFO entry/byte eviction.
+	cache := newImageResourceCache(2, 100)
+	var fetches atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	cancelWaiterCtx, cancelWaiter := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	errs := make([]error, 3)
+
+	// Worker 0 starts slow fetch.
+	wg.Go(func() {
+		_, errs[0] = cache.loadOrFetch(t.Context(), "logo.png", func() (pdfrender.ImageResource, error) {
+			fetches.Add(1)
+			close(started)
+			<-release
+			return pdfrender.ImageResource{Name: "confined:logo.png", Type: "PNG", Data: make([]byte, 40)}, nil
+		})
+	})
+
+	<-started
+	// Worker 1 cancels its own context while waiting; Worker 2 stays active.
+	wg.Go(func() {
+		_, errs[1] = cache.loadOrFetch(cancelWaiterCtx, "logo.png", func() (pdfrender.ImageResource, error) {
+			fetches.Add(1)
+			return pdfrender.ImageResource{}, nil
+		})
+	})
+	wg.Go(func() {
+		_, errs[2] = cache.loadOrFetch(t.Context(), "logo.png", func() (pdfrender.ImageResource, error) {
+			fetches.Add(1)
+			return pdfrender.ImageResource{}, nil
+		})
+	})
+
+	time.Sleep(10 * time.Millisecond)
+	cancelWaiter()
+	close(release)
+	wg.Wait()
+
+	if fetches.Load() != 1 {
+		t.Fatalf("expected single coalesced fetch, got %d", fetches.Load())
+	}
+	if errs[0] != nil || errs[2] != nil {
+		t.Fatalf("expected uncanceled workers to succeed, got err0=%v err2=%v", errs[0], errs[2])
+	}
+	if !errors.Is(errs[1], context.Canceled) {
+		t.Fatalf("expected canceled waiter to get context.Canceled, got %v", errs[1])
+	}
+
+	// Verify FIFO eviction under byte/entry cap.
+	cache.put("b.png", pdfrender.ImageResource{Name: "b", Type: "PNG", Data: make([]byte, 40)})
+	cache.put("c.png", pdfrender.ImageResource{Name: "c", Type: "PNG", Data: make([]byte, 40)})
+	if cache.len() != 2 {
+		t.Fatalf("expected cache len 2 after FIFO eviction, got %d", cache.len())
+	}
+	if _, ok := cache.get("logo.png"); ok {
+		t.Fatal("expected oldest FIFO entry 'logo.png' to be evicted")
+	}
+
+	// 2. Trusted-mode font validation rejects fake/oversized fonts AND CompileAssets
+	// preloads valid font bytes into memory so renders succeed even after deleting the file on disk.
+	dir := t.TempDir()
+	fakeFont := filepath.Join(dir, "Fake.ttf")
+	if err := os.WriteFile(fakeFont, []byte("not-a-valid-sfnt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, fakeErr := CompileAssets(RenderInput{
+		Assets:            minimalAssets(),
+		FontRegistrations: []FontRegistration{{Family: "Fake", Sources: []string{fakeFont}}},
+	})
+	if fakeErr == nil || !strings.Contains(fakeErr.Error(), "not a supported TTF, OTF, or TTC") {
+		t.Fatalf("expected trusted-mode fake font rejection, got %v", fakeErr)
+	}
+
+	realFont := filepath.Join(dir, "GoSans.ttf")
+	if err := os.WriteFile(realFont, goregular.TTF, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, limitFontErr := CompileAssets(RenderInput{
+		Assets:            minimalAssets(),
+		FontRegistrations: []FontRegistration{{Family: "GoSans", Sources: []string{realFont}}},
+		Limits:            RenderLimits{SourceBytes: 128},
+	})
+	if !errors.Is(limitFontErr, ErrLimitExceeded) {
+		t.Fatalf("expected ErrLimitExceeded for oversized trusted-mode font, got %v", limitFontErr)
+	}
+
+	imgDir := filepath.Join(dir, "images")
+	if err := os.MkdirAll(imgDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	logoPath := filepath.Join(imgDir, "logo.png")
+	if err := os.WriteFile(logoPath, pngBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	compiled, err := CompileAssets(RenderInput{
+		Assets: Assets{
+			HTML: fmt.Sprintf(`{{define "doc"}}<div style="font-family: GoSans">ÄÖÜ {{.Source.N}}</div><img src=%q width="12" height="12">{{end}}`, logoPath),
+			CSS:  `@page { size: 200pt; margin: 20pt; }`,
+			Flow: Flow{MainFlow: []Section{{Template: "doc", Transformer: "generic", Payload: PayloadConfig{IncludeSource: true}}}},
+		},
+		FontRegistrations: []FontRegistration{{Family: "GoSans", Sources: []string{realFont}}},
+	})
+	if err != nil {
+		t.Fatalf("CompileAssets(GoSans + logo) failed: %v", err)
+	}
+	if compiled == nil {
+		t.Fatal("CompileAssets returned nil without error")
+	}
+	// Remove font from disk: CompiledAssets must render from preloaded FontRegistration.Data.
+	if rmErr := os.Remove(realFont); rmErr != nil {
+		t.Fatal(rmErr)
+	}
+	pdfBytes, err := compiled.RenderToBytesContext(t.Context(), map[string]any{"N": 1})
+	if err != nil || !bytes.HasPrefix(pdfBytes, []byte("%PDF-")) {
+		t.Fatalf("RenderToBytesContext after font removal failed: err=%v len=%d", err, len(pdfBytes))
+	}
+	if compiled.imageCache.len() != 1 {
+		t.Fatalf("expected CompiledAssets shared imageCache to hold 1 entry, got %d", compiled.imageCache.len())
 	}
 }

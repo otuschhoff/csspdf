@@ -21,17 +21,6 @@ var staticCompareFuncMap = htmltmpl.FuncMap{
 	"ge": templateGreaterOrEqual,
 }
 
-func compareTemplateFuncs() htmltmpl.FuncMap {
-	return htmltmpl.FuncMap{
-		"eq": templateEqual,
-		"ne": templateNotEqual,
-		"lt": templateLess,
-		"le": templateLessOrEqual,
-		"gt": templateGreater,
-		"ge": templateGreaterOrEqual,
-	}
-}
-
 func templateEqual(arg1 any, arg2 ...any) (bool, error) {
 	if len(arg2) == 0 {
 		return false, errors.New("missing argument for comparison")

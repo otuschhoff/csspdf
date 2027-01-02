@@ -128,7 +128,7 @@ func TestApplyCSSDeclarationIgnoresInvalidInputsAndUnsupportedProperties(t *test
 	ApplyCSSDeclaration(nil, &css.Declaration{Property: "color", Value: "red"}, nil)
 	ApplyCSSDeclaration(node, nil, nil)
 	ApplyCSSDeclaration(node, &css.Declaration{Property: "display", Value: "grid"}, nil)
-	ApplyCSSDeclaration(node, &css.Declaration{Property: "font-weight", Value: "900"}, nil)
+	ApplyCSSDeclaration(node, &css.Declaration{Property: "font-weight", Value: "1001"}, nil)
 	if len(node.Attr) != 0 {
 		t.Fatalf("unsupported declarations changed node: %#v", node.Attr)
 	}
@@ -409,5 +409,62 @@ func TestParseCSSBundleSinglePassAndCaseInsensitiveMarginBoxScan(t *testing.T) {
 	div := FindFirst(doc, "div")
 	if div == nil || AttrVal(div, "font-color") != "#123456" || AttrVal(div, "font-weight") != "bold" {
 		t.Fatalf("compiled bundle stylesheet not applied: %+v", div)
+	}
+}
+
+func TestCSSFontsLevel4WeightsAndCascadeImportantPrecedence(t *testing.T) {
+	t.Parallel()
+
+	boldWeights := []string{"bold", "BOLD", "bolder", "600", "650", "700", "800", "900", "1000"}
+	for _, w := range boldWeights {
+		got, ok := NormalizeCSSFontWeight(w)
+		if !ok || got != "bold" {
+			t.Errorf("NormalizeCSSFontWeight(%q) = (%q, %v), want (\"bold\", true)", w, got, ok)
+		}
+	}
+	normalWeights := []string{"normal", "lighter", "1", "100", "300", "400", "500", "599.5"}
+	for _, w := range normalWeights {
+		got, ok := NormalizeCSSFontWeight(w)
+		if !ok || got != "normal" {
+			t.Errorf("NormalizeCSSFontWeight(%q) = (%q, %v), want (\"normal\", true)", w, got, ok)
+		}
+	}
+	for _, bad := range []string{"", "0", "-100", "1000.1", "NaN", "Inf", "heavy"} {
+		if got, ok := NormalizeCSSFontWeight(bad); ok {
+			t.Errorf("NormalizeCSSFontWeight(%q) = (%q, true), want false", bad, got)
+		}
+	}
+
+	// W3C CSS Cascade Level 4 §6.1-6.2:
+	// normal author < normal inline < !important author < !important inline < explicit HTML attribute.
+	cssText := `
+.box { color: #ef4444 !important; background-color: #111111; font-weight: 600 !important; }
+.box { color: #3b82f6; background-color: #222222; font-weight: 400; }
+.later-imp { color: #10b981 !important; }
+`
+	sheet, err := PrepareStylesheet(cssText)
+	if err != nil {
+		t.Fatalf("PrepareStylesheet failed: %v", err)
+	}
+	doc, err := ParsePreparedStyledFragment(
+		`<div id="a" class="box" style="color: #000000; background-color: #333333; font-weight: 300"></div>`+
+			`<div id="b" class="box later-imp" style="background-color: #444444"></div>`+
+			`<div id="c" class="box later-imp" style="color: #f59e0b !important"></div>`,
+		sheet,
+	)
+	if err != nil {
+		t.Fatalf("ParsePreparedStyledFragment failed: %v", err)
+	}
+	divA := FindFirstByID(doc, "div", "a")
+	if AttrVal(divA, "font-color") != "#ef4444" || AttrVal(divA, "background-color") != "#333333" || AttrVal(divA, "font-weight") != "bold" {
+		t.Fatalf("unexpected cascade on #a: %+v", divA.Attr)
+	}
+	divB := FindFirstByID(doc, "div", "b")
+	if AttrVal(divB, "font-color") != "#10b981" || AttrVal(divB, "background-color") != "#444444" {
+		t.Fatalf("unexpected cascade on #b: %+v", divB.Attr)
+	}
+	divC := FindFirstByID(doc, "div", "c")
+	if AttrVal(divC, "font-color") != "#f59e0b" {
+		t.Fatalf("expected inline !important on #c to win, got %q", AttrVal(divC, "font-color"))
 	}
 }

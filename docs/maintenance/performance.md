@@ -54,16 +54,22 @@ These values are medians from five 10-iteration reference runs.
 ## Measured Improvements
 
 Per-render template variants are compiled once for each distinct function-map
-signature (with a lock-free `atomic.Pointer` fast path for static function
-maps). CSS `@page` rules, margin boxes, declarations, and selectors are parsed
-in a single pass per render (`CSSBundle`) and reused across main sections and
-page-number overlays. Static `i18n` translation maps are built once per `*I18n`
-instance (`ReadOnlyTemplateData`), per-render image loading memoizes decoded
-`ImageResource` metadata across repeated `<img>`/`<svg><image>` references (and
-deduplicates embedded SVG raster XObjects), pure-ASCII strings bypass CP-1252
-re-encoding and per-table encoding caches without allocation, `clipToWidth`
-uses binary search over rune/byte boundaries, SVG `transform` attributes parse
-into stack-allocated matrices without heap slice allocation, `FontGlyphRegistry`
+signature (with lock-free `atomic.Pointer` fast paths for both static function
+maps and repeated dynamic function-map signatures, plus single-map
+preallocation in `DefaultTemplateFuncMapWithContext`). CSS `@page` rules,
+margin boxes, declarations, and selectors are parsed in a single pass per
+render (`CSSBundle`) and reused across main sections and page-number overlays.
+In-memory `map[string]any` `SourceData` payloads normalize directly without
+round-tripping through `json.Marshal`/`json.Decoder`. Static `i18n` translation
+maps are built once per `*I18n` instance (`ReadOnlyTemplateData`), font files
+are validated and preloaded into memory once during `CompileAssets`, per-render
+image loading memoizes decoded `ImageResource` metadata across repeated
+`<img>`/`<svg><image>` references (with a bounded FIFO single-flight
+`imageResourceCache` shared across `CompiledAssets` renders and deduplicated
+embedded SVG raster XObjects), pure-ASCII strings bypass CP-1252 re-encoding
+and per-table encoding caches without allocation, `clipToWidth` uses binary
+search over rune/byte boundaries, SVG `transform` attributes parse into
+stack-allocated matrices without heap slice allocation, `FontGlyphRegistry`
 records ASCII glyphs in a 128-bit bitset without per-rune map hashing, and
 `CompiledAssets` shares a bounded ring-buffer `SVGDocCache` that coalesces
 concurrent cold SVG parses into a single parse per key. Templates are cloned

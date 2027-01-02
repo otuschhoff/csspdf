@@ -93,21 +93,23 @@ func pageSettingsFromSheet(sheet *css.Stylesheet, defaults PageSettings, parseLe
 	var defaultOverride pageSettingsOverride
 	var firstOverride pageSettingsOverride
 
-	for _, rule := range sheet.Rules {
-		if rule == nil || rule.Kind != css.AtRule || !strings.EqualFold(strings.TrimSpace(rule.Name), "@page") {
-			continue
-		}
+	for _, wantImportant := range [...]bool{false, true} {
+		for _, rule := range sheet.Rules {
+			if rule == nil || rule.Kind != css.AtRule || !strings.EqualFold(strings.TrimSpace(rule.Name), "@page") {
+				continue
+			}
 
-		override, err := parsePageRuleDeclarations(rule.Declarations, defaults, parseLength)
-		if err != nil {
-			return PageSettings{}, PageSettings{}, err
-		}
+			override, err := parsePageRuleDeclarations(rule.Declarations, defaults, parseLength, wantImportant)
+			if err != nil {
+				return PageSettings{}, PageSettings{}, err
+			}
 
-		switch strings.ToLower(strings.TrimSpace(rule.Prelude)) {
-		case "", "all":
-			defaultOverride = defaultOverride.merge(override)
-		case ":first":
-			firstOverride = firstOverride.merge(override)
+			switch strings.ToLower(strings.TrimSpace(rule.Prelude)) {
+			case "", "all":
+				defaultOverride = defaultOverride.merge(override)
+			case ":first":
+				firstOverride = firstOverride.merge(override)
+			}
 		}
 	}
 
@@ -161,10 +163,10 @@ func (o pageSettingsOverride) apply(base PageSettings) PageSettings {
 	return base
 }
 
-func parsePageRuleDeclarations(decls []*css.Declaration, defaults PageSettings, parseLength func(string) (float64, bool)) (pageSettingsOverride, error) {
+func parsePageRuleDeclarations(decls []*css.Declaration, defaults PageSettings, parseLength func(string) (float64, bool), wantImportant bool) (pageSettingsOverride, error) {
 	var override pageSettingsOverride
 	for _, decl := range decls {
-		if decl == nil {
+		if decl == nil || decl.Important != wantImportant {
 			continue
 		}
 		if err := applyPageRuleDeclaration(&override, decl, defaults, parseLength); err != nil {
@@ -228,59 +230,96 @@ func parseCSSPageSize(raw string, defaults PageSettings, parseLength func(string
 	if len(parts) == 0 {
 		return 0, 0, errors.New("@page size cannot be empty")
 	}
-	parsed := pageSizeValue{orientation: "portrait", lengths: make([]float64, 0, 2)}
+	var parsed pageSizeValue
 	for _, part := range parts {
 		if err := parsed.consume(part, defaults, parseLength); err != nil {
 			return 0, 0, fmt.Errorf("unsupported @page size value %q", raw)
 		}
 	}
-	return parsed.resolve(raw)
+	return parsed.resolve(defaults, raw)
 }
 
 type pageSizeValue struct {
-	orientation   string
-	width, height float64
-	lengths       []float64
+	orientation    string
+	orientationSet bool
+	autoSet        bool
+	namedSet       bool
+	width, height  float64
+	lengths        [2]float64
+	lengthCount    int
 }
 
-func (value *pageSizeValue) consume(part string, defaults PageSettings, parseLength func(string) (float64, bool)) error {
+func (value *pageSizeValue) consume(part string, _ PageSettings, parseLength func(string) (float64, bool)) error {
 	switch part {
 	case "portrait", "landscape":
+		if value.orientationSet {
+			return errors.New("duplicate orientation")
+		}
 		value.orientation = part
+		value.orientationSet = true
 	case "auto":
-		value.width, value.height = defaults.Width, defaults.Height
+		if value.autoSet {
+			return errors.New("duplicate auto")
+		}
+		value.autoSet = true
 	default:
 		if width, height, ok := ResolveNamedPageSize(part); ok {
-			value.width, value.height = width, height
+			if value.namedSet {
+				return errors.New("duplicate named page size")
+			}
+			value.width, value.height, value.namedSet = width, height, true
 			return nil
+		}
+		if value.lengthCount >= len(value.lengths) {
+			return errors.New("too many page size lengths")
 		}
 		length, ok := parseLength(part)
 		if !ok {
 			return errors.New("invalid page size")
 		}
-		value.lengths = append(value.lengths, length)
+		value.lengths[value.lengthCount] = length
+		value.lengthCount++
 	}
 	return nil
 }
 
-func (value *pageSizeValue) resolve(raw string) (float64, float64, error) {
-	if value.width == 0 || value.height == 0 {
-		if len(value.lengths) != 2 {
-			return 0, 0, fmt.Errorf("@page size %q must be a known page name or two lengths", raw)
-		}
+// resolve validates and computes page width/height supporting CSS Paged Media
+// Level 3 §7.1 single-length square pages, two-length explicit boxes, auto,
+// named page sizes, and portrait/landscape orientation modifiers.
+func (value *pageSizeValue) resolve(defaults PageSettings, raw string) (float64, float64, error) {
+	if (value.autoSet && (value.namedSet || value.lengthCount > 0)) || (value.namedSet && value.lengthCount > 0) {
+		return 0, 0, fmt.Errorf("unsupported @page size value %q", raw)
+	}
+	switch {
+	case value.autoSet:
+		value.width, value.height = defaults.Width, defaults.Height
+	case value.lengthCount == 1:
+		value.width, value.height = value.lengths[0], value.lengths[0]
+	case value.lengthCount == 2:
 		value.width, value.height = value.lengths[0], value.lengths[1]
+	case !value.namedSet && !value.orientationSet:
+		return 0, 0, fmt.Errorf("@page size %q must be auto, a known page name, or 1-2 lengths", raw)
+	case !value.namedSet:
+		value.width, value.height = defaults.Width, defaults.Height
 	}
 	if value.width <= 0 || value.height <= 0 {
 		return 0, 0, fmt.Errorf("@page size %q dimensions must be positive", raw)
 	}
-	if value.orientation == "landscape" {
-		if value.height > value.width {
-			value.width, value.height = value.height, value.width
+	width, height := applyPageOrientation(value.width, value.height, value.orientation, value.lengthCount > 0)
+	return width, height, nil
+}
+
+func applyPageOrientation(width, height float64, orientation string, explicitLengths bool) (float64, float64) {
+	if orientation == "landscape" {
+		if height > width {
+			return height, width
 		}
-	} else if value.width > value.height && len(value.lengths) == 0 {
-		value.width, value.height = value.height, value.width
+		return width, height
 	}
-	return value.width, value.height, nil
+	if width > height && !explicitLengths {
+		return height, width
+	}
+	return width, height
 }
 
 const (

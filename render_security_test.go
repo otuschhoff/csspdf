@@ -191,11 +191,20 @@ func TestPageNumberTemplateAppliesComplexityBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := buildArtifactContext(context.Background(), &RenderInput{Assets: assets}, DefaultRenderLimits())
+	artifact, err := buildArtifactContext(t.Context(), &RenderInput{Assets: assets}, DefaultRenderLimits())
 	if err != nil {
 		t.Fatalf("build artifact: %v", err)
 	}
-	err = pageNumberTemplateFlowElements(context.Background(), limits, &flowrender.ComplexityBudget{}, artifact.layout, assets, assets.SourceData, 2, 2, &RenderInput{Assets: assets})
+	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
+	if err != nil {
+		t.Fatalf("prepare flow: %v", err)
+	}
+	source, err := asJSONObject(assets.SourceData)
+	if err != nil {
+		t.Fatalf("normalize source: %v", err)
+	}
+	env := &flowRenderEnv{limits: limits, complexity: &flowrender.ComplexityBudget{}, prepared: prepared, layout: artifact.layout, assets: assets, source: source, input: RenderInput{Assets: assets}}
+	_, err = pageNumberTemplateFlowElementsPrepared(t.Context(), env, 2, 2)
 	assertBudgetStage(t, err, "table rows")
 }
 
@@ -206,15 +215,23 @@ func TestPageNumberTemplateSharesMainFlowComplexityBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	artifact, err := buildArtifactContext(context.Background(), &RenderInput{Assets: minimalAssets()}, DefaultRenderLimits())
+	artifact, err := buildArtifactContext(t.Context(), &RenderInput{Assets: minimalAssets()}, DefaultRenderLimits())
 	if err != nil {
 		t.Fatalf("build artifact: %v", err)
 	}
-	complexity := &flowrender.ComplexityBudget{}
-	if err = renderMainFlow(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, &RenderInput{Assets: assets}); err != nil {
+	prepared, err := flowrender.PrepareFlow(templateSourcesInRenderOrder(assets), assets.CSS)
+	if err != nil {
+		t.Fatalf("prepare flow: %v", err)
+	}
+	source, err := asJSONObject(assets.SourceData)
+	if err != nil {
+		t.Fatalf("normalize source: %v", err)
+	}
+	env := &flowRenderEnv{limits: limits, complexity: &flowrender.ComplexityBudget{}, prepared: prepared, layout: artifact.layout, assets: assets, source: source, input: RenderInput{Assets: assets}}
+	if err = renderMainFlowPrepared(t.Context(), env); err != nil {
 		t.Fatalf("main flow should consume exactly one row: %v", err)
 	}
-	err = pageNumberTemplateFlowElements(context.Background(), limits, complexity, artifact.layout, assets, assets.SourceData, 2, 2, &RenderInput{Assets: assets})
+	_, err = pageNumberTemplateFlowElementsPrepared(t.Context(), env, 2, 2)
 	assertBudgetStage(t, err, "table rows")
 }
 

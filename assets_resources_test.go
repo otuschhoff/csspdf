@@ -282,9 +282,9 @@ func TestRenderI18nTemplateNode_CanUseSourceAndTemplateFuncs(t *testing.T) {
 		},
 	}
 
-	rendered, err := renderI18nTemplateNode(node, funcs, data)
+	rendered, err := renderI18nTemplateNodeWithOptions(t.Context(), node, funcs, data, 0)
 	if err != nil {
-		t.Fatalf("renderI18nTemplateNode returned error: %v", err)
+		t.Fatalf("renderI18nTemplateNodeWithOptions returned error: %v", err)
 	}
 	renderedMap, ok := rendered.(map[string]any)
 	if !ok {
@@ -321,9 +321,9 @@ func TestRenderI18nTemplateNode_FailsOnMissingSourceReference(t *testing.T) {
 		},
 	}
 
-	_, err := renderI18nTemplateNode(node, nil, data)
+	_, err := renderI18nTemplateNodeWithOptions(t.Context(), node, nil, data, 0)
 	if err == nil {
-		t.Fatalf("expected renderI18nTemplateNode to fail on missing source reference")
+		t.Fatalf("expected renderI18nTemplateNodeWithOptions to fail on missing source reference")
 	}
 	if !strings.Contains(err.Error(), ".Source.Order.ID") {
 		t.Fatalf("expected error to mention missing source path, got %v", err)

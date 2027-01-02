@@ -18,9 +18,11 @@ Page dimensions and margins must be finite and non-negative, page dimensions
 must be positive, and every first/default page must have a positive content
 width and height. Invalid geometry fails before PDF construction. CSS `@page`
 and `@page :first` `size` declarations (named formats, orientation keywords,
-and explicit `<width> <height>` lengths) determine the PDF `/MediaBox` unless
-overridden programmatically on `RenderInput` (`WithPageFormat`,
-`WithPageOrientation`, `WithPageSize`, `WithPageWidth`, `WithPageHeight`).
+single-length square boxes `<length>`, and two-length `<width> <height>` boxes
+per CSS Paged Media Level 3 §7.1, honoring `!important`) determine the PDF
+`/MediaBox` unless overridden programmatically on `RenderInput`
+(`WithPageFormat`, `WithPageOrientation`, `WithPageSize`, `WithPageWidth`,
+`WithPageHeight`).
 
 Absolute blocks and tables must remain inside the physical page. Unsplittable
 normal-flow content, such as an image taller than an empty content box, returns
@@ -67,9 +69,11 @@ page fails instead of looping or overflowing.
 - **Spacing & visibility**: `margin` and `padding` support 1-, 2-, 3-, and
   4-value CSS shorthands as well as per-side overrides (including explicit `0`
   overrides on headings such as `h1 { margin: 0 }` and horizontal `margin: auto`
-  centering/right-alignment), and HTML5 inline `style="..."` declarations
-  cascade over stylesheet rules (while skipping `<svg>` subtrees, which apply
-  SVG-native `style="..."` cascade rules). Explicit `0` offsets (`top: 0`,
+  centering/right-alignment), and stylesheet + HTML5 inline `style="..."`
+  declarations cascade in W3C CSS Cascade Level 4 §6.1–6.2 origin and
+  `!important` order (normal stylesheet < normal inline `style` < `!important`
+  stylesheet < `!important` inline `style`, while skipping `<svg>` subtrees,
+  which apply SVG-native `style="..."` cascade rules). Explicit `0` offsets (`top: 0`,
   `left: 0`, `right: 0`) on `position: absolute` elements anchor to the page
   edge rather than falling back to the flow cursor. Elements with `display: none`
   are excluded from document flow, flex containers, running headers/footers, and
@@ -88,10 +92,16 @@ page fails instead of looping or overflowing.
   nested inline formatting) and block/cell lists (`<ul>` bullets and `<ol>`
   numbered items, honoring   `start`, `reversed`, `<li value="...">`, and programmatic `ElemUl`/`ElemOl`
   flow containers) are supported across document flow and table cells.
-- **Font families**: Comma-separated CSS `font-family` fallback lists (including
-  quoted names and generic keywords `sans-serif`, `system-ui`,
+- **Font families & weights**: Comma-separated CSS `font-family` fallback lists
+  (including quoted names and generic keywords `sans-serif`, `system-ui`,
   `ui-sans-serif`, `serif`, `ui-serif`, `monospace`, and `ui-monospace`)
-  resolve to the primary PDF family before calling `gofpdf.SetFont`.
+  resolve to the primary PDF family before calling `gofpdf.SetFont` (including
+  `<svg><text font-family="...">` when the base document font is a core PDF
+  family). CSS Fonts Level 4 `font-weight` keywords (`normal`, `bold`,
+  `lighter`, `bolder`) and numeric weights (`1`–`1000`, mapping `>= 600` to
+  bold and `< 600` to normal, including `th { font-weight: normal }`) and
+  `font-style: oblique`/`italic` normalize consistently across flow blocks,
+  inline spans, `@page` margin boxes, SVG text, and table cells.
 - **Flex rows**: `display: flex` arranges visible element children horizontally
   in a single row, ignoring HTML whitespace-only text nodes and `display: none`
   children, with support for `gap`, `justify-content` (`flex-start`, `center`,

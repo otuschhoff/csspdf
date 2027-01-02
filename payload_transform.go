@@ -102,10 +102,6 @@ func buildImplicitPagePayload(ctx *transformContext) map[string]any {
 	}
 }
 
-func renderI18nTemplateNode(node any, funcs htmltmpl.FuncMap, data any) (any, error) {
-	return renderI18nTemplateNodeWithOptions(context.Background(), node, funcs, data, 0)
-}
-
 func renderI18nTemplateNodeWithOptions(ctx context.Context, node any, funcs htmltmpl.FuncMap, data any, maxBytes int64) (any, error) {
 	remaining := maxBytes
 	return renderI18nTemplateNodeAtPath(ctx, node, funcs, data, "root", &remaining, maxBytes)

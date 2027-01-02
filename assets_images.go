@@ -14,9 +14,150 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/otuschhoff/csspdf/internal/pdfrender"
 )
+
+const (
+	defaultImageCacheMaxEntries = 64
+	defaultImageCacheMaxBytes   = 32 << 20
+	maxSingleCachedImageBytes   = defaultImageCacheMaxBytes / 4
+)
+
+type inflightImageLoad struct {
+	done chan struct{}
+	res  pdfrender.ImageResource
+	err  error
+}
+
+// imageResourceCache is a bounded, concurrency-safe FIFO cache of immutable
+// decoded ImageResource entries shared across CompiledAssets renders. Concurrent
+// cold loads for the same key coalesce into a single disk read and header decode.
+type imageResourceCache struct {
+	mu         sync.RWMutex
+	maxEntries int
+	maxBytes   int64
+	usedBytes  int64
+	entries    map[string]pdfrender.ImageResource
+	ring       []string
+	inflightMu sync.Mutex
+	inflight   map[string]*inflightImageLoad
+}
+
+func newImageResourceCache(maxEntries int, maxBytes int64) *imageResourceCache {
+	if maxEntries <= 0 {
+		maxEntries = defaultImageCacheMaxEntries
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultImageCacheMaxBytes
+	}
+	return &imageResourceCache{
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
+		entries:    make(map[string]pdfrender.ImageResource),
+		inflight:   make(map[string]*inflightImageLoad),
+	}
+}
+
+func newImageResourceCacheForResolver(resolver ResourceResolver) *imageResourceCache {
+	switch resolver.(type) {
+	case nil, TrustedFileResolver, ConfinedFileResolver:
+		return newImageResourceCache(defaultImageCacheMaxEntries, defaultImageCacheMaxBytes)
+	default:
+		return nil
+	}
+}
+
+func (c *imageResourceCache) get(key string) (pdfrender.ImageResource, bool) {
+	if c == nil {
+		return pdfrender.ImageResource{}, false
+	}
+	c.mu.RLock()
+	res, ok := c.entries[key]
+	c.mu.RUnlock()
+	return res, ok
+}
+
+func (c *imageResourceCache) put(key string, res pdfrender.ImageResource) {
+	size := int64(len(res.Data))
+	if c == nil || size <= 0 || size > maxSingleCachedImageBytes || size > c.maxBytes {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if prev, exists := c.entries[key]; exists {
+		c.usedBytes += size - int64(len(prev.Data))
+		c.entries[key] = res
+		return
+	}
+	for len(c.ring) > 0 && (len(c.ring) >= c.maxEntries || c.usedBytes+size > c.maxBytes) {
+		victim := c.ring[0]
+		c.ring = c.ring[1:]
+		if old, ok := c.entries[victim]; ok {
+			c.usedBytes -= int64(len(old.Data))
+			delete(c.entries, victim)
+		}
+	}
+	c.entries[key] = res
+	c.ring = append(c.ring, key)
+	c.usedBytes += size
+}
+
+func (c *imageResourceCache) loadOrFetch(ctx context.Context, key string, fetchFn func() (pdfrender.ImageResource, error)) (pdfrender.ImageResource, error) {
+	if c == nil {
+		return fetchFn()
+	}
+	if cached, ok := c.get(key); ok {
+		return cached, nil
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", key, err)
+		}
+	}
+	c.inflightMu.Lock()
+	if cached, ok := c.get(key); ok {
+		c.inflightMu.Unlock()
+		return cached, nil
+	}
+	if call, busy := c.inflight[key]; busy {
+		c.inflightMu.Unlock()
+		if ctx != nil {
+			select {
+			case <-call.done:
+			case <-ctx.Done():
+				return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", key, ctx.Err())
+			}
+		} else {
+			<-call.done
+		}
+		return call.res, call.err
+	}
+	call := &inflightImageLoad{done: make(chan struct{})}
+	c.inflight[key] = call
+	c.inflightMu.Unlock()
+
+	call.res, call.err = fetchFn()
+	if call.err == nil {
+		c.put(key, call.res)
+	}
+	c.inflightMu.Lock()
+	delete(c.inflight, key)
+	close(call.done)
+	c.inflightMu.Unlock()
+	return call.res, call.err
+}
+
+func (c *imageResourceCache) len() int {
+	if c == nil {
+		return 0
+	}
+	c.mu.RLock()
+	n := len(c.entries)
+	c.mu.RUnlock()
+	return n
+}
 
 func resolveImageSearchDirs(input *RenderInput) []string {
 	baseDir := strings.TrimSpace(input.AssetBaseDir)
@@ -29,7 +170,7 @@ func resolveImageSearchDirs(input *RenderInput) []string {
 	}
 }
 
-func boundedImageLoader(ctx context.Context, input *RenderInput, limits RenderLimits) pdfrender.ImageLoader {
+func boundedImageLoaderWithCache(ctx context.Context, input *RenderInput, limits RenderLimits, shared *imageResourceCache) pdfrender.ImageLoader {
 	memo := make(map[string]pdfrender.ImageResource)
 	base := strings.TrimSpace(input.AssetBaseDir)
 	searchDirs := resolveImageSearchDirs(input)
@@ -39,16 +180,17 @@ func boundedImageLoader(ctx context.Context, input *RenderInput, limits RenderLi
 		if cached, ok := memo[key]; ok {
 			return cached, nil
 		}
-		var (
-			res pdfrender.ImageResource
-			err error
-		)
-		if resolver != nil {
-			candidates := []string{name, filepath.Join(base, "images", name), filepath.Join(base, "images", filepath.Base(name))}
-			res, err = loadConfinedImageCandidates(ctx, resolver, limits, name, candidates)
-		} else {
-			res, err = loadTrustedBoundedImage(ctx, key, searchDirs, limits)
-		}
+		res, err := shared.loadOrFetch(ctx, key, func() (pdfrender.ImageResource, error) {
+			fetchCtx := ctx
+			if shared != nil && ctx != nil {
+				fetchCtx = context.WithoutCancel(ctx)
+			}
+			if resolver != nil {
+				candidates := []string{name, filepath.Join(base, "images", name), filepath.Join(base, "images", filepath.Base(name))}
+				return loadConfinedImageCandidates(fetchCtx, resolver, limits, name, candidates)
+			}
+			return loadTrustedBoundedImage(fetchCtx, key, searchDirs, limits)
+		})
 		if err != nil {
 			return pdfrender.ImageResource{}, err
 		}

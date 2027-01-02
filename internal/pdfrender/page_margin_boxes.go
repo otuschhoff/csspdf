@@ -158,7 +158,9 @@ func (l *LayoutPDF) drawTextMarginBoxRule(rule templateload.PageMarginBoxRule, t
 
 func marginBoxFontStyle(weight, fontStyle string) string {
 	style := ""
-	if strings.Contains(weight, "bold") || weight == "700" {
+	if normalized, ok := templateload.NormalizeCSSFontWeight(weight); ok && normalized == cssFontWeightBold {
+		style += "B"
+	} else if strings.Contains(weight, cssFontWeightBold) {
 		style += "B"
 	}
 	if strings.Contains(fontStyle, "italic") || strings.Contains(fontStyle, "oblique") {

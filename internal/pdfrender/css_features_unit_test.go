@@ -667,3 +667,62 @@ func TestPureASCIIFastPathAndBinarySearchClipToWidth(t *testing.T) {
 		t.Fatalf("tiny width UTF-8 clipToWidth = (%q, %v), want (\"\", true)", emptyUTF8, ok)
 	}
 }
+
+func TestObliqueNumericWeightsTableHeaderWeightOverrideAndSVGCoreFont(t *testing.T) {
+	// 1. font-style: oblique + font-weight: 600 ("IB" in DOM) must canonicalize to "BI"
+	// so custom UTF-8 BoldItalic fonts registered under "BI" succeed without gofpdf error.
+	pdf := gofpdf.New("P", "pt", "A4", "")
+	pdf.AddPage()
+	pdf.AddUTF8FontFromBytes("GoSans", "BI", goregular.TTF)
+	engine := NewPDFTextEngine(pdf, nil)
+
+	docElems, err := pdfdom.ParseHTMLDocFlow(
+		`<p><span style="font-family: GoSans; font-style: oblique; font-weight: 600">Oblique SemiBold ÄÖÜ</span></p>`,
+		"",
+	)
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlow failed: %v", err)
+	}
+	if _, rErr := engine.RenderInBox(t.Context(), docElems[0], &PDFTextBox{X: 10, Y: 10, Width: 200}); rErr != nil {
+		t.Fatalf("RenderInBox(oblique + 600 custom BI font) failed: %v", rErr)
+	}
+	if pdf.Err() {
+		t.Fatalf("unexpected gofpdf error after oblique/600 SetFont: %v", pdf.Error())
+	}
+
+	// 2. <th> defaults to bold, but explicit font-weight: normal / 400 overrides it;
+	// <td> with font-weight: 600 resolves bold.
+	tableElem, err := pdfdom.ParseHTMLTableElem(
+		`<table width="200"><thead><tr><th>DefaultTH</th><th style="font-weight: 400">NormalTH</th></tr></thead><tbody><tr><td style="font-weight: 600">SemiBoldTD</td></tr></tbody></table>`,
+		"",
+	)
+	if err != nil {
+		t.Fatalf("ParseHTMLTableElem failed: %v", err)
+	}
+	layout := newFlowTestLayout(t)
+	tableDef, err := layout.TableDefFromElement(tableElem, 200)
+	if err != nil {
+		t.Fatalf("TableDefFromElement failed: %v", err)
+	}
+	if !tableDef.Rows[0].Cells[0].Bold {
+		t.Fatal("expected default <th> to be bold")
+	}
+	if tableDef.Rows[0].Cells[1].Bold || strings.Contains(normalizeTableFontStyle(tableDef.Rows[0].Cells[1].FontStyle), "B") {
+		t.Fatalf("expected <th style='font-weight: 400'> to clear bold, got %+v", tableDef.Rows[0].Cells[1])
+	}
+	if normalizeTableFontStyle(tableDef.Rows[1].Cells[0].FontStyle) != "B" {
+		t.Fatalf("expected <td style='font-weight: 600'> to resolve 'B', got %q", tableDef.Rows[1].Cells[0].FontStyle)
+	}
+
+	// 3. @page margin-box and SVG core font-family resolution with numeric weights & oblique.
+	if got := marginBoxFontStyle("600", "oblique"); got != "BI" {
+		t.Fatalf("marginBoxFontStyle(600, oblique) = %q, want BI", got)
+	}
+	coreSVGResolver := svgFontResolver(PDFTextStyle{FontFace: "Helvetica"})
+	if sel, ok := coreSVGResolver("ui-monospace, monospace", "650", "oblique"); !ok || sel.Family != "Courier" || sel.Style != "BI" {
+		t.Fatalf("coreSVGResolver(ui-monospace, 650, oblique) = %+v, %v; want Courier/BI", sel, ok)
+	}
+	if sel, ok := coreSVGResolver("UnknownCustomFont", "400", "normal"); !ok || sel.Family != "Helvetica" || sel.Style != "" {
+		t.Fatalf("coreSVGResolver(UnknownCustomFont) = %+v, %v; want Helvetica/''", sel, ok)
+	}
+}

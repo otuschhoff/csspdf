@@ -137,7 +137,7 @@ func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, font
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to initialize i18n: %w", err)
 	}
-	layout, err := newRenderLayout(ctx, &b.input, b.limits, defaultPage, firstPage, i18nInst, fonts, nil)
+	layout, err := newRenderLayout(ctx, &b.input, b.limits, defaultPage, firstPage, i18nInst, fonts, nil, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -147,7 +147,7 @@ func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, font
 	return layout, cssBundle, nil
 }
 
-func newRenderLayout(ctx context.Context, input *RenderInput, limits RenderLimits, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, fonts []pdfrender.FontRegistration, svgCache *pdfrender.SVGDocCache) (*pdfrender.LayoutPDF, error) {
+func newRenderLayout(ctx context.Context, input *RenderInput, limits RenderLimits, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, fonts []pdfrender.FontRegistration, svgCache *pdfrender.SVGDocCache, imgCache *imageResourceCache) (*pdfrender.LayoutPDF, error) {
 	currencyCode := defaultString(input.DefaultCurrencyCode, DefaultCurrencyCode)
 	var metadataTime time.Time
 	if input.Now != nil {
@@ -155,7 +155,7 @@ func newRenderLayout(ctx context.Context, input *RenderInput, limits RenderLimit
 	}
 	layout, err := pdfrender.NewLayoutPDFWithOptions(ctx, defaultPage, firstPage, i18nInst, format.New(i18nInst, currencyCode), pdfrender.LayoutOptions{
 		FontRegistrations: fonts, ImageSearchDirs: resolveImageSearchDirs(input),
-		ImageLoader: boundedImageLoader(ctx, input, limits), StrictRenderErrors: !input.AllowPartialRender,
+		ImageLoader: boundedImageLoaderWithCache(ctx, input, limits, imgCache), StrictRenderErrors: !input.AllowPartialRender,
 		MaxPages: limits.Pages,
 		SVGLimits: svgpdf.Limits{
 			MaxNodes:       limits.Nodes,

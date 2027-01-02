@@ -7,27 +7,25 @@ import (
 	"github.com/otuschhoff/csspdf/internal/format"
 )
 
-func currencyTemplateFuncs(currency format.CurrencyMeta) htmltmpl.FuncMap {
-	return htmltmpl.FuncMap{
-		"currency": func(attribute ...string) string {
-			if len(attribute) == 0 {
-				return currency.Code
-			}
-			switch strings.ToLower(strings.TrimSpace(attribute[0])) {
-			case "", "code", "iso", "iso4217", "currency", "id":
-				return currency.Code
-			case "symbol", "sign", "glyph":
-				return currency.Symbol
-			case "name", "label", "display", "pretty":
-				return currency.Name
-			default:
-				return currency.Code
-			}
-		},
-		"currencyCode":   func() string { return currency.Code },
-		"currencySymbol": func() string { return currency.Symbol },
-		"currencyName":   func() string { return currency.Name },
+func registerCurrencyTemplateFuncs(funcs htmltmpl.FuncMap, currency format.CurrencyMeta) {
+	funcs["currency"] = func(attribute ...string) string {
+		if len(attribute) == 0 {
+			return currency.Code
+		}
+		switch strings.ToLower(strings.TrimSpace(attribute[0])) {
+		case "", "code", "iso", "iso4217", "currency", "id":
+			return currency.Code
+		case "symbol", "sign", "glyph":
+			return currency.Symbol
+		case "name", "label", "display", "pretty":
+			return currency.Name
+		default:
+			return currency.Code
+		}
 	}
+	funcs["currencyCode"] = func() string { return currency.Code }
+	funcs["currencySymbol"] = func() string { return currency.Symbol }
+	funcs["currencyName"] = func() string { return currency.Name }
 }
 
 func resolveCurrencyMeta(code string) format.CurrencyMeta {

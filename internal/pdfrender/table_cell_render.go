@@ -269,13 +269,16 @@ func splitStyleFields(s string) []string {
 
 func tableFontStyleMarker(field string) string {
 	switch field {
-	case "B", "BOLD", "700", "800", "900":
+	case "B", "BOLD", "BOLDER":
 		return "B"
 	case "I", "ITALIC", "OBLIQUE":
 		return "I"
 	case "U", "UNDERLINE":
 		return "U"
 	default:
+		if normalized, ok := templateload.NormalizeCSSFontWeight(field); ok && normalized == cssFontWeightBold {
+			return "B"
+		}
 		return ""
 	}
 }

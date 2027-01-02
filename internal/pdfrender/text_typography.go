@@ -11,6 +11,7 @@ import (
 const (
 	defaultTextColorHex    = "#000"
 	cssKeywordNone         = "none"
+	cssFontWeightBold      = "bold"
 	cssAlignLeft           = "left"
 	cssAlignCenter         = "center"
 	cssAlignRight          = "right"
@@ -265,7 +266,7 @@ func (e *PDFTextEngine) resolveText(node *PDFTextNode) string {
 }
 
 func (e *PDFTextEngine) applyStyle(style PDFTextStyle) {
-	e.pdf.SetFont(normalizeCSSFontFamily(style.FontFace), style.FontStyle, style.FontSize)
+	e.pdf.SetFont(normalizeCSSFontFamily(style.FontFace), normalizeTableFontStyle(style.FontStyle), style.FontSize)
 	if style.FontColor != "" {
 		red, green, blue := hexToRGB(style.FontColor)
 		e.pdf.SetTextColor(red, green, blue)

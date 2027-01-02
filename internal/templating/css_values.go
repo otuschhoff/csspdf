@@ -14,7 +14,35 @@ const (
 	boxShorthandTwoValues   = 2
 	boxShorthandThreeValues = 3
 	boxShorthandMaxValues   = 4
+
+	minCSSFontWeight  = 1.0
+	maxCSSFontWeight  = 1000.0
+	boldCSSFontWeight = 600.0
 )
+
+// NormalizeCSSFontWeight normalizes a CSS Fonts Level 4 §2.2 & §5.2
+// font-weight value ("normal", "bold", "lighter", "bolder", or <number [1,1000]>)
+// to "bold" (>= 600, bold, bolder) or "normal" ([1, 600), normal, lighter) for
+// two-weight PDF font families.
+func NormalizeCSSFontWeight(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "bold", "bolder":
+		return "bold", true
+	case "normal", "lighter":
+		return "normal", true
+	case "":
+		return "", false
+	default:
+		v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < minCSSFontWeight || v > maxCSSFontWeight {
+			return "", false
+		}
+		if v >= boldCSSFontWeight {
+			return "bold", true
+		}
+		return "normal", true
+	}
+}
 
 // ParseLengthValue parses a CSS length into PDF points. Unitless numbers and
 // px map 1:1 to points for historical compatibility; pt, in, cm, and mm are

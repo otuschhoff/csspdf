@@ -187,7 +187,10 @@ func TestParseCSSPageSettingsRejectsInvalidDeclarations(t *testing.T) {
 	for _, cssText := range []string{
 		`@page { size:; }`,
 		`@page { size: gigantic; }`,
-		`@page { size: 100pt; }`,
+		`@page { size: 100pt 200pt 300pt; }`,
+		`@page { size: A4 letter; }`,
+		`@page { size: portrait landscape; }`,
+		`@page { size: auto A4; }`,
 		`@page { size: -100pt -200pt; }`,
 		`@page { size: 0pt 200pt; }`,
 		`@page { margin:; }`,
@@ -209,7 +212,7 @@ func TestPageCSSRefactoredHelperEdgeCases(t *testing.T) {
 	override, err := parsePageRuleDeclarations([]*css.Declaration{
 		nil,
 		{Property: "marks", Value: "crop"},
-	}, testDefaultPageSettings(), ParseLengthValue)
+	}, testDefaultPageSettings(), ParseLengthValue, false)
 	if err != nil {
 		t.Fatalf("parsePageRuleDeclarations returned error: %v", err)
 	}
@@ -226,6 +229,8 @@ func TestPageCSSRefactoredHelperEdgeCases(t *testing.T) {
 		{name: "portrait named landscape sheet", value: "ledger", width: 792, height: 1224},
 		{name: "auto landscape", value: "auto landscape", width: 841.89, height: 595.28},
 		{name: "already landscape", value: "1224pt 792pt landscape", width: 1224, height: 792},
+		{name: "single length square page", value: "4in", width: 288, height: 288},
+		{name: "standalone landscape", value: "landscape", width: 841.89, height: 595.28},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

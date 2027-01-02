@@ -471,24 +471,27 @@ func cloneTextStyle(style *PDFTextStyle) *PDFTextStyle {
 }
 
 func htmlNormaliseFontStyle(value string) string {
-	parts := strings.Fields(strings.ToLower(value))
-	if len(parts) == 0 {
-		return ""
-	}
-
 	var out strings.Builder
-	for _, part := range parts {
+	for part := range strings.FieldsSeq(strings.ToLower(value)) {
 		switch part {
 		case "normal":
 			continue
 		case "bold", "b":
-			out.WriteString("B")
-		case "italic", "i":
-			out.WriteString("I")
+			out.WriteByte('B')
+		case "italic", "oblique", "i":
+			out.WriteByte('I')
 		case "underline", "u":
-			out.WriteString("U")
+			out.WriteByte('U')
 		default:
-			out.WriteString(strings.ToUpper(part))
+			if w, ok := tmpl.NormalizeCSSFontWeight(part); ok {
+				if w == "bold" {
+					out.WriteByte('B')
+				}
+				continue
+			}
+			if strings.Trim(part, "biu") == "" {
+				out.WriteString(strings.ToUpper(part))
+			}
 		}
 	}
 	return out.String()

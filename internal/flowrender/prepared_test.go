@@ -161,3 +161,29 @@ func TestPreparedFlowStaticFastPathAndWarmTemplates(t *testing.T) {
 		t.Fatalf("Stats() = %+v, want 1 template parse and 1 stylesheet parse", stats)
 	}
 }
+
+func TestPreparedFlowPrimaryDynamicFuncSignatureZeroAllocLookup(t *testing.T) {
+	prepared, err := PrepareFlow(
+		[]string{`{{define "doc"}}<div>{{greet}}</div>{{end}}`},
+		"",
+	)
+	if err != nil {
+		t.Fatalf("PrepareFlow failed: %v", err)
+	}
+	fnA := htmltmpl.FuncMap{"greet": func() string { return "A" }}
+	fnB := htmltmpl.FuncMap{"greet": func() string { return "B" }}
+	if _, wErr := prepared.WarmTemplates(fnA, false, "doc"); wErr != nil {
+		t.Fatalf("WarmTemplates failed: %v", wErr)
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		if _, tErr := prepared.templatesFor(fnB, false); tErr != nil {
+			t.Fatal(tErr)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("templatesFor(matching dynamic FuncMap) allocs = %v, want 0", allocs)
+	}
+	if stats := prepared.Stats(); stats.TemplateParses != 1 {
+		t.Fatalf("TemplateParses = %d, want 1", stats.TemplateParses)
+	}
+}
