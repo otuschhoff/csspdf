@@ -264,6 +264,7 @@ type Marker struct {
 	RefX, RefY   float64
 	MarkerWidth  float64
 	MarkerHeight float64
+	Disabled     bool
 	ViewBox      ViewBox
 	AspectRatio  PreserveAspectRatio
 	Children     []*Node

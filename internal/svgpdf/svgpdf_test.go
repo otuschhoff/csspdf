@@ -396,3 +396,59 @@ func TestSVGTextTspanInterleavingChunkAnchorAndImportantStyles(t *testing.T) {
 		t.Fatalf("expected !important fill #2563eb in stream:\n%s", stream)
 	}
 }
+
+func TestSVGGradientStopClampingZeroMarkerSuppressionAndPolygonBisectors(t *testing.T) {
+	t.Parallel()
+
+	// 1. SVG 1.1 §13.2.4: stop offsets clamp upward to preceding max rather than sorting.
+	stops := buildColorStops([]GradientStop{
+		{Offset: 0.6, Color: Color{R: 255, G: 0, B: 0, A: 1}, Opacity: 1},
+		{Offset: 0.2, Color: Color{R: 0, G: 0, B: 255, A: 1}, Opacity: 1},
+	}, Color{})
+	// Expected: pad 0.0 (red), stop 0.6 (red), clamped stop 0.6 (blue), pad 1.0 (blue).
+	if len(stops) != 4 || stops[1].Position != 0.6 || stops[1].R != 255 || stops[2].Position != 0.6 || stops[2].B != 255 {
+		t.Fatalf("unexpected clamped gradient stops: %+v", stops)
+	}
+
+	// 2. Closed polygon start/end vertex bisector: right triangle (0,0)->(10,0)->(0,10)->Z
+	// has incoming closing angle -90° (upward) and outgoing first angle 0° (rightward) -> bisector -45°.
+	polySegs, err := buildPolySegments("0,0 10,0 0,10", true, 16)
+	if err != nil {
+		t.Fatalf("buildPolySegments failed: %v", err)
+	}
+	verts := extractMarkerVertices(polySegs)
+	if len(verts) < 2 || !verts[0].hasIn || !verts[0].hasOut {
+		t.Fatalf("expected closed polygon start vertex to have both in and out tangents: %+v", verts)
+	}
+	if bisector := vertexBisectorAngle(verts[0]); bisector < -45.01 || bisector > -44.99 {
+		t.Fatalf("closed polygon start bisector = %v, want -45", bisector)
+	}
+
+	// 3. <marker markerWidth="0"> disables rendering per SVG 1.1 §11.6.2.
+	zeroMarkerSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50">
+  <defs>
+    <marker id="zero-m" markerWidth="0" markerHeight="6" orient="auto">
+      <circle cx="3" cy="3" r="3" fill="#ff0000"/>
+    </marker>
+  </defs>
+  <line x1="5" y1="25" x2="45" y2="25" stroke="#000000" marker-end="url(#zero-m)"/>
+</svg>`
+	doc, err := ParseString(zeroMarkerSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString(zeroMarkerSVG) failed: %v", err)
+	}
+	if mk := doc.Markers["zero-m"]; mk == nil || !mk.Disabled {
+		t.Fatal("expected markerWidth='0' to mark Marker.Disabled = true")
+	}
+	pdf := newTestPDF()
+	if rErr := RenderToBox(t.Context(), pdf, doc, 0, 0, 50, 50, Options{}); rErr != nil {
+		t.Fatalf("RenderToBox(zeroMarkerSVG) failed: %v", rErr)
+	}
+	var out bytes.Buffer
+	if oErr := pdf.Output(&out); oErr != nil {
+		t.Fatalf("pdf.Output failed: %v", oErr)
+	}
+	if bytes.Contains(out.Bytes(), []byte("1 0 0 rg")) {
+		t.Fatal("disabled markerWidth=0 marker should not render its red circle")
+	}
+}

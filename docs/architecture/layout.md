@@ -84,9 +84,10 @@ page fails instead of looping or overflowing.
   single bytes rather than UTF-8 runes to preserve non-ASCII glyphs (`äöüß€`).
   Inline HTML text normalization collapses ASCII whitespace while preserving
   non-breaking spaces (`\u00a0`). Semantic HTML5 inline tags (`<strong>`,
-  `<b>`, `<em>`, `<i>`, `<u>`, including nested inline formatting) and block/cell
-  lists (`<ul>` bullets and `<ol>` numbered items) are supported across document
-  flow and table cells.
+  `<b>`, `<em>`, `<i>`, `<u>`, `<ins>`, `<s>`, `<del>`, `<code>`, including
+  nested inline formatting) and block/cell lists (`<ul>` bullets and `<ol>`
+  numbered items, honoring `start`, `reversed`, and `<li value="...">`) are
+  supported across document flow and table cells.
 - **Font families**: Comma-separated CSS `font-family` fallback lists (including
   quoted names and generic keywords `sans-serif`, `serif`, `monospace`) resolve
   to the primary PDF family before calling `gofpdf.SetFont`.

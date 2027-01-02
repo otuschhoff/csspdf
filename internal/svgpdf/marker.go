@@ -32,11 +32,19 @@ func parseMarkerNode(node *Node) *Marker {
 	if v, ok := parseUserCoord(node.Attrs["refy"], m.ViewBox.Height); ok {
 		m.RefY = v
 	}
-	if v, ok := parseUserCoord(node.Attrs["markerwidth"], 0); ok && v > 0 {
-		m.MarkerWidth = v
+	if rawW := strings.TrimSpace(node.Attrs["markerwidth"]); rawW != "" {
+		if v, ok := parseUserCoord(rawW, 0); !ok || v <= 0 {
+			m.Disabled = true
+		} else {
+			m.MarkerWidth = v
+		}
 	}
-	if v, ok := parseUserCoord(node.Attrs["markerheight"], 0); ok && v > 0 {
-		m.MarkerHeight = v
+	if rawH := strings.TrimSpace(node.Attrs["markerheight"]); rawH != "" {
+		if v, ok := parseUserCoord(rawH, 0); !ok || v <= 0 {
+			m.Disabled = true
+		} else {
+			m.MarkerHeight = v
+		}
 	}
 	return m
 }
@@ -57,8 +65,10 @@ func (r *renderer) renderShapeMarkers(tag string, segs []pathSegment, style *ren
 	if len(verts) == 0 {
 		return nil
 	}
-	if err := r.drawEndpointMarker(style.markerStart, verts[0], true, style, depth); err != nil {
-		return err
+	if style.markerStart != "" {
+		if err := r.drawMarkerAt(style.markerStart, verts[0], true, style, depth); err != nil {
+			return err
+		}
 	}
 	if style.markerMid != "" {
 		for i := 1; i < len(verts)-1; i++ {
@@ -70,21 +80,14 @@ func (r *renderer) renderShapeMarkers(tag string, segs []pathSegment, style *ren
 			}
 		}
 	}
-	if len(verts) >= 2 {
-		return r.drawEndpointMarker(style.markerEnd, verts[len(verts)-1], false, style, depth)
+	if len(verts) >= 2 && style.markerEnd != "" {
+		return r.drawMarkerAt(style.markerEnd, verts[len(verts)-1], false, style, depth)
 	}
 	return nil
 }
 
 func hasAnyMarker(style *renderStyle) bool {
 	return style.markerStart != "" || style.markerMid != "" || style.markerEnd != ""
-}
-
-func (r *renderer) drawEndpointMarker(id string, v markerVertex, isStart bool, style *renderStyle, depth int) error {
-	if id == "" {
-		return nil
-	}
-	return r.drawMarkerAt(id, v, isStart, style, depth)
 }
 
 func supportsMarkers(tag string) bool {
@@ -94,6 +97,7 @@ func supportsMarkers(tag string) bool {
 func extractMarkerVertices(segs []pathSegment) []markerVertex {
 	var verts []markerVertex
 	var curX, curY, subX, subY float64
+	subStartIdx := -1
 	hasCur := false
 
 	for _, s := range segs {
@@ -102,6 +106,7 @@ func extractMarkerVertices(segs []pathSegment) []markerVertex {
 			curX, curY = s.x, s.y
 			subX, subY = s.x, s.y
 			hasCur = true
+			subStartIdx = len(verts)
 			verts = append(verts, markerVertex{x: s.x, y: s.y})
 		case segLine:
 			if hasCur {
@@ -117,11 +122,29 @@ func extractMarkerVertices(segs []pathSegment) []markerVertex {
 				curX, curY = s.x, s.y
 			}
 		case segClose:
-			if hasCur && (curX != subX || curY != subY) {
-				angle := math.Atan2(subY-curY, subX-curX) * degreesPerHalfTurn / math.Pi
-				verts = appendSegmentVertex(verts, subX, subY, angle, angle)
+			if hasCur {
+				verts = closeSubpathMarkerVertices(verts, subStartIdx, curX, curY, subX, subY)
 				curX, curY = subX, subY
 			}
+		}
+	}
+	return verts
+}
+
+func closeSubpathMarkerVertices(verts []markerVertex, subStartIdx int, curX, curY, subX, subY float64) []markerVertex {
+	if curX != subX || curY != subY {
+		angle := math.Atan2(subY-curY, subX-curX) * degreesPerHalfTurn / math.Pi
+		verts = appendSegmentVertex(verts, subX, subY, angle, angle)
+	}
+	if subStartIdx >= 0 && len(verts) > subStartIdx+1 {
+		lastIdx := len(verts) - 1
+		if verts[lastIdx].hasIn {
+			verts[subStartIdx].inAngle = verts[lastIdx].inAngle
+			verts[subStartIdx].hasIn = true
+		}
+		if verts[subStartIdx].hasOut {
+			verts[lastIdx].outAngle = verts[subStartIdx].outAngle
+			verts[lastIdx].hasOut = true
 		}
 	}
 	return verts
@@ -159,7 +182,7 @@ func cubicEndTangent(x0, y0 float64, s pathSegment) float64 {
 
 func (r *renderer) drawMarkerAt(id string, v markerVertex, isStart bool, style *renderStyle, depth int) error {
 	mk, ok := r.doc.Markers[id]
-	if !ok {
+	if !ok || mk.Disabled {
 		return nil
 	}
 	if _, active := r.activeUseIDs["marker:"+id]; active {

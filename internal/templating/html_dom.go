@@ -117,6 +117,29 @@ func CollectText(n *html.Node) string {
 	return strings.TrimSpace(b.String())
 }
 
+// CollectDeepText recursively concatenates and normalizes all descendant text
+// nodes under n in document order.
+func CollectDeepText(n *html.Node) string {
+	if n == nil {
+		return ""
+	}
+	var b strings.Builder
+	var walk func(*html.Node)
+	walk = func(cur *html.Node) {
+		for c := cur.FirstChild; c != nil; c = c.NextSibling {
+			switch c.Type {
+			case html.TextNode:
+				b.WriteString(c.Data)
+			case html.ElementNode:
+				walk(c)
+			case html.ErrorNode, html.DocumentNode, html.CommentNode, html.DoctypeNode, html.RawNode:
+			}
+		}
+	}
+	walk(n)
+	return strings.TrimSpace(NormaliseInlineTextNode(b.String()))
+}
+
 // NormaliseInlineTextNode collapses internal runs of HTML whitespace while
 // preserving a single boundary space when raw begins or ends with whitespace.
 func NormaliseInlineTextNode(raw string) string {

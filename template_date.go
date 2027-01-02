@@ -64,8 +64,6 @@ func firstTemplateDate(values ...any) any {
 	return ""
 }
 
-const isoSundayWeekday = 7
-
 func formatTemplateWorkWeek(value any) string {
 	t, ok := parseTemplateTime(value)
 	if !ok {
@@ -94,6 +92,12 @@ func resolveTemplateLocale(overrides []string, payloadLocale, fallback string) s
 	return "en"
 }
 
+const (
+	isoSundayWeekday = 7
+	isoYearMonthLen  = 7
+	isoDateLen       = 10
+)
+
 func parseTemplateTime(value any) (time.Time, bool) {
 	switch typed := value.(type) {
 	case time.Time:
@@ -104,21 +108,35 @@ func parseTemplateTime(value any) (time.Time, bool) {
 		}
 		return *typed, true
 	case string:
-		value := strings.TrimSpace(typed)
-		if value == "" {
-			return time.Time{}, false
+		return parseTemplateTimeString(strings.TrimSpace(typed))
+	}
+	return time.Time{}, false
+}
+
+func parseTemplateTimeString(value string) (time.Time, bool) {
+	if value == "" {
+		return time.Time{}, false
+	}
+	switch len(value) {
+	case isoDateLen:
+		if parsed, err := time.Parse("2006-01-02", value); err == nil {
+			return parsed, true
 		}
-		for _, layout := range []string{
-			time.RFC3339,
-			time.RFC3339Nano,
-			"2006-01",
-			"2006-01-02",
-			"2006-01-02 15:04:05",
-			"2006-01-02 15:04",
-		} {
-			if parsed, err := time.Parse(layout, value); err == nil {
-				return parsed, true
-			}
+	case isoYearMonthLen:
+		if parsed, err := time.Parse("2006-01", value); err == nil {
+			return parsed, true
+		}
+	}
+	for _, layout := range [...]string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05",
+		"2006-01-02 15:04",
+		"2006-01-02",
+		"2006-01",
+	} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed, true
 		}
 	}
 	return time.Time{}, false

@@ -11,7 +11,7 @@ import (
 
 func htmlBuildSemanticInline(n *html.Node, inherited *PDFTextStyle, options ParseOptions) (*PDFTextNode, bool, error) {
 	switch n.Data {
-	case tagSpan, "strong", "b", "em", "i", "u":
+	case tagSpan, "strong", "b", "em", "i", "u", "s", "del", "ins", "code":
 	default:
 		return nil, false, nil
 	}
@@ -39,14 +39,28 @@ func applySemanticInlineTrait(span *PDFTextNode, n *html.Node) {
 		if tmpl.AttrVal(n, "font-style") == "" {
 			ensureInlineFontFlag(span, "I")
 		}
-	case "u":
-		if tmpl.AttrVal(n, "text-decoration") == "" && tmpl.AttrVal(n, "textDecoration") == "" {
+	case "u", "ins":
+		ensureInlineTextDecoration(span, n, "underline")
+	case "s", "del":
+		ensureInlineTextDecoration(span, n, "line-through")
+	case "code":
+		if tmpl.AttrVal(n, "font-face") == "" && tmpl.AttrVal(n, "fontFace") == "" {
 			if span.Style == nil {
 				span.Style = &PDFTextStyle{}
 			}
-			span.Style.TextDecoration = "underline"
+			span.Style.FontFace = "Courier"
 		}
 	}
+}
+
+func ensureInlineTextDecoration(span *PDFTextNode, n *html.Node, decoration string) {
+	if tmpl.AttrVal(n, "text-decoration") != "" || tmpl.AttrVal(n, "textDecoration") != "" {
+		return
+	}
+	if span.Style == nil {
+		span.Style = &PDFTextStyle{}
+	}
+	span.Style.TextDecoration = decoration
 }
 
 func ensureInlineFontFlag(span *PDFTextNode, flag string) {
@@ -97,6 +111,57 @@ func appendNestedInlineElement(dst *PDFTextNode, child *html.Node, style *PDFTex
 	return nil
 }
 
+func resolveOrderedListCounter(olNode *html.Node, liCount int) (int, int) {
+	reversed := hasHTMLAttr(olNode, "reversed")
+	step := 1
+	if reversed {
+		step = -1
+	}
+	if rawStart := strings.TrimSpace(tmpl.AttrVal(olNode, "start")); rawStart != "" {
+		if parsed, err := strconv.Atoi(rawStart); err == nil {
+			return parsed, step
+		}
+	}
+	if reversed {
+		return liCount, step
+	}
+	return 1, step
+}
+
+func nextListItemOrdinal(liNode *html.Node, nextOrdinal *int, step int) int {
+	if rawVal := strings.TrimSpace(tmpl.AttrVal(liNode, "value")); rawVal != "" {
+		if parsed, err := strconv.Atoi(rawVal); err == nil {
+			*nextOrdinal = parsed + step
+			return parsed
+		}
+	}
+	cur := *nextOrdinal
+	*nextOrdinal += step
+	return cur
+}
+
+func hasHTMLAttr(n *html.Node, key string) bool {
+	if n == nil {
+		return false
+	}
+	for _, a := range n.Attr {
+		if strings.EqualFold(a.Key, key) {
+			return true
+		}
+	}
+	return false
+}
+
+func countListItems(n *html.Node) int {
+	count := 0
+	for _, child := range tmpl.ElemChildren(n) {
+		if child.Data == "li" {
+			count++
+		}
+	}
+	return count
+}
+
 func htmlBuildBlockList(n *html.Node, inherited *PDFTextStyle, options ParseOptions) (*ElemDiv, error) {
 	ordered := n.Data == "ol"
 	listDiv := NewElemDiv()
@@ -107,15 +172,14 @@ func htmlBuildBlockList(n *html.Node, inherited *PDFTextStyle, options ParseOpti
 	}
 	listStyle := mergeDeclaredTextStyles(inherited, span.Style)
 
-	itemNum := 0
+	nextOrd, step := resolveOrderedListCounter(n, countListItems(n))
 	for _, child := range tmpl.ElemChildren(n) {
 		if child.Data != "li" {
 			continue
 		}
-		itemNum++
 		marker := "• "
 		if ordered {
-			marker = strconv.Itoa(itemNum) + ". "
+			marker = strconv.Itoa(nextListItemOrdinal(child, &nextOrd, step)) + ". "
 		}
 		liDiv, liErr := htmlBuildBlockListItem(child, marker, listStyle, options)
 		if liErr != nil {

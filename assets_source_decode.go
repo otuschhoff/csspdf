@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"strings"
 )
 
 func (s TextSource) resolve(ctx context.Context, resolver ResourceResolver, maxBytes int64, label string) (string, error) {
@@ -39,7 +40,10 @@ func (s TextSource) resolve(ctx context.Context, resolver ResourceResolver, maxB
 
 func (s TextSource) resolveInline(maxBytes int64, label string) (string, bool, error) {
 	if s.Raw != nil {
-		return boundedSourceText(string(s.Raw), maxBytes, label)
+		if maxBytes > 0 && int64(len(s.Raw)) > maxBytes {
+			return "", true, &BudgetError{Stage: label + " source bytes", Limit: maxBytes, Actual: int64(len(s.Raw))}
+		}
+		return string(s.Raw), true, nil
 	}
 	if s.Text != "" {
 		return boundedSourceText(s.Text, maxBytes, label)
@@ -66,6 +70,15 @@ func (s JSONSource) decodeIntoContext(ctx context.Context, resolver ResourceReso
 	}
 	if s.Object != nil {
 		return decodeJSONObject(s.Object, target, label, maxBytes, disallowUnknownFields)
+	}
+	if s.Raw == nil && s.Text != "" {
+		if maxBytes > 0 && int64(len(s.Text)) > maxBytes {
+			return &BudgetError{Stage: label + " source bytes", Limit: maxBytes, Actual: int64(len(s.Text))}
+		}
+		if err := decodeJSONReader(strings.NewReader(s.Text), target, disallowUnknownFields); err != nil {
+			return fmt.Errorf("failed to parse %s JSON: %w", label, err)
+		}
+		return nil
 	}
 	buf, err := s.resolveJSONBytes(ctx, resolver, maxBytes, label)
 	if err != nil {
@@ -129,8 +142,13 @@ func readFSFile(ctx context.Context, sourceFS fs.FS, name string, maxBytes int64
 		return nil, fmt.Errorf("open fs file %q: %w", name, err)
 	}
 	defer file.Close()
-	if info, statErr := file.Stat(); statErr == nil && info.Mode().IsRegular() && maxBytes > 0 && info.Size() > maxBytes {
-		return nil, &LimitError{Resource: name, Limit: maxBytes, Actual: info.Size()}
+	if info, statErr := file.Stat(); statErr == nil {
+		if info.IsDir() {
+			return nil, fmt.Errorf("fs path %q is a directory", name)
+		}
+		if info.Mode().IsRegular() && maxBytes > 0 && info.Size() > maxBytes {
+			return nil, &LimitError{Resource: name, Limit: maxBytes, Actual: info.Size()}
+		}
 	}
 	reader := io.Reader(file)
 	if maxBytes > 0 && maxBytes < math.MaxInt64 {
@@ -152,7 +170,11 @@ func readFSFile(ctx context.Context, sourceFS fs.FS, name string, maxBytes int64
 }
 
 func decodeJSON(data []byte, target any, disallowUnknownFields bool) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
+	return decodeJSONReader(bytes.NewReader(data), target, disallowUnknownFields)
+}
+
+func decodeJSONReader(reader io.Reader, target any, disallowUnknownFields bool) error {
+	decoder := json.NewDecoder(reader)
 	decoder.UseNumber()
 	if disallowUnknownFields {
 		decoder.DisallowUnknownFields()

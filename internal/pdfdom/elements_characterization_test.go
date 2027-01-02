@@ -262,4 +262,47 @@ func TestPreparedParserAndComplexSpanAttributes(t *testing.T) {
 	if gotTitle, _ := explicitTitle.Attribute("title"); gotTitle != "Explicit" {
 		t.Fatalf("explicit table title was overwritten by caption: got %q", gotTitle)
 	}
+
+	// HTML5 <ol start reversed>, <li value>, mixed-inline table list items, and <s>/<del>/<ins>/<code>.
+	listFlow, err := ParseHTMLDocFlow(`
+<ol start="5"><li>Five</li><li value="10">Ten</li><li>Eleven</li></ol>
+<ol reversed><li>Three</li><li>Two</li><li>One</li></ol>
+<p><s>Strike</s> <del>Deleted</del> <ins>Inserted</ins> <code>SKU-1</code></p>
+<table><tbody><tr><td><ul><li>Prefix <strong>Bold</strong> suffix</li></ul></td></tr></tbody></table>
+`, "")
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlow(lists/inline) failed: %v", err)
+	}
+	olStart := listFlow[0].(*ElemDiv)
+	if m0 := olStart.ElementChildren()[0].(*ElemDiv).ElementChildren()[0].(*PDFTextNode).Text; m0 != "5. " {
+		t.Fatalf("ol[start=5] item 0 marker = %q, want '5. '", m0)
+	}
+	if m1 := olStart.ElementChildren()[1].(*ElemDiv).ElementChildren()[0].(*PDFTextNode).Text; m1 != "10. " {
+		t.Fatalf("li[value=10] item 1 marker = %q, want '10. '", m1)
+	}
+	if m2 := olStart.ElementChildren()[2].(*ElemDiv).ElementChildren()[0].(*PDFTextNode).Text; m2 != "11. " {
+		t.Fatalf("ol item 2 marker after value=10 = %q, want '11. '", m2)
+	}
+
+	olRev := listFlow[1].(*ElemDiv)
+	if r0 := olRev.ElementChildren()[0].(*ElemDiv).ElementChildren()[0].(*PDFTextNode).Text; r0 != "3. " {
+		t.Fatalf("ol[reversed] item 0 marker = %q, want '3. '", r0)
+	}
+	if r2 := olRev.ElementChildren()[2].(*ElemDiv).ElementChildren()[0].(*PDFTextNode).Text; r2 != "1. " {
+		t.Fatalf("ol[reversed] item 2 marker = %q, want '1. '", r2)
+	}
+
+	inlineP := listFlow[2].(*ElemDiv).ElementChildren()
+	if len(inlineP) != 4 ||
+		inlineP[0].(*PDFTextNode).Style.TextDecoration != "line-through" ||
+		inlineP[1].(*PDFTextNode).Style.TextDecoration != "line-through" ||
+		inlineP[2].(*PDFTextNode).Style.TextDecoration != "underline" ||
+		inlineP[3].(*PDFTextNode).Style.FontFace != "Courier" {
+		t.Fatalf("unexpected s/del/ins/code styles: %+v", inlineP)
+	}
+
+	tblCell := listFlow[3].(*ElemTable).ElementChildren()[0].(*ElemTbody).ElementChildren()[0].(*ElemTr).ElementChildren()[0].(*ElemTd)
+	if gotListText := tblCell.ElementChildren()[0].(*PDFTextNode).Text; gotListText != "• Prefix Bold suffix" {
+		t.Fatalf("mixed inline table list item truncated: got %q, want %q", gotListText, "• Prefix Bold suffix")
+	}
 }

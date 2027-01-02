@@ -6,6 +6,7 @@ import (
 	"errors"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"unicode"
 
@@ -82,15 +83,21 @@ func staticString(pass *analysis.Pass, expression ast.Expr) (string, bool) {
 		return constant.StringVal(value), true
 	}
 	binary, ok := expression.(*ast.BinaryExpr)
-	if !ok {
+	if !ok || binary.Op != token.ADD {
 		return "", false
 	}
 	left, leftKnown := staticString(pass, binary.X)
 	right, rightKnown := staticString(pass, binary.Y)
-	if !leftKnown && !rightKnown {
-		return "", false
+	if leftKnown && rightKnown {
+		return left + right, true
 	}
-	return left + right, true
+	if leftKnown && hasWrappingVerb(left) {
+		return left, true
+	}
+	if rightKnown && hasWrappingVerb(right) {
+		return right, true
+	}
+	return "", false
 }
 
 func hasWrappingVerb(format string) bool {

@@ -1,7 +1,6 @@
 package svgpdf
 
 import (
-	"cmp"
 	"math"
 	"slices"
 	"strings"
@@ -89,25 +88,33 @@ func buildColorStops(stops []GradientStop, currentColor Color) []gofpdf.ColorSto
 	if len(stops) == 0 {
 		return nil
 	}
-	sorted := slices.Clone(stops)
-	slices.SortStableFunc(sorted, func(a, b GradientStop) int {
-		return cmp.Compare(a.Offset, b.Offset)
-	})
-	out := make([]gofpdf.ColorStop, 0, len(sorted)+2)
-	if sorted[0].Offset > 0 {
-		first := resolveStopColor(sorted[0], currentColor)
+	// Per SVG 1.1 §13.2.4, gradient stops are not reordered; instead each stop's
+	// offset is clamped upward to be >= all preceding stop offsets, preserving
+	// hard-edge color transitions.
+	clamped := slices.Clone(stops)
+	maxOffset := 0.0
+	for i := range clamped {
+		if clamped[i].Offset < maxOffset {
+			clamped[i].Offset = maxOffset
+		} else {
+			maxOffset = clamped[i].Offset
+		}
+	}
+	out := make([]gofpdf.ColorStop, 0, len(clamped)+2)
+	if clamped[0].Offset > 0 {
+		first := resolveStopColor(clamped[0], currentColor)
 		out = append(out, gofpdf.ColorStop{Position: 0, R: int(first.R), G: int(first.G), B: int(first.B)})
 	}
-	for _, s := range sorted {
+	for _, s := range clamped {
 		col := resolveStopColor(s, currentColor)
 		out = append(out, gofpdf.ColorStop{Position: s.Offset, R: int(col.R), G: int(col.G), B: int(col.B)})
 	}
-	if sorted[len(sorted)-1].Offset < 1 {
-		last := resolveStopColor(sorted[len(sorted)-1], currentColor)
+	if clamped[len(clamped)-1].Offset < 1 {
+		last := resolveStopColor(clamped[len(clamped)-1], currentColor)
 		out = append(out, gofpdf.ColorStop{Position: 1, R: int(last.R), G: int(last.G), B: int(last.B)})
 	}
 	if len(out) == 1 {
-		out = append(out, gofpdf.ColorStop{Position: 1, R: out[0].R, G: out[0].G, B: out[0].B})
+		out = append(out, gofpdf.ColorStop{Position: 1, R: out[0].R, G: out[0].R, B: out[0].B})
 	}
 	return out
 }

@@ -221,11 +221,8 @@ linters:
           msg: "Return an error instead of panicking in production code"
 
     gomoddirectives:
-      # Local sibling checkout developed alongside csspdf
-      replace-local: true
-      replace-allow-list:
-        - github.com/otuschhoff/gofpdf
-      exclude-forbidden: false
+      replace-local: false
+      exclude-forbidden: true
 
     depguard:
       rules:

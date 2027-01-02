@@ -19,7 +19,7 @@ func htmlBuildTable(node *html.Node, options ParseOptions) (*ElemTable, error) {
 		switch child.Data {
 		case "caption":
 			if _, hasTitle := table.Attribute("title"); !hasTitle {
-				if caption := tmpl.CollectText(child); caption != "" {
+				if caption := tmpl.CollectDeepText(child); caption != "" {
 					table.SetAttribute("title", caption)
 				}
 			}
@@ -185,10 +185,14 @@ func htmlBuildTableCellElem(node *html.Node, options ParseOptions) (PDFNode, boo
 func htmlBuildTableList(node *html.Node, ordered bool, options ParseOptions) (*PDFTextNode, bool, error) {
 	items := make([]string, 0)
 	var itemStyle *PDFTextStyle
-	itemIdx := 0
+	nextOrd, step := resolveOrderedListCounter(node, countListItems(node))
 	for _, child := range tmpl.ElemChildren(node) {
 		if child.Data != "li" {
 			continue
+		}
+		ord := 0
+		if ordered {
+			ord = nextListItemOrdinal(child, &nextOrd, step)
 		}
 		text, style, err := htmlListItem(child, options)
 		if err != nil {
@@ -197,13 +201,12 @@ func htmlBuildTableList(node *html.Node, ordered bool, options ParseOptions) (*P
 		if text == "" {
 			continue
 		}
-		itemIdx++
 		if itemStyle == nil {
 			itemStyle = style
 		}
 		prefix := "• "
 		if ordered {
-			prefix = strconv.Itoa(itemIdx) + ". "
+			prefix = strconv.Itoa(ord) + ". "
 		}
 		items = append(items, prefix+text)
 	}
@@ -214,20 +217,40 @@ func htmlBuildTableList(node *html.Node, ordered bool, options ParseOptions) (*P
 }
 
 func htmlListItem(node *html.Node, options ParseOptions) (string, *PDFTextStyle, error) {
-	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		if child.Type != html.ElementNode {
-			continue
-		}
-		span, supported, err := htmlBuildSemanticInline(child, nil, options)
-		if !supported {
-			continue
-		}
+	if singleElem := singleInlineListChild(node); singleElem != nil {
+		span, supported, err := htmlBuildSemanticInline(singleElem, nil, options)
 		if err != nil {
 			return "", nil, err
 		}
-		if span != nil {
+		if supported && span != nil && len(span.Children) == 0 {
 			return strings.TrimSpace(strings.TrimPrefix(span.Text, "- ")), span.Style, nil
 		}
 	}
-	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tmpl.CollectText(node)), "- ")), nil, nil
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode {
+			if _, supported, err := htmlBuildSemanticInline(child, nil, options); supported && err != nil {
+				return "", nil, err
+			}
+		}
+	}
+	return strings.TrimSpace(strings.TrimPrefix(tmpl.CollectDeepText(node), "- ")), nil, nil
+}
+
+func singleInlineListChild(node *html.Node) *html.Node {
+	var singleElem *html.Node
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.TextNode {
+			if strings.TrimSpace(child.Data) != "" {
+				return nil
+			}
+			continue
+		}
+		if child.Type == html.ElementNode {
+			if singleElem != nil {
+				return nil
+			}
+			singleElem = child
+		}
+	}
+	return singleElem
 }
