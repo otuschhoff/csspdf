@@ -8,12 +8,5 @@
 /bin/
 /output/
 
-# Temporary image optimization files
-Unterschrift*.jpg
-*.150dpi.*
-*.300dpi.*
+# Editor swap files
 .*.swp
-inv_builder.go
-/invoice-gen
-letter.pdf
-gen_inv

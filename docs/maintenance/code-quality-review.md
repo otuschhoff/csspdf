@@ -1,6 +1,6 @@
 # Code Quality Review and Remediation Plan
 
-Review date: 2026-09-08. Baseline commit: `ce1ff17` on `main`.
+Review date: 2026-09-08. Baseline: commit `docs: record phase 6 release readiness` on `main`.
 
 This review supersedes the 2026-09-07 assessment. That assessment's baseline
 commit no longer exists because repository history was rewritten to remove
