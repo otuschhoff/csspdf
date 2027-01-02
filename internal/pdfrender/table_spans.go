@@ -33,14 +33,6 @@ func eachTableCellPlacement(row *RowDef, colWidths []float64) iter.Seq[tableCell
 	}
 }
 
-func tableCellPlacements(row *RowDef, colWidths []float64) []tableCellPlacement {
-	placements := make([]tableCellPlacement, 0, len(row.Cells))
-	for placement := range eachTableCellPlacement(row, colWidths) {
-		placements = append(placements, placement)
-	}
-	return placements
-}
-
 func normalizedColspan(span int) int {
 	if span < 1 {
 		return 1

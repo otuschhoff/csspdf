@@ -48,15 +48,15 @@ func TestParseColorAndPaint(t *testing.T) {
 	}
 
 	for _, tc := range colorCases {
-		got, ok := parseColor(tc.raw)
+		got, ok := ParseColor(tc.raw)
 		if ok != tc.ok {
-			t.Fatalf("parseColor(%q) ok=%v, want %v", tc.raw, ok, tc.ok)
+			t.Fatalf("ParseColor(%q) ok=%v, want %v", tc.raw, ok, tc.ok)
 		}
 		if !ok {
 			continue
 		}
 		if got.R != tc.r || got.G != tc.g || got.B != tc.b || math.Abs(got.A-tc.a) > 0.01 {
-			t.Fatalf("parseColor(%q) = %+v, want RGB(%d,%d,%d) A=%.2f", tc.raw, got, tc.r, tc.g, tc.b, tc.a)
+			t.Fatalf("ParseColor(%q) = %+v, want RGB(%d,%d,%d) A=%.2f", tc.raw, got, tc.r, tc.g, tc.b, tc.a)
 		}
 	}
 
@@ -632,5 +632,71 @@ func TestSVGGradientSingleStopGreenAspectRatioValidationAndCP1252Text(t *testing
 	}
 	if utf8Buf.Len() == 0 {
 		t.Fatal("expected non-empty UTF-8 SVG PDF output")
+	}
+}
+
+func TestCSSColorHSLZeroAllocAndSVGPaintServerFallbacks(t *testing.T) {
+	hslCases := []struct {
+		raw     string
+		r, g, b uint8
+		a       float64
+	}{
+		{"hsl(0, 100%, 50%)", 255, 0, 0, 1},
+		{"hsl(120deg, 100%, 50%)", 0, 255, 0, 1},
+		{"hsl(240 100% 50% / 50%)", 0, 0, 255, 0.5},
+		{"hsla(-120, 100%, 50%, 0.25)", 0, 0, 255, 0.25},
+		{"hsl(0.5turn 100% 50%)", 0, 255, 255, 1},
+		{"hsl(200grad 100% 50%)", 0, 255, 255, 1},
+		{"hsl(0, 0%, 100%)", 255, 255, 255, 1},
+		{"hsl(0, 0%, 0%)", 0, 0, 0, 1},
+	}
+	for _, tc := range hslCases {
+		got, ok := ParseColor(tc.raw)
+		if !ok || got.R != tc.r || got.G != tc.g || got.B != tc.b || math.Abs(got.A-tc.a) > 1e-6 {
+			t.Errorf("ParseColor(%q) = (%+v, %v), want (%d,%d,%d,%v, true)", tc.raw, got, ok, tc.r, tc.g, tc.b, tc.a)
+		}
+	}
+	for _, invalid := range []string{"hsl(10, 50, 50%)", "hsl(10, 50%, 50%) extra", "rgb(10, 20)", "rgba(1,2,3,4,5)"} {
+		if _, ok := ParseColor(invalid); ok {
+			t.Errorf("ParseColor(%q) unexpectedly succeeded", invalid)
+		}
+	}
+
+	allocs := testing.AllocsPerRun(100, func() {
+		if _, ok := ParseColor("hsl(210deg 80% 50% / 75%)"); !ok {
+			t.Fatal("hsl ParseColor failed")
+		}
+		if _, ok := ParseColor("rgba(10, 20, 30, 0.5)"); !ok {
+			t.Fatal("rgba ParseColor failed")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("ParseColor(hsl/rgba) heap allocs = %v, want 0", allocs)
+	}
+
+	// SVG 1.1 §11.2 <funciri> [ none | currentColor | <color> ] fallback paints.
+	if _, ok := parsePaint("url(#missing) invalid-token"); ok {
+		t.Fatal("expected invalid <funciri> fallback token to be rejected")
+	}
+	fallbackSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 20" color="#ff00ff">
+  <rect x="0" y="0" width="20" height="20" fill="url(#missing) #00ff00" stroke="url(#missing) #0000ff" stroke-width="1"/>
+  <rect x="20" y="0" width="20" height="20" fill="url(#missing) currentColor"/>
+  <rect x="40" y="0" width="20" height="20" fill="url(#missing) none"/>
+</svg>`
+	doc, err := ParseString(fallbackSVG, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString(fallbackSVG) failed: %v", err)
+	}
+	pdf := newTestPDF()
+	if rErr := RenderToBox(t.Context(), pdf, doc, 0, 0, 60, 20, Options{}); rErr != nil {
+		t.Fatalf("RenderToBox(fallbackSVG) failed: %v", rErr)
+	}
+	var out bytes.Buffer
+	if oErr := pdf.Output(&out); oErr != nil {
+		t.Fatalf("pdf.Output failed: %v", oErr)
+	}
+	stream := out.String()
+	if !strings.Contains(stream, "0 1 0 rg") || !strings.Contains(stream, "0 0 1 RG") || !strings.Contains(stream, "1 0 1 rg") {
+		t.Fatalf("expected SVG 1.1 §11.2 fallback fill (#00ff00 & currentColor #ff00ff) and stroke (#0000ff) in stream:\n%s", stream)
 	}
 }

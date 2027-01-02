@@ -290,9 +290,10 @@ func TestCompiledAssetsImageCacheCoalescingEvictionAndFontPreload(t *testing.T) 
 	var wg sync.WaitGroup
 	errs := make([]error, 3)
 
+	logoKey := imageCacheKey{name: "logo.png", maxBytes: 1024, maxPixels: 1024}
 	// Worker 0 starts slow fetch.
 	wg.Go(func() {
-		_, errs[0] = cache.loadOrFetch(t.Context(), "logo.png", func() (pdfrender.ImageResource, error) {
+		_, errs[0] = cache.loadOrFetch(t.Context(), logoKey, func() (pdfrender.ImageResource, error) {
 			fetches.Add(1)
 			close(started)
 			<-release
@@ -303,13 +304,13 @@ func TestCompiledAssetsImageCacheCoalescingEvictionAndFontPreload(t *testing.T) 
 	<-started
 	// Worker 1 cancels its own context while waiting; Worker 2 stays active.
 	wg.Go(func() {
-		_, errs[1] = cache.loadOrFetch(cancelWaiterCtx, "logo.png", func() (pdfrender.ImageResource, error) {
+		_, errs[1] = cache.loadOrFetch(cancelWaiterCtx, logoKey, func() (pdfrender.ImageResource, error) {
 			fetches.Add(1)
 			return pdfrender.ImageResource{}, nil
 		})
 	})
 	wg.Go(func() {
-		_, errs[2] = cache.loadOrFetch(t.Context(), "logo.png", func() (pdfrender.ImageResource, error) {
+		_, errs[2] = cache.loadOrFetch(t.Context(), logoKey, func() (pdfrender.ImageResource, error) {
 			fetches.Add(1)
 			return pdfrender.ImageResource{}, nil
 		})
@@ -330,13 +331,13 @@ func TestCompiledAssetsImageCacheCoalescingEvictionAndFontPreload(t *testing.T) 
 		t.Fatalf("expected canceled waiter to get context.Canceled, got %v", errs[1])
 	}
 
-	// Verify FIFO eviction under byte/entry cap.
-	cache.put("b.png", pdfrender.ImageResource{Name: "b", Type: "PNG", Data: make([]byte, 40)})
-	cache.put("c.png", pdfrender.ImageResource{Name: "c", Type: "PNG", Data: make([]byte, 40)})
+	// Verify circular ring FIFO eviction under byte/entry cap.
+	cache.put(imageCacheKey{name: "b.png"}, pdfrender.ImageResource{Name: "b", Type: "PNG", Data: make([]byte, 40)})
+	cache.put(imageCacheKey{name: "c.png"}, pdfrender.ImageResource{Name: "c", Type: "PNG", Data: make([]byte, 40)})
 	if cache.len() != 2 {
 		t.Fatalf("expected cache len 2 after FIFO eviction, got %d", cache.len())
 	}
-	if _, ok := cache.get("logo.png"); ok {
+	if _, ok := cache.get(logoKey); ok {
 		t.Fatal("expected oldest FIFO entry 'logo.png' to be evicted")
 	}
 
@@ -405,5 +406,97 @@ func TestCompiledAssetsImageCacheCoalescingEvictionAndFontPreload(t *testing.T) 
 	}
 	if compiled.imageCache.len() != 1 {
 		t.Fatalf("expected CompiledAssets shared imageCache to hold 1 entry, got %d", compiled.imageCache.len())
+	}
+}
+
+func TestImageResourceCachePanicSafetyCircularRingAndTrimmedConfinedPath(t *testing.T) {
+	t.Parallel()
+
+	// 1. Panic inside fetchFn must wake concurrent waiters without deadlocking
+	// and clear the inflight map so a subsequent retry succeeds.
+	cache := newImageResourceCache(3, 100)
+	key := imageCacheKey{name: "panic.png", maxBytes: 512, maxPixels: 512}
+	panicStarted := make(chan struct{})
+	triggerPanic := make(chan struct{})
+	var wg sync.WaitGroup
+	var errLeader, errWaiter error
+
+	wg.Go(func() {
+		_, errLeader = cache.loadOrFetch(t.Context(), key, func() (pdfrender.ImageResource, error) {
+			close(panicStarted)
+			<-triggerPanic
+			panic("simulated decoder crash")
+		})
+	})
+	<-panicStarted
+	wg.Go(func() {
+		_, errWaiter = cache.loadOrFetch(t.Context(), key, func() (pdfrender.ImageResource, error) {
+			return pdfrender.ImageResource{}, nil
+		})
+	})
+	time.Sleep(10 * time.Millisecond)
+	close(triggerPanic)
+	wg.Wait()
+
+	if errLeader == nil || !strings.Contains(errLeader.Error(), "panic loading image resource") {
+		t.Fatalf("expected recovered panic error on leader, got %v", errLeader)
+	}
+	if errWaiter == nil || !strings.Contains(errWaiter.Error(), "panic loading image resource") {
+		t.Fatalf("expected recovered panic error on waiter, got %v", errWaiter)
+	}
+	// Verify error-typed panic also wraps via %w and inflight entry is cleared for retries.
+	sentinel := errors.New("boom-err")
+	if _, err := cache.loadOrFetch(t.Context(), key, func() (pdfrender.ImageResource, error) {
+		panic(sentinel)
+	}); !errors.Is(err, sentinel) {
+		t.Fatalf("expected wrapped panic error %v, got %v", sentinel, err)
+	}
+	goodRes, retryErr := cache.loadOrFetch(t.Context(), key, func() (pdfrender.ImageResource, error) {
+		return pdfrender.ImageResource{Name: "confined:panic.png", Type: "PNG", Data: make([]byte, 20)}, nil
+	})
+	if retryErr != nil || goodRes.Name != "confined:panic.png" {
+		t.Fatalf("retry after panic failed: res=%+v err=%v", goodRes, retryErr)
+	}
+
+	// 2. Circular ring wraparound zeroes evicted slots and enforces maxBytes on key updates.
+	for i := range 6 {
+		k := imageCacheKey{name: fmt.Sprintf("img-%d.png", i)}
+		cache.put(k, pdfrender.ImageResource{Name: k.name, Type: "PNG", Data: make([]byte, 30)})
+	}
+	if cache.len() != 3 || cache.usedBytes != 90 {
+		t.Fatalf("unexpected ring state after wraparound: len=%d usedBytes=%d", cache.len(), cache.usedBytes)
+	}
+	// Update img-5.png from 30 -> 60 bytes (total would be 120 > maxBytes=100, must evict oldest).
+	cache.put(imageCacheKey{name: "img-5.png"}, pdfrender.ImageResource{Name: "img-5.png", Type: "PNG", Data: make([]byte, 60)})
+	if cache.usedBytes > cache.maxBytes {
+		t.Fatalf("update exceeded maxBytes: used=%d max=%d", cache.usedBytes, cache.maxBytes)
+	}
+	for idx, slot := range cache.ring {
+		inRange := false
+		for step := range cache.count {
+			if idx == (cache.head+step)%cache.maxEntries {
+				inRange = true
+				break
+			}
+		}
+		if !inRange && slot != (imageCacheKey{}) {
+			t.Fatalf("evicted ring slot %d retained key %+v", idx, slot)
+		}
+	}
+
+	// 3. Whitespace-padded <img src=" logo.png "> resolves cleanly under ConfinedFileResolver.
+	root := t.TempDir()
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "logo.png"), pngBytes.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loader := boundedImageLoaderWithCache(t.Context(), &RenderInput{
+		ResourceResolver: ConfinedFileResolver{Root: root},
+	}, DefaultRenderLimits(), newImageResourceCache(4, 1<<20))
+	if _, err := loader("  logo.png  "); err != nil {
+		t.Fatalf("expected trimmed confined image lookup to succeed, got %v", err)
 	}
 }

@@ -92,7 +92,7 @@ func parseMarkerRef(raw string) string {
 
 func applyColorAndPaint(s *renderStyle, node *Node) {
 	if raw := node.prop("color"); raw != "" {
-		if c, ok := parseColor(raw); ok {
+		if c, ok := ParseColor(raw); ok {
 			s.color = c
 		}
 	}
@@ -209,6 +209,21 @@ func resolvePaintColor(p Paint, currentColor Color) (Color, bool) {
 	switch p.Kind {
 	case PaintColor:
 		return p.Color, true
+	case PaintCurrentColor:
+		return currentColor, true
+	case PaintURL:
+		return resolvePaintFallbackColor(p, currentColor)
+	case PaintUnset, PaintNone:
+		return Color{}, false
+	default:
+		return Color{}, false
+	}
+}
+
+func resolvePaintFallbackColor(p Paint, currentColor Color) (Color, bool) {
+	switch p.FallbackKind {
+	case PaintColor:
+		return p.FallbackColor, true
 	case PaintCurrentColor:
 		return currentColor, true
 	case PaintUnset, PaintNone, PaintURL:

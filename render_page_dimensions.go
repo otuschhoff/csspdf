@@ -8,18 +8,10 @@ import (
 	templateload "github.com/otuschhoff/csspdf/internal/templating"
 )
 
-func resolveEffectivePageSettingsFromCSS(input *RenderInput, cssText string) (*templateload.CSSBundle, templateload.PageSettings, templateload.PageSettings, error) {
+func resolveEffectivePageSettingsFromBundle(input *RenderInput, bundle *templateload.CSSBundle) (templateload.PageSettings, templateload.PageSettings, error) {
 	baseWidth, baseHeight, err := resolvePageDimensions(input)
 	if err != nil {
-		return nil, templateload.PageSettings{}, templateload.PageSettings{}, err
-	}
-	bundle, err := templateload.ParseCSSBundle(cssText)
-	if err != nil {
-		return nil, templateload.PageSettings{}, templateload.PageSettings{}, &DiagnosticError{
-			Code:  DiagnosticTemplate,
-			Stage: "preparation",
-			Err:   fmt.Errorf("failed to parse @page settings from template CSS: %w", err),
-		}
+		return templateload.PageSettings{}, templateload.PageSettings{}, err
 	}
 	defaults := templateload.PageSettings{
 		Width:   baseWidth,
@@ -28,7 +20,7 @@ func resolveEffectivePageSettingsFromCSS(input *RenderInput, cssText string) (*t
 	}
 	defaultPage, firstPage, err := bundle.PageSettings(defaults, templateload.ParseLengthValue)
 	if err != nil {
-		return nil, templateload.PageSettings{}, templateload.PageSettings{}, &DiagnosticError{
+		return templateload.PageSettings{}, templateload.PageSettings{}, &DiagnosticError{
 			Code:  DiagnosticTemplate,
 			Stage: "preparation",
 			Err:   fmt.Errorf("failed to parse @page settings from template CSS: %w", err),
@@ -36,7 +28,7 @@ func resolveEffectivePageSettingsFromCSS(input *RenderInput, cssText string) (*t
 	}
 	applyExplicitPageOverrides(&defaultPage, input, baseWidth, baseHeight)
 	applyExplicitPageOverrides(&firstPage, input, baseWidth, baseHeight)
-	return bundle, defaultPage, firstPage, nil
+	return defaultPage, firstPage, nil
 }
 
 func applyExplicitPageOverrides(page *templateload.PageSettings, input *RenderInput, baseWidth, baseHeight float64) {

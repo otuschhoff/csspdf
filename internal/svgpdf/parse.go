@@ -303,7 +303,7 @@ func parseGradientStop(node *Node) GradientStop {
 	if rawColor := node.prop("stop-color"); rawColor != "" {
 		if strings.EqualFold(rawColor, "currentcolor") {
 			stop.CurrentColor = true
-		} else if c, ok := parseColor(rawColor); ok {
+		} else if c, ok := ParseColor(rawColor); ok {
 			stop.Color = c
 		}
 	}

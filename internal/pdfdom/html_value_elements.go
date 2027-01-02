@@ -35,8 +35,8 @@ func htmlBuildCurrencyValue(node *html.Node) (*ElemCurrencyValue, error) {
 }
 
 func htmlBuildDateValue(node *html.Node) *ElemDateValue {
-	element := NewElemDateValue(tmpl.AttrVal(node, "value"))
-	copyValueElementAttributes(element, node, "value")
+	element := NewElemDateValue(htmlAttrValWithFallback(node, "value", "v"))
+	copyValueElementAttributes(element, node, "value", "v")
 	return element
 }
 

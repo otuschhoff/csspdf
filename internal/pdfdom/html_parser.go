@@ -89,11 +89,11 @@ func htmlBuildRootElement(node *html.Node, options ParseOptions) (PDFElementNode
 	var element PDFElementNode
 	var err error
 	switch node.Data {
-	case tagDiv, "header", "footer":
+	case tagDiv, "header", "footer", "section", "article", "main", "aside", "nav":
 		element, err = htmlBuildSectionDiv(node, options)
 	case "p":
 		element, err = htmlBuildParagraph(node, nil, options)
-	case "h1", "h2", "h3":
+	case "h1", "h2", "h3", "h4", "h5", "h6":
 		element, err = htmlBuildHeadingWithInherited(node, nil, options)
 	case "ul", "ol":
 		element, err = htmlBuildBlockList(node, nil, options)
@@ -205,11 +205,11 @@ func htmlBuildNestedBlock(node *html.Node, style *PDFTextStyle, options ParseOpt
 	var element PDFElementNode
 	var err error
 	switch node.Data {
-	case tagDiv, "header", "footer":
+	case tagDiv, "header", "footer", "section", "article", "main", "aside", "nav":
 		element, err = htmlBuildSectionDivWithInherited(node, style, options)
 	case "p":
 		element, err = htmlBuildParagraph(node, style, options)
-	case "h1", "h2", "h3":
+	case "h1", "h2", "h3", "h4", "h5", "h6":
 		element, err = htmlBuildHeadingWithInherited(node, style, options)
 	case "ul", "ol":
 		element, err = htmlBuildBlockList(node, style, options)
@@ -252,6 +252,18 @@ func htmlBuildHeadingWithInherited(n *html.Node, inherited *PDFTextStyle, option
 		heading = NewElemH2()
 	case "h3":
 		heading = NewElemH3()
+	case "h4":
+		h := NewElemH3()
+		h.style.FontSize = defaultH4FontSize
+		heading = h
+	case "h5":
+		h := NewElemH3()
+		h.style.FontSize = defaultH5FontSize
+		heading = h
+	case "h6":
+		h := NewElemH3()
+		h.style.FontSize = defaultH6FontSize
+		heading = h
 	default:
 		return nil, fmt.Errorf("unsupported heading element: <%s>", n.Data)
 	}

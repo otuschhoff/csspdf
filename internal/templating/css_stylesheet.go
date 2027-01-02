@@ -75,6 +75,15 @@ func (b *CSSBundle) CompileStylesheet() (*PreparedStylesheet, error) {
 	return prepareStylesheetFromAST(b.sheet)
 }
 
+// SupportDiagnostics inspects the already-parsed CSS AST for unsupported CSS
+// declarations without scanning or parsing cssText a second time.
+func (b *CSSBundle) SupportDiagnostics() []CSSSupportDiagnostic {
+	if b == nil || b.sheet == nil {
+		return nil
+	}
+	return analyzeSheetSupport(b.sheet)
+}
+
 // PrepareStylesheet compiles CSS selectors once for repeated fragment styling.
 func PrepareStylesheet(cssText string) (*PreparedStylesheet, error) {
 	if strings.TrimSpace(cssText) == "" {

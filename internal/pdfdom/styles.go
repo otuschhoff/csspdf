@@ -12,6 +12,9 @@ const (
 	defaultH1FontSize = 20
 	defaultH2FontSize = 16
 	defaultH3FontSize = 12
+	defaultH4FontSize = 10
+	defaultH5FontSize = 9
+	defaultH6FontSize = 8
 	defaultLineHeight = 1.2
 )
 

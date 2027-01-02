@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,7 +115,7 @@ func TestResolveTableLayout_AutoPrefersWiderDescriptionColumn(t *testing.T) {
 
 func TestTableCellPlacementsAdvanceAcrossColspan(t *testing.T) {
 	row := RowDef{Cells: []CellDef{{Text: "wide", Colspan: 2}, {Text: "last"}}}
-	placements := tableCellPlacements(&row, []float64{80, 120, 60})
+	placements := slices.Collect(eachTableCellPlacement(&row, []float64{80, 120, 60}))
 	if len(placements) != 2 {
 		t.Fatalf("placements = %d, want 2", len(placements))
 	}
@@ -144,7 +145,7 @@ func TestResolveTableLayoutAutoKeepsSpanPlacementsConsistent(t *testing.T) {
 	renderer := NewTableRenderer(pdf, nil)
 	table := &TableDef{Width: 300, TableLayout: "auto", Columns: []ColumnDef{{}, {}, {}}, Rows: []RowDef{{Cells: []CellDef{{Text: "wide spanning heading", Colspan: 2}, {Text: "last"}}}}}
 	layout := renderer.resolveTableLayout(table)
-	placements := tableCellPlacements(&table.Rows[0], layout.colWidths)
+	placements := slices.Collect(eachTableCellPlacement(&table.Rows[0], layout.colWidths))
 	if len(placements) != 2 || math.Abs(placements[1].offset-placements[0].width) > 0.001 {
 		t.Fatalf("inferred placements are inconsistent: %+v", placements)
 	}

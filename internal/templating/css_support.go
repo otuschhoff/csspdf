@@ -107,6 +107,13 @@ func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
 	if err != nil {
 		return nil, fmt.Errorf("css parse: %w", err)
 	}
+	return analyzeSheetSupport(sheet), nil
+}
+
+func analyzeSheetSupport(sheet *css.Stylesheet) []CSSSupportDiagnostic {
+	if sheet == nil {
+		return nil
+	}
 	var diagnostics []CSSSupportDiagnostic
 	for _, rule := range sheet.Rules {
 		if rule == nil {
@@ -118,7 +125,7 @@ func AnalyzeCSSSupport(cssText string) ([]CSSSupportDiagnostic, error) {
 		}
 		diagnostics = append(diagnostics, analyzeQualifiedRuleDeclarations(rule)...)
 	}
-	return diagnostics, nil
+	return diagnostics
 }
 
 func analyzeQualifiedRuleDeclarations(rule *css.Rule) []CSSSupportDiagnostic {

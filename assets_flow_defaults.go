@@ -17,21 +17,22 @@ func applyFlowDefaults(flow *Flow, htmlSources []string) error {
 	if flow == nil {
 		return errors.New("flow is nil")
 	}
-	names, err := extractDefinedTemplateNames(htmlSources)
-	if err != nil {
-		return fmt.Errorf("failed to inspect HTML templates for flow defaults: %w", err)
-	}
 	pageTemplate := strings.TrimSpace(flow.PageNumber.Template)
-	if pageTemplate == "" {
-		pageTemplate = defaultPageNumberTemplateName(names)
-		flow.PageNumber.Template = pageTemplate
+	if pageTemplate == "" || len(flow.MainFlow) == 0 {
+		names, err := extractDefinedTemplateNames(htmlSources)
+		if err != nil {
+			return fmt.Errorf("failed to inspect HTML templates for flow defaults: %w", err)
+		}
+		if pageTemplate == "" {
+			pageTemplate = defaultPageNumberTemplateName(names)
+			flow.PageNumber.Template = pageTemplate
+		}
+		if len(flow.MainFlow) == 0 {
+			flow.MainFlow = inferDefaultMainFlow(names, pageTemplate)
+		}
 	}
 	if flow.PageNumber.Transformer == "" {
 		flow.PageNumber.Transformer = defaultSectionTransformer
-	}
-
-	if len(flow.MainFlow) == 0 {
-		flow.MainFlow = inferDefaultMainFlow(names, pageTemplate)
 	}
 
 	if len(flow.MainFlow) == 0 {

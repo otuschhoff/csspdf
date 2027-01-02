@@ -758,3 +758,47 @@ li { margin-bottom: 3pt; }
 		t.Fatalf("table <ol> text = %q, want '1. Cell one\\n2. Cell two'", cellList.Text)
 	}
 }
+
+func TestHTML5SectioningElementsH4ToH6AndDateValueShortAttr(t *testing.T) {
+	htmlStr := `
+<main>
+  <section>
+    <article>
+      <nav><h4>H4 Title</h4><h5>H5 Title</h5><h6>H6 Title</h6></nav>
+      <aside><date-value v="2026-04-15" long="true"></date-value></aside>
+    </article>
+  </section>
+</main>`
+	elems, err := ParseHTMLDocFlow(htmlStr, "")
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlow(HTML5 sectioning + h4..h6) failed: %v", err)
+	}
+	if len(elems) != 1 {
+		t.Fatalf("expected 1 top-level <main> element, got %d", len(elems))
+	}
+	mainDiv := elems[0].(*ElemDiv)
+	sectionDiv := mainDiv.ElementChildren()[0].(*ElemDiv)
+	articleDiv := sectionDiv.ElementChildren()[0].(*ElemDiv)
+	navDiv := articleDiv.ElementChildren()[0].(*ElemDiv)
+	asideDiv := articleDiv.ElementChildren()[1].(*ElemDiv)
+
+	navChildren := navDiv.ElementChildren()
+	if len(navChildren) != 3 {
+		t.Fatalf("expected 3 headings (h4, h5, h6) inside <nav>, got %d", len(navChildren))
+	}
+	wantSizes := []float64{10, 9, 8}
+	for idx, wantSz := range wantSizes {
+		h := navChildren[idx].(*ElemH3)
+		if h.ElementStyle().FontSize != wantSz || h.ElementStyle().FontStyle != "B" {
+			t.Errorf("h%d style = %+v, want FontSize=%v FontStyle=B", idx+4, h.ElementStyle(), wantSz)
+		}
+	}
+
+	dv, ok := asideDiv.ElementChildren()[0].(*ElemDateValue)
+	if !ok || dv.Value != "2026-04-15" {
+		t.Fatalf("expected <date-value v='2026-04-15'>, got %#v", asideDiv.ElementChildren())
+	}
+	if _, leakedV := dv.Attribute("v"); leakedV {
+		t.Fatal("expected 'v' attribute to be excluded from copied ElemDateValue attributes")
+	}
+}

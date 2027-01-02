@@ -66,7 +66,7 @@ func CompileAssetsContext(ctx context.Context, input RenderInput) (*CompiledAsse
 func compileAssetsInternal(ctx context.Context, input *RenderInput, limits RenderLimits) (*CompiledAssets, error) {
 	warnf := warningFunc(input)
 	builder := &artifactBuilder{input: *input, limits: limits, warnf: warnf}
-	assets, err := builder.prepareAssets(ctx)
+	assets, cssBundle, err := builder.prepareAssets(ctx)
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}
@@ -74,7 +74,7 @@ func compileAssetsInternal(ctx context.Context, input *RenderInput, limits Rende
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}
-	cssBundle, defaultPage, firstPage, err := resolveEffectivePageSettingsFromCSS(input, assets.CSS)
+	defaultPage, firstPage, err := resolveEffectivePageSettingsFromBundle(input, cssBundle)
 	if err != nil {
 		return nil, diagnostic(diagnosticCode(err, DiagnosticInvalidInput), "preparation", err)
 	}

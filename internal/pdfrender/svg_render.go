@@ -130,14 +130,29 @@ func (c *SVGDocCache) loadOrParse(raw string, limits svgpdf.Limits, parseFn func
 	c.inflight[key] = call
 	c.inflightMu.Unlock()
 
-	call.doc, call.err = parseFn()
-	if call.err == nil && call.doc != nil {
-		c.putWithLimits(raw, limits, call.doc)
-	}
-	c.inflightMu.Lock()
-	delete(c.inflight, key)
-	close(call.done)
-	c.inflightMu.Unlock()
+	return c.executeInflightParse(key, limits, call, parseFn)
+}
+
+func (c *SVGDocCache) executeInflightParse(key svgDocCacheKey, limits svgpdf.Limits, call *svgInflightParse, parseFn func() (*svgpdf.Document, error)) (*svgpdf.Document, error) {
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if panicErr, ok := r.(error); ok {
+					call.err = fmt.Errorf("panic parsing inline svg: %w", panicErr)
+				} else {
+					call.err = fmt.Errorf("panic parsing inline svg: %v", r)
+				}
+			}
+			c.inflightMu.Lock()
+			delete(c.inflight, key)
+			close(call.done)
+			c.inflightMu.Unlock()
+		}()
+		call.doc, call.err = parseFn()
+		if call.err == nil && call.doc != nil {
+			c.putWithLimits(key.raw, limits, call.doc)
+		}
+	}()
 	return call.doc, call.err
 }
 

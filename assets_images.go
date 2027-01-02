@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -23,7 +24,20 @@ const (
 	defaultImageCacheMaxEntries = 64
 	defaultImageCacheMaxBytes   = 32 << 20
 	maxSingleCachedImageBytes   = defaultImageCacheMaxBytes / 4
+	confinedCandidateCount      = 3
+
+	pngSignature    = "\x89PNG\r\n\x1a\n"
+	jpegSignature   = "\xff\xd8\xff"
+	gif87aSignature = "GIF87a"
+	gif89aSignature = "GIF89a"
 )
+
+type imageCacheKey struct {
+	base      string
+	name      string
+	maxBytes  int64
+	maxPixels int64
+}
 
 type inflightImageLoad struct {
 	done chan struct{}
@@ -31,18 +45,21 @@ type inflightImageLoad struct {
 	err  error
 }
 
-// imageResourceCache is a bounded, concurrency-safe FIFO cache of immutable
-// decoded ImageResource entries shared across CompiledAssets renders. Concurrent
-// cold loads for the same key coalesce into a single disk read and header decode.
+// imageResourceCache is a bounded, concurrency-safe circular FIFO cache of
+// immutable decoded ImageResource entries shared across CompiledAssets renders.
+// Concurrent cold loads for the same key coalesce into a single disk read and
+// header decode with panic-safe inflight cleanup.
 type imageResourceCache struct {
 	mu         sync.RWMutex
 	maxEntries int
 	maxBytes   int64
 	usedBytes  int64
-	entries    map[string]pdfrender.ImageResource
-	ring       []string
+	entries    map[imageCacheKey]pdfrender.ImageResource
+	ring       []imageCacheKey
+	head       int
+	count      int
 	inflightMu sync.Mutex
-	inflight   map[string]*inflightImageLoad
+	inflight   map[imageCacheKey]*inflightImageLoad
 }
 
 func newImageResourceCache(maxEntries int, maxBytes int64) *imageResourceCache {
@@ -55,8 +72,9 @@ func newImageResourceCache(maxEntries int, maxBytes int64) *imageResourceCache {
 	return &imageResourceCache{
 		maxEntries: maxEntries,
 		maxBytes:   maxBytes,
-		entries:    make(map[string]pdfrender.ImageResource),
-		inflight:   make(map[string]*inflightImageLoad),
+		entries:    make(map[imageCacheKey]pdfrender.ImageResource),
+		ring:       make([]imageCacheKey, maxEntries),
+		inflight:   make(map[imageCacheKey]*inflightImageLoad),
 	}
 }
 
@@ -69,7 +87,7 @@ func newImageResourceCacheForResolver(resolver ResourceResolver) *imageResourceC
 	}
 }
 
-func (c *imageResourceCache) get(key string) (pdfrender.ImageResource, bool) {
+func (c *imageResourceCache) get(key imageCacheKey) (pdfrender.ImageResource, bool) {
 	if c == nil {
 		return pdfrender.ImageResource{}, false
 	}
@@ -79,7 +97,18 @@ func (c *imageResourceCache) get(key string) (pdfrender.ImageResource, bool) {
 	return res, ok
 }
 
-func (c *imageResourceCache) put(key string, res pdfrender.ImageResource) {
+func (c *imageResourceCache) evictOldestLocked() {
+	victim := c.ring[c.head]
+	c.ring[c.head] = imageCacheKey{}
+	c.head = (c.head + 1) % c.maxEntries
+	c.count--
+	if old, ok := c.entries[victim]; ok {
+		c.usedBytes -= int64(len(old.Data))
+		delete(c.entries, victim)
+	}
+}
+
+func (c *imageResourceCache) put(key imageCacheKey, res pdfrender.ImageResource) {
 	size := int64(len(res.Data))
 	if c == nil || size <= 0 || size > maxSingleCachedImageBytes || size > c.maxBytes {
 		return
@@ -87,24 +116,27 @@ func (c *imageResourceCache) put(key string, res pdfrender.ImageResource) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if prev, exists := c.entries[key]; exists {
-		c.usedBytes += size - int64(len(prev.Data))
-		c.entries[key] = res
-		return
-	}
-	for len(c.ring) > 0 && (len(c.ring) >= c.maxEntries || c.usedBytes+size > c.maxBytes) {
-		victim := c.ring[0]
-		c.ring = c.ring[1:]
-		if old, ok := c.entries[victim]; ok {
-			c.usedBytes -= int64(len(old.Data))
-			delete(c.entries, victim)
+		c.usedBytes -= int64(len(prev.Data))
+		for c.count > 0 && c.usedBytes+size > c.maxBytes {
+			c.evictOldestLocked()
+		}
+		if _, stillPresent := c.entries[key]; stillPresent {
+			c.entries[key] = res
+			c.usedBytes += size
+			return
 		}
 	}
+	for c.count > 0 && (c.count >= c.maxEntries || c.usedBytes+size > c.maxBytes) {
+		c.evictOldestLocked()
+	}
+	tail := (c.head + c.count) % c.maxEntries
+	c.ring[tail] = key
+	c.count++
 	c.entries[key] = res
-	c.ring = append(c.ring, key)
 	c.usedBytes += size
 }
 
-func (c *imageResourceCache) loadOrFetch(ctx context.Context, key string, fetchFn func() (pdfrender.ImageResource, error)) (pdfrender.ImageResource, error) {
+func (c *imageResourceCache) loadOrFetch(ctx context.Context, key imageCacheKey, fetchFn func() (pdfrender.ImageResource, error)) (pdfrender.ImageResource, error) {
 	if c == nil {
 		return fetchFn()
 	}
@@ -113,7 +145,7 @@ func (c *imageResourceCache) loadOrFetch(ctx context.Context, key string, fetchF
 	}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
-			return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", key, err)
+			return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", key.name, err)
 		}
 	}
 	c.inflightMu.Lock()
@@ -123,29 +155,48 @@ func (c *imageResourceCache) loadOrFetch(ctx context.Context, key string, fetchF
 	}
 	if call, busy := c.inflight[key]; busy {
 		c.inflightMu.Unlock()
-		if ctx != nil {
-			select {
-			case <-call.done:
-			case <-ctx.Done():
-				return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", key, ctx.Err())
-			}
-		} else {
-			<-call.done
-		}
-		return call.res, call.err
+		return waitInflightImageLoad(ctx, key.name, call)
 	}
 	call := &inflightImageLoad{done: make(chan struct{})}
 	c.inflight[key] = call
 	c.inflightMu.Unlock()
 
-	call.res, call.err = fetchFn()
-	if call.err == nil {
-		c.put(key, call.res)
+	return c.executeInflightImageLoad(key, call, fetchFn)
+}
+
+func waitInflightImageLoad(ctx context.Context, name string, call *inflightImageLoad) (pdfrender.ImageResource, error) {
+	if ctx != nil {
+		select {
+		case <-call.done:
+		case <-ctx.Done():
+			return pdfrender.ImageResource{}, fmt.Errorf("load image resource %q: %w", name, ctx.Err())
+		}
+	} else {
+		<-call.done
 	}
-	c.inflightMu.Lock()
-	delete(c.inflight, key)
-	close(call.done)
-	c.inflightMu.Unlock()
+	return call.res, call.err
+}
+
+func (c *imageResourceCache) executeInflightImageLoad(key imageCacheKey, call *inflightImageLoad, fetchFn func() (pdfrender.ImageResource, error)) (pdfrender.ImageResource, error) {
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if panicErr, ok := r.(error); ok {
+					call.err = fmt.Errorf("panic loading image resource %q: %w", key.name, panicErr)
+				} else {
+					call.err = fmt.Errorf("panic loading image resource %q: %v", key.name, r)
+				}
+			}
+			c.inflightMu.Lock()
+			delete(c.inflight, key)
+			close(call.done)
+			c.inflightMu.Unlock()
+		}()
+		call.res, call.err = fetchFn()
+		if call.err == nil {
+			c.put(key, call.res)
+		}
+	}()
 	return call.res, call.err
 }
 
@@ -180,14 +231,24 @@ func boundedImageLoaderWithCache(ctx context.Context, input *RenderInput, limits
 		if cached, ok := memo[key]; ok {
 			return cached, nil
 		}
-		res, err := shared.loadOrFetch(ctx, key, func() (pdfrender.ImageResource, error) {
+		cacheKey := imageCacheKey{
+			base:      base,
+			name:      key,
+			maxBytes:  limits.ImageBytes,
+			maxPixels: limits.ImagePixels,
+		}
+		res, err := shared.loadOrFetch(ctx, cacheKey, func() (pdfrender.ImageResource, error) {
 			fetchCtx := ctx
 			if shared != nil && ctx != nil {
 				fetchCtx = context.WithoutCancel(ctx)
 			}
 			if resolver != nil {
-				candidates := []string{name, filepath.Join(base, "images", name), filepath.Join(base, "images", filepath.Base(name))}
-				return loadConfinedImageCandidates(fetchCtx, resolver, limits, name, candidates)
+				candidates := [confinedCandidateCount]string{
+					key,
+					filepath.Join(base, "images", key),
+					filepath.Join(base, "images", filepath.Base(key)),
+				}
+				return loadConfinedImageCandidates(fetchCtx, resolver, limits, key, candidates[:])
 			}
 			return loadTrustedBoundedImage(fetchCtx, key, searchDirs, limits)
 		})
@@ -213,13 +274,17 @@ func loadTrustedBoundedImage(ctx context.Context, name string, searchDirs []stri
 
 func loadConfinedImageCandidates(ctx context.Context, resolver ResourceResolver, limits RenderLimits, name string, candidates []string) (pdfrender.ImageResource, error) {
 	var lastErr error
-	seen := make(map[string]struct{}, len(candidates))
+	var tried [confinedCandidateCount]string
+	triedCount := 0
 	for _, candidate := range candidates {
 		cleaned := filepath.Clean(candidate)
-		if _, dup := seen[cleaned]; dup {
+		if slices.Contains(tried[:triedCount], cleaned) {
 			continue
 		}
-		seen[cleaned] = struct{}{}
+		if triedCount < len(tried) {
+			tried[triedCount] = cleaned
+			triedCount++
+		}
 		data, err := resolver.ReadFile(ctx, candidate, limits.ImageBytes)
 		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
@@ -229,6 +294,9 @@ func loadConfinedImageCandidates(ctx context.Context, resolver ResourceResolver,
 			continue
 		}
 		return decodeConfinedImage(candidate, data, limits.ImagePixels)
+	}
+	if lastErr == nil {
+		lastErr = os.ErrNotExist
 	}
 	return pdfrender.ImageResource{}, fmt.Errorf("image resource %q is unavailable: %w", name, lastErr)
 }
@@ -253,11 +321,11 @@ func decodeConfinedImage(candidate string, data []byte, maxPixels int64) (pdfren
 func supportedImageType(data []byte) (string, int, int, int64, bool) {
 	var imageType string
 	switch {
-	case len(data) >= 8 && bytes.Equal(data[:8], []byte("\x89PNG\r\n\x1a\n")):
+	case len(data) >= len(pngSignature) && string(data[:len(pngSignature)]) == pngSignature:
 		imageType = "PNG"
-	case len(data) >= 3 && bytes.Equal(data[:3], []byte{0xff, 0xd8, 0xff}):
+	case len(data) >= len(jpegSignature) && string(data[:len(jpegSignature)]) == jpegSignature:
 		imageType = "JPG"
-	case len(data) >= 6 && (bytes.Equal(data[:6], []byte("GIF87a")) || bytes.Equal(data[:6], []byte("GIF89a"))):
+	case len(data) >= len(gif87aSignature) && (string(data[:len(gif87aSignature)]) == gif87aSignature || string(data[:len(gif89aSignature)]) == gif89aSignature):
 		imageType = "GIF"
 	default:
 		return "", 0, 0, 0, false

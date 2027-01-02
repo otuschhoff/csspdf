@@ -143,11 +143,14 @@ const (
 	PaintURL
 )
 
-// Paint represents an SVG fill or stroke value.
+// Paint represents an SVG fill or stroke value, including an optional SVG 1.1
+// §11.2 fallback paint when Kind == PaintURL.
 type Paint struct {
-	Kind  PaintKind
-	Color Color
-	RefID string
+	Kind          PaintKind
+	Color         Color
+	RefID         string
+	FallbackKind  PaintKind
+	FallbackColor Color
 }
 
 // ViewBox represents an SVG viewBox="minX minY width height".

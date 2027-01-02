@@ -360,14 +360,8 @@ func (r *renderer) paintShape(segs []pathSegment, style *renderStyle, depth int)
 		hasStroke = false
 	}
 
-	if style.fill.Kind == PaintURL {
-		if err := r.fillWithURL(segs, style.fill.RefID, style, depth); err != nil {
-			return err
-		}
-		if hasStroke {
-			r.strokeOnly(segs, strokeCol, strokeAlpha, style)
-		}
-		return nil
+	if painted, err := r.paintURLFillIfResolved(segs, style, hasStroke, strokeCol, strokeAlpha, depth); err != nil || painted {
+		return err
 	}
 	if hasSolidFill && hasStroke && math.Abs(fillAlpha-strokeAlpha) < alphaMatchEpsilon {
 		r.fillAndStroke(segs, fillCol, strokeCol, fillAlpha, style)
@@ -382,15 +376,29 @@ func (r *renderer) paintShape(segs []pathSegment, style *renderStyle, depth int)
 	return nil
 }
 
-func (r *renderer) fillWithURL(segs []pathSegment, refID string, style *renderStyle, depth int) error {
-	if _, ok := r.doc.Gradients[refID]; ok {
+func (r *renderer) paintURLFillIfResolved(segs []pathSegment, style *renderStyle, hasStroke bool, strokeCol Color, strokeAlpha float64, depth int) (bool, error) {
+	if style.fill.Kind != PaintURL {
+		return false, nil
+	}
+	painted, err := r.fillWithURL(segs, style.fill.RefID, style, depth)
+	if err != nil || !painted {
+		return false, err
+	}
+	if hasStroke {
+		r.strokeOnly(segs, strokeCol, strokeAlpha, style)
+	}
+	return true, nil
+}
+
+func (r *renderer) fillWithURL(segs []pathSegment, refID string, style *renderStyle, depth int) (bool, error) {
+	if grad, ok := r.doc.resolveGradient(refID); ok && len(grad.Stops) > 0 {
 		r.fillWithGradient(segs, refID, style)
-		return nil
+		return true, nil
 	}
-	if _, ok := r.doc.Patterns[refID]; ok {
-		return r.fillWithPattern(segs, refID, style, depth)
+	if pat, ok := r.doc.resolvePattern(refID); ok && len(pat.Children) > 0 {
+		return true, r.fillWithPattern(segs, refID, style, depth)
 	}
-	return nil
+	return false, nil
 }
 
 func resolveEffectivePaint(p Paint, currentColor Color, opacity, paintOpacity float64) (Color, float64, bool) {

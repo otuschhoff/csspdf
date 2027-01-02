@@ -269,4 +269,45 @@ func TestSVGDocCacheFIFOEvictionAndConcurrentSingleflightCoalescing(t *testing.T
 	if _, ok := coalesceCache.Get(s2); ok {
 		t.Fatal("failed parse must not populate SVGDocCache")
 	}
+
+	// 4. Panic inside parseFn recovers cleanly, wakes concurrent waiters, and does not poison the key.
+	panicStarted := make(chan struct{})
+	releasePanic := make(chan struct{})
+	var pWG sync.WaitGroup
+	var pErr0, pErr1 error
+	pWG.Go(func() {
+		_, pErr0 = coalesceCache.loadOrParse(s3, svgpdf.Limits{}, func() (*svgpdf.Document, error) {
+			close(panicStarted)
+			<-releasePanic
+			panic(sentinel)
+		})
+	})
+	<-panicStarted
+	waiterReady := make(chan struct{})
+	pWG.Go(func() {
+		close(waiterReady)
+		_, pErr1 = coalesceCache.loadOrParse(s3, svgpdf.Limits{}, func() (*svgpdf.Document, error) {
+			return d3, nil
+		})
+	})
+	<-waiterReady
+	for {
+		coalesceCache.inflightMu.Lock()
+		_, inMap := coalesceCache.inflight[makeSVGDocCacheKey(s3, svgpdf.Limits{})]
+		coalesceCache.inflightMu.Unlock()
+		if inMap {
+			break
+		}
+	}
+	close(releasePanic)
+	pWG.Wait()
+	if !errors.Is(pErr0, sentinel) || !errors.Is(pErr1, sentinel) {
+		t.Fatalf("expected wrapped panic sentinel on both callers, got (%v, %v)", pErr0, pErr1)
+	}
+	recoveredDoc, recErr := coalesceCache.loadOrParse(s3, svgpdf.Limits{}, func() (*svgpdf.Document, error) {
+		return d3, nil
+	})
+	if recErr != nil || recoveredDoc != d3 {
+		t.Fatalf("retry after SVG parse panic failed: doc=%p err=%v", recoveredDoc, recErr)
+	}
 }

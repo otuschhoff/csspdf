@@ -29,7 +29,7 @@ type artifactBuilder struct {
 
 func buildArtifactContext(ctx context.Context, input *RenderInput, limits RenderLimits) (*renderArtifact, error) {
 	builder := &artifactBuilder{input: *input, limits: limits, warnf: warningFunc(input)}
-	assets, err := builder.prepareAssets(ctx)
+	assets, cssBundle, err := builder.prepareAssets(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func buildArtifactContext(ctx context.Context, input *RenderInput, limits Render
 	if err != nil {
 		return nil, err
 	}
-	layout, cssBundle, err := builder.prepareLayout(ctx, assets, fonts)
+	layout, err := builder.prepareLayout(ctx, cssBundle, fonts)
 	if err != nil {
 		return nil, err
 	}
@@ -48,43 +48,63 @@ func buildArtifactContext(ctx context.Context, input *RenderInput, limits Render
 	return builder.renderArtifact(ctx, layout, assets, cssBundle, sourceData)
 }
 
-func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, error) {
+func (b *artifactBuilder) prepareAssets(ctx context.Context) (Assets, *templateload.CSSBundle, error) {
 	assets, err := resolveRenderAssetsContext(ctx, &b.input, b.limits)
 	if err != nil {
-		return Assets{}, err
+		return Assets{}, nil, err
 	}
 	if err = validateCombinedSourceBudgets(assets, b.limits.SourceBytes); err != nil {
-		return Assets{}, err
+		return Assets{}, nil, err
 	}
 	effectiveHTML, err := effectiveTemplateHTML(assets)
 	if err != nil {
-		return Assets{}, err
+		return Assets{}, nil, err
 	}
 	effectiveCSS, err := effectiveTemplateCSS(assets)
 	if err != nil {
-		return Assets{}, err
+		return Assets{}, nil, err
 	}
-	if err := validateSourceSize("template HTML source bytes", effectiveHTML, b.limits.SourceBytes); err != nil {
-		return Assets{}, err
+	if err = validateSourceSize("template HTML source bytes", effectiveHTML, b.limits.SourceBytes); err != nil {
+		return Assets{}, nil, err
 	}
-	if err := validateSourceSize("template CSS source bytes", effectiveCSS, b.limits.SourceBytes); err != nil {
-		return Assets{}, err
+	if err = validateSourceSize("template CSS source bytes", effectiveCSS, b.limits.SourceBytes); err != nil {
+		return Assets{}, nil, err
 	}
 	b.warnResolvedCSS(ctx, assets)
-	if err := b.warnUnsupportedCSS(ctx, assets); err != nil {
-		return Assets{}, err
+	cssBundle, err := b.analyzeAndParseCSS(ctx, assets, effectiveCSS)
+	if err != nil {
+		return Assets{}, nil, err
 	}
 	assets.CSS = effectiveCSS
-	return assets, nil
+	return assets, cssBundle, nil
 }
 
-func (b *artifactBuilder) warnUnsupportedCSS(ctx context.Context, assets Assets) error {
+func (b *artifactBuilder) analyzeAndParseCSS(ctx context.Context, assets Assets, effectiveCSS string) (*templateload.CSSBundle, error) {
+	if len(assets.CSSLayers) == 0 {
+		bundle, err := templateload.ParseCSSBundle(effectiveCSS)
+		if err != nil {
+			return nil, &DiagnosticError{Code: DiagnosticTemplate, Stage: "css-analysis", Layer: "legacy", Err: fmt.Errorf("analyze CSS support: %w", err)}
+		}
+		b.emitCSSSupportDiagnostics(ctx, bundle.SupportDiagnostics(), "legacy")
+		return bundle, nil
+	}
 	for _, layer := range assets.CSSLayers {
 		if err := b.warnUnsupportedCSSSource(ctx, layer.CSS, layer.Name); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return b.warnUnsupportedCSSSource(ctx, assets.CSS, "legacy")
+	if err := b.warnUnsupportedCSSSource(ctx, assets.CSS, "legacy"); err != nil {
+		return nil, err
+	}
+	bundle, err := templateload.ParseCSSBundle(effectiveCSS)
+	if err != nil {
+		return nil, &DiagnosticError{
+			Code:  DiagnosticTemplate,
+			Stage: "preparation",
+			Err:   fmt.Errorf("failed to parse @page settings from template CSS: %w", err),
+		}
+	}
+	return bundle, nil
 }
 
 func (b *artifactBuilder) warnUnsupportedCSSSource(ctx context.Context, cssText, layer string) error {
@@ -92,6 +112,11 @@ func (b *artifactBuilder) warnUnsupportedCSSSource(ctx context.Context, cssText,
 	if err != nil {
 		return &DiagnosticError{Code: DiagnosticTemplate, Stage: "css-analysis", Layer: layer, Err: err}
 	}
+	b.emitCSSSupportDiagnostics(ctx, diagnostics, layer)
+	return nil
+}
+
+func (b *artifactBuilder) emitCSSSupportDiagnostics(ctx context.Context, diagnostics []CSSSupportDiagnostic, layer string) {
 	for _, diagnostic := range diagnostics {
 		warnStructured(
 			ctx, &b.input, b.warnf, "unsupported CSS property ignored",
@@ -104,7 +129,6 @@ func (b *artifactBuilder) warnUnsupportedCSSSource(ctx context.Context, cssText,
 			"%s layer=%s property=%s selector=%s", diagnostic.Code, layer, diagnostic.Property, diagnostic.Selector,
 		)
 	}
-	return nil
 }
 
 func (b *artifactBuilder) warnResolvedCSS(ctx context.Context, assets Assets) {
@@ -127,24 +151,24 @@ func (b *artifactBuilder) warnResolvedCSS(ctx context.Context, assets Assets) {
 	}
 }
 
-func (b *artifactBuilder) prepareLayout(ctx context.Context, assets Assets, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, *templateload.CSSBundle, error) {
-	cssBundle, defaultPage, firstPage, err := resolveEffectivePageSettingsFromCSS(&b.input, assets.CSS)
+func (b *artifactBuilder) prepareLayout(ctx context.Context, cssBundle *templateload.CSSBundle, fonts []pdfrender.FontRegistration) (*pdfrender.LayoutPDF, error) {
+	defaultPage, firstPage, err := resolveEffectivePageSettingsFromBundle(&b.input, cssBundle)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	locale := defaultString(b.input.DefaultLocale, DefaultLocale)
 	i18nInst, err := resolveI18nInputContext(ctx, locale, &b.input, b.limits)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to initialize i18n: %w", err)
+		return nil, fmt.Errorf("failed to initialize i18n: %w", err)
 	}
 	layout, err := newRenderLayout(ctx, &b.input, b.limits, defaultPage, firstPage, i18nInst, fonts, nil, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(cssBundle.MarginBoxes) > 0 {
 		layout.SetPageMarginBoxes(cssBundle.MarginBoxes)
 	}
-	return layout, cssBundle, nil
+	return layout, nil
 }
 
 func newRenderLayout(ctx context.Context, input *RenderInput, limits RenderLimits, defaultPage, firstPage templateload.PageSettings, i18nInst *i18n.I18n, fonts []pdfrender.FontRegistration, svgCache *pdfrender.SVGDocCache, imgCache *imageResourceCache) (*pdfrender.LayoutPDF, error) {

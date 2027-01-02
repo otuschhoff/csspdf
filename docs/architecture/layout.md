@@ -75,8 +75,9 @@ page fails instead of looping or overflowing.
   stylesheet < `!important` inline `style`, with CSS shorthands `padding`,
   `margin`, and `border` resetting earlier CSS-origin longhands while skipping
   `<svg>` subtrees, which apply SVG-native `style="..."` cascade rules).
-  Headings (`<h1>`–`<h3>`), lists (`<ul>`, `<ol>`, `<li>`), and `<div>` blocks
-  all honor `padding` and per-side `padding-*`. Explicit `0` offsets (`top: 0`,
+  HTML5 sectioning containers (`<main>`, `<section>`, `<article>`, `<aside>`,
+  `<nav>`, `<header>`, `<footer>`, `<div>`), headings (`<h1>`–`<h6>`), and lists
+  (`<ul>`, `<ol>`, `<li>`) all honor `padding` and per-side `padding-*`. Explicit `0` offsets (`top: 0`,
   `bottom: 0`, `left: 0`, `right: 0`) and `bottom: <length>` on
   `position: absolute` elements anchor accurately to the page edges rather than
   falling back to the flow cursor. Replaced `<img>` elements preserve intrinsic
@@ -117,8 +118,10 @@ page fails instead of looping or overflowing.
   accounts for inter-row and outer spacing identically during rendering,
   `MeasureTableHeight`, and pagination. Flow blocks, spans, borders, `@page`
   margin boxes, and table cells share the full CSS/SVG color parser (`#RGB`,
-  `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `rgb()`, `rgba()`, percentage channels, and
-  all standard CSS/SVG named colors), wrap text honoring `letter-spacing`,
+  `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, `rgb()`, `rgba()`, `hsl()`, `hsla()`,
+  percentage/angle channels, and all standard CSS/SVG named colors, plus SVG
+  1.1 §11.2 `url(#id) <fallback>` paint fallbacks), wrap text honoring
+  `letter-spacing`,
   share identical subtext font sizing across measurement and rendering, and fall
   back safely when `CellFormatter` is `nil` (with explicit `padding: 0` or
   per-side `padding-*: 0` on `<td>`/`<th>` overriding table-level fallback
@@ -132,7 +135,8 @@ page fails instead of looping or overflowing.
   `background-color`, and `solid`/`dashed`/`dotted` `border` (including
   border-only and child-bearing spans) without inheriting non-inherited box
   properties onto nested inline descendants. `<date-value>` accepts both
-  `YYYY-MM-DD` and RFC-3339 timestamps, ISO-4217 0/2/3-decimal minor units
+  `value="..."` and `v="..."` attributes with `YYYY-MM-DD` and RFC-3339
+  timestamps, ISO-4217 0/2/3-decimal minor units
   govern currency rounding, and BCP-47 locale lookups are case-insensitive with
   `-`/`_` normalization.
 
