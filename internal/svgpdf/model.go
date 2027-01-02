@@ -18,6 +18,9 @@ const (
 	svgTagUse              = "use"
 	defaultAspectAlign     = "xMidYMid"
 	aspectCenterFactor     = 0.5
+	textAnchorStart        = "start"
+	textAnchorMiddle       = "middle"
+	textAnchorEnd          = "end"
 
 	defaultMaxNodes         = 4096
 	defaultMaxDepth         = 64

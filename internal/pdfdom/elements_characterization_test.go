@@ -246,4 +246,20 @@ func TestPreparedParserAndComplexSpanAttributes(t *testing.T) {
 	if zeroBorder.Style == nil || zeroBorder.Style.BorderWidth != 0 || zeroBorder.Style.BorderStyle != "none" {
 		t.Fatalf("expected explicit 0-width span border to disable border, got %+v", zeroBorder.Style)
 	}
+
+	// HTML5 <caption> maps to table title unless an explicit title attribute is already present.
+	captioned, err := ParseHTMLTableElem(`<table><caption>  Quarterly Summary  </caption><tbody><tr><td>1</td></tr></tbody></table>`, "")
+	if err != nil {
+		t.Fatalf("ParseHTMLTableElem(caption) failed: %v", err)
+	}
+	if gotTitle, ok := captioned.Attribute("title"); !ok || gotTitle != "Quarterly Summary" {
+		t.Fatalf("caption title = (%q, %v), want ('Quarterly Summary', true)", gotTitle, ok)
+	}
+	explicitTitle, err := ParseHTMLTableElem(`<table title="Explicit"><caption>Ignored</caption><tbody><tr><td>1</td></tr></tbody></table>`, "")
+	if err != nil {
+		t.Fatalf("ParseHTMLTableElem(explicit title) failed: %v", err)
+	}
+	if gotTitle, _ := explicitTitle.Attribute("title"); gotTitle != "Explicit" {
+		t.Fatalf("explicit table title was overwritten by caption: got %q", gotTitle)
+	}
 }

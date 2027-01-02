@@ -4,13 +4,35 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-var payloadPathPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+func isValidPayloadPath(path string) bool {
+	if path == "" {
+		return false
+	}
+	for seg := range strings.SplitSeq(path, ".") {
+		if seg == "" || !isASCIIIdentStart(seg[0]) {
+			return false
+		}
+		for i := 1; i < len(seg); i++ {
+			if !isASCIIIdentCont(seg[i]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isASCIIIdentStart(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '_'
+}
+
+func isASCIIIdentCont(b byte) bool {
+	return isASCIIIdentStart(b) || (b >= '0' && b <= '9')
+}
 
 func isReservedPayloadRoot(root string) bool {
 	switch root {
@@ -62,11 +84,11 @@ func (s Section) Validate() error {
 		return err
 	}
 	for name, path := range s.Payload.I18nVars {
-		if !payloadPathPattern.MatchString(path) {
+		if !isValidPayloadPath(path) {
 			return fmt.Errorf("invalid i18n var path %q for key %q", path, name)
 		}
 	}
-	if s.Payload.LocalePath != "" && !payloadPathPattern.MatchString(s.Payload.LocalePath) {
+	if s.Payload.LocalePath != "" && !isValidPayloadPath(s.Payload.LocalePath) {
 		return fmt.Errorf("invalid localePath %q", s.Payload.LocalePath)
 	}
 	for _, expr := range s.Payload.Runtime {
@@ -79,7 +101,7 @@ func (s Section) Validate() error {
 
 func validatePayloadPathMap[T any](values map[string]T, kind string) error {
 	for path := range values {
-		if !payloadPathPattern.MatchString(path) {
+		if !isValidPayloadPath(path) {
 			return fmt.Errorf("invalid %s target path %q", kind, path)
 		}
 	}

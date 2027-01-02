@@ -134,7 +134,31 @@ func appendStyleNodeText(n *html.Node, buf *strings.Builder, maxBytes int64) err
 	return nil
 }
 
+type normalizedSVGDecl struct {
+	prop string
+	val  string
+}
+
+func compileSVGDeclarations(decls []*css.Declaration) []normalizedSVGDecl {
+	out := make([]normalizedSVGDecl, 0, len(decls))
+	for _, d := range decls {
+		if d == nil {
+			continue
+		}
+		prop := strings.ToLower(strings.TrimSpace(d.Property))
+		val := stripImportantCSSValue(d.Value)
+		if prop != "" && val != "" {
+			out = append(out, normalizedSVGDecl{prop: prop, val: val})
+		}
+	}
+	return out
+}
+
 func applyRuleToSVG(svgRoot *html.Node, nodeMap map[*html.Node]*Node, selectors []string, decls []*css.Declaration) {
+	compiled := compileSVGDeclarations(decls)
+	if len(compiled) == 0 {
+		return
+	}
 	for _, selectorText := range selectors {
 		sel, err := cascadia.ParseGroup(selectorText)
 		if err != nil {
@@ -145,23 +169,12 @@ func applyRuleToSVG(svgRoot *html.Node, nodeMap map[*html.Node]*Node, selectors 
 			if !ok {
 				continue
 			}
-			applyDeclsToNode(target, decls)
-		}
-	}
-}
-
-func applyDeclsToNode(target *Node, decls []*css.Declaration) {
-	if target.CSSMap == nil {
-		target.CSSMap = make(map[string]string, len(decls))
-	}
-	for _, d := range decls {
-		if d == nil {
-			continue
-		}
-		prop := strings.ToLower(strings.TrimSpace(d.Property))
-		val := strings.TrimSpace(d.Value)
-		if prop != "" && val != "" {
-			target.CSSMap[prop] = val
+			if target.CSSMap == nil {
+				target.CSSMap = make(map[string]string, len(compiled))
+			}
+			for _, d := range compiled {
+				target.CSSMap[d.prop] = d.val
+			}
 		}
 	}
 }

@@ -31,8 +31,11 @@ pages.
 
 Column traversal, row measurement, and rendering use the same logical colspan
 occupancy. A colspan that exceeds the remaining columns is invalid. Standard
-HTML5 `<thead>`, `<tbody>`, and `<tfoot>` table sections are preserved in
-source order (`<tfoot>` rows append as trailing body rows).
+HTML5 `<caption>`, `<thead>`, `<tbody>`, and `<tfoot>` table sections are
+preserved in source order (`<caption>` populates the first-fragment table title
+when no explicit `title` attribute is set, and `<tfoot>` rows append as trailing
+body rows). Multi-line cells preserve all secondary child lines (`SubText`) as
+well as nested inline children inside `<span>`/semantic tags.
 
 Normal-flow tables paginate between rows in `O(N)` work per distinct page width:
 table column layout and row heights are resolved once across the full table so

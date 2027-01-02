@@ -108,14 +108,27 @@ func convertHTMLNode(n *html.Node, doc *Document, nodeMap map[*html.Node]*Node, 
 	return node, nil
 }
 
+const svgTagTextRun = "#text"
+
 func appendConvertedChild(parent *Node, child *html.Node, textBuf *strings.Builder, doc *Document, nodeMap map[*html.Node]*Node, lim Limits, count *int, depth int) error {
 	switch child.Type {
 	case html.TextNode:
-		if parent.Tag == "text" || parent.Tag == "tspan" || parent.Tag == "textpath" {
+		switch parent.Tag {
+		case "text":
+			if len(parent.Children) > 0 {
+				parent.Children = append(parent.Children, &Node{Tag: svgTagTextRun, Text: child.Data})
+			} else {
+				textBuf.WriteString(child.Data)
+			}
+		case "tspan", "textpath":
 			textBuf.WriteString(child.Data)
 		}
 		return nil
 	case html.ElementNode:
+		if parent.Tag == "text" && textBuf.Len() > 0 {
+			parent.Children = append(parent.Children, &Node{Tag: svgTagTextRun, Text: textBuf.String()})
+			textBuf.Reset()
+		}
 		converted, err := convertHTMLNode(child, doc, nodeMap, lim, count, depth+1)
 		if err != nil {
 			return err
@@ -127,6 +140,15 @@ func appendConvertedChild(parent *Node, child *html.Node, textBuf *strings.Build
 	default:
 		return nil
 	}
+}
+
+func stripImportantCSSValue(raw string) string {
+	const importantSuffix = "!important"
+	val := strings.TrimSpace(raw)
+	if len(val) >= len(importantSuffix) && strings.EqualFold(val[len(val)-len(importantSuffix):], importantSuffix) {
+		val = strings.TrimSpace(val[:len(val)-len(importantSuffix)])
+	}
+	return val
 }
 
 func normaliseSVGAttrKey(ns, key string) string {
@@ -145,7 +167,7 @@ func parseInlineStyle(raw string) map[string]string {
 			continue
 		}
 		k := strings.ToLower(strings.TrimSpace(rawKey))
-		v := strings.TrimSpace(rawVal)
+		v := stripImportantCSSValue(rawVal)
 		if k != "" && v != "" {
 			out[k] = v
 		}

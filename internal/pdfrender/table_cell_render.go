@@ -13,6 +13,7 @@ const (
 	defaultBadgePaddingY     = 4.0
 	defaultSubTextLineHeight = 1.2
 	minSubTextFontSize       = 7.0
+	defaultSubTextColorHex   = "#666666"
 	defaultRowBorderGray     = 153
 	defaultRowBorderWidth    = 0.5
 )
@@ -139,7 +140,8 @@ func resolvedCellTextAlign(cell *CellDef) string {
 
 func (tr *TableRenderer) renderCellTextLines(text, align string, noWrap bool, x, width, left, right, contentWidth, baseline, lineHeight float64) float64 {
 	for _, line := range tr.wrapTextLines(text, contentWidth, noWrap) {
-		tr.pdf.Text(tr.alignedCellTextX(line, align, x, width, left, right, contentWidth), baseline, line)
+		lw := tr.pdf.GetStringWidth(line)
+		tr.pdf.Text(tr.alignedCellLineX(lw, align, x, width, left, right, contentWidth), baseline, line)
 		baseline += lineHeight
 	}
 	return baseline
@@ -164,20 +166,9 @@ func (tr *TableRenderer) drawCellTextLine(x, baselineY float64, line string, lin
 	drawTextDecoration(tr.pdf, x, baselineY, lineWidth, fontSize, firstNonEmpty(cell.FontColor, defaultTextColorHex), cell.TextDecoration)
 }
 
-func (tr *TableRenderer) alignedCellTextX(text, align string, x, width, left, right, contentWidth float64) float64 {
-	switch align {
-	case "R":
-		return x + width - right - tr.pdf.GetStringWidth(text)
-	case "C":
-		return x + left + (contentWidth-tr.pdf.GetStringWidth(text))/2
-	default:
-		return x + left
-	}
-}
-
 func (tr *TableRenderer) renderCellSubText(cell *CellDef, align string, x, width, left, right, contentWidth, baseline, mainSize float64) {
 	face, style, size := resolveSubTextFont(cell, mainSize)
-	color := firstNonEmpty(cell.SubFontColor, cell.FontColor, "#666")
+	color := firstNonEmpty(cell.SubFontColor, cell.FontColor, defaultSubTextColorHex)
 	tr.pdf.SetFont(face, style, size)
 	red, green, blue := tr.tableColor(color)
 	tr.pdf.SetTextColor(red, green, blue)

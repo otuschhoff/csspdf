@@ -7,56 +7,163 @@ import (
 	"github.com/otuschhoff/gofpdf"
 )
 
+type svgTextRun struct {
+	text  string
+	dx    float64
+	dy    float64
+	style renderStyle
+}
+
+type svgTextChunk struct {
+	x, y   float64
+	anchor string
+	runs   []svgTextRun
+}
+
 func (r *renderer) renderText(node *Node, style *renderStyle, refW, refH float64) error {
 	x, _ := parseUserCoord(node.Attrs["x"], refW)
 	y, _ := parseUserCoord(node.Attrs["y"], refH)
 	dx, _ := parseUserCoord(node.Attrs["dx"], refW)
 	dy, _ := parseUserCoord(node.Attrs["dy"], refH)
-	curX, curY := x+dx, y+dy
 
-	if text := strings.TrimSpace(node.Text); text != "" {
-		curX = r.drawTextRun(text, curX, curY, style)
+	if len(node.Children) == 0 {
+		if text := collapseSVGWhitespace(node.Text, true, true); text != "" {
+			r.drawAnchoredTextRun(text, x+dx, y+dy, style.textAnchor, style)
+		}
+		return nil
 	}
+
+	curChunk := svgTextChunk{x: x + dx, y: y + dy, anchor: style.textAnchor}
+	refDiag := math.Hypot(refW, refH) / math.Sqrt2
 	for _, child := range node.Children {
-		refDiag := math.Hypot(refW, refH) / math.Sqrt2
+		if child.Tag == svgTagTextRun {
+			curChunk.runs = append(curChunk.runs, svgTextRun{text: child.Text, style: *style})
+			continue
+		}
 		spanStyle := inheritStyle(style, child, refDiag)
 		if spanStyle.displayNone || spanStyle.hidden {
 			continue
 		}
 		if child.Tag == "textpath" {
+			curX, curY := r.flushSVGTextChunk(&curChunk)
+			curChunk = svgTextChunk{x: curX, y: curY, anchor: style.textAnchor}
 			if err := r.renderTextPath(child, &spanStyle, refW, refH); err != nil {
 				return err
 			}
 			continue
 		}
-		if child.Tag != "tspan" {
-			continue
-		}
-		if tx, ok := parseUserCoord(child.Attrs["x"], refW); ok {
-			curX = tx
-		}
-		if ty, ok := parseUserCoord(child.Attrs["y"], refH); ok {
-			curY = ty
-		}
-		sdx, _ := parseUserCoord(child.Attrs["dx"], refW)
-		sdy, _ := parseUserCoord(child.Attrs["dy"], refH)
-		curX += sdx
-		curY += sdy
-		if text := strings.TrimSpace(child.Text); text != "" {
-			curX = r.drawTextRun(text, curX, curY, &spanStyle)
+		if child.Tag == "tspan" {
+			r.appendTspanToChunk(&curChunk, child, &spanStyle, refW, refH)
 		}
 	}
+	r.flushSVGTextChunk(&curChunk)
 	return nil
 }
 
-func (r *renderer) drawTextRun(text string, x, y float64, style *renderStyle) float64 {
+func (r *renderer) appendTspanToChunk(curChunk *svgTextChunk, child *Node, spanStyle *renderStyle, refW, refH float64) {
+	tx, hasX := parseUserCoord(child.Attrs["x"], refW)
+	ty, hasY := parseUserCoord(child.Attrs["y"], refH)
+	if hasX || hasY {
+		endX, endY := r.flushSVGTextChunk(curChunk)
+		if !hasX {
+			tx = endX
+		}
+		if !hasY {
+			ty = endY
+		}
+		*curChunk = svgTextChunk{x: tx, y: ty, anchor: spanStyle.textAnchor}
+	}
+	sdx, _ := parseUserCoord(child.Attrs["dx"], refW)
+	sdy, _ := parseUserCoord(child.Attrs["dy"], refH)
+	curChunk.runs = append(curChunk.runs, svgTextRun{text: child.Text, dx: sdx, dy: sdy, style: *spanStyle})
+}
+
+func (r *renderer) flushSVGTextChunk(chunk *svgTextChunk) (float64, float64) {
+	if len(chunk.runs) == 0 {
+		return chunk.x, chunk.y
+	}
+	prevSpace := true
+	lastNonEmpty := -1
+	for i := range chunk.runs {
+		collapsed := collapseSVGWhitespace(chunk.runs[i].text, prevSpace, false)
+		chunk.runs[i].text = collapsed
+		if collapsed != "" {
+			prevSpace = strings.HasSuffix(collapsed, " ")
+			lastNonEmpty = i
+		}
+	}
+	if lastNonEmpty >= 0 {
+		t := chunk.runs[lastNonEmpty].text
+		if strings.HasSuffix(t, " ") {
+			chunk.runs[lastNonEmpty].text = t[:len(t)-1]
+		}
+	}
+
+	totalWidth := 0.0
+	widths := make([]float64, len(chunk.runs))
+	for i := range chunk.runs {
+		run := &chunk.runs[i]
+		totalWidth += run.dx
+		if run.text != "" {
+			r.selectFont(&run.style)
+			widths[i] = r.tpl.GetStringWidth(run.text)
+			totalWidth += widths[i]
+		}
+	}
+	curX, curY := chunk.x, chunk.y
+	switch chunk.anchor {
+	case textAnchorMiddle:
+		curX -= totalWidth / 2
+	case textAnchorEnd:
+		curX -= totalWidth
+	}
+	for i := range chunk.runs {
+		run := &chunk.runs[i]
+		curX += run.dx
+		curY += run.dy
+		if run.text != "" {
+			r.drawAnchoredTextRun(run.text, curX, curY, textAnchorStart, &run.style)
+			curX += widths[i]
+		}
+	}
+	chunk.runs = chunk.runs[:0]
+	return curX, curY
+}
+
+func collapseSVGWhitespace(s string, trimStart, trimEnd bool) string {
+	if s == "" {
+		return ""
+	}
+	var out strings.Builder
+	out.Grow(len(s))
+	prevSpace := trimStart
+	for i := range len(s) {
+		ch := s[i]
+		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+			if !prevSpace {
+				out.WriteByte(' ')
+				prevSpace = true
+			}
+			continue
+		}
+		out.WriteByte(ch)
+		prevSpace = false
+	}
+	res := out.String()
+	if trimEnd && len(res) > 0 && res[len(res)-1] == ' ' {
+		res = res[:len(res)-1]
+	}
+	return res
+}
+
+func (r *renderer) drawAnchoredTextRun(text string, x, y float64, anchor string, style *renderStyle) {
 	fillCol, ok := resolvePaintColor(style.fill, style.color)
 	if !ok {
-		return x
+		return
 	}
 	alpha := clampUnit(style.opacity * style.fillOpacity * fillCol.A)
 	if alpha <= 0 {
-		return x
+		return
 	}
 
 	r.tpl.TransformBegin()
@@ -67,16 +174,16 @@ func (r *renderer) drawTextRun(text string, x, y float64, style *renderStyle) fl
 	r.selectFont(style)
 	r.tpl.SetTextColor(int(fillCol.R), int(fillCol.G), int(fillCol.B))
 
-	width := r.tpl.GetStringWidth(text)
 	drawX := x
-	switch style.textAnchor {
-	case "middle":
-		drawX = x - width/2
-	case "end":
-		drawX = x - width
+	if anchor == textAnchorMiddle || anchor == textAnchorEnd {
+		width := r.tpl.GetStringWidth(text)
+		if anchor == textAnchorMiddle {
+			drawX = x - width/2
+		} else {
+			drawX = x - width
+		}
 	}
 	r.tpl.Text(drawX, y, text)
-	return drawX + width
 }
 
 func (r *renderer) selectFont(style *renderStyle) {

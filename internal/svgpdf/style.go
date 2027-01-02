@@ -41,7 +41,7 @@ func defaultRenderStyle() renderStyle {
 		opacity:       1.0,
 		color:         Color{R: 0, G: 0, B: 0, A: 1},
 		fontSize:      defaultFontSizePt,
-		textAnchor:    "start",
+		textAnchor:    textAnchorStart,
 	}
 }
 
@@ -200,7 +200,7 @@ func applyTextStyle(s *renderStyle, node *Node, refSize float64) {
 	if raw := node.prop("font-style"); raw != "" {
 		s.fontStyle = strings.ToLower(raw)
 	}
-	if raw := strings.ToLower(node.prop("text-anchor")); raw == "start" || raw == "middle" || raw == "end" {
+	if raw := strings.ToLower(node.prop("text-anchor")); raw == textAnchorStart || raw == textAnchorMiddle || raw == textAnchorEnd {
 		s.textAnchor = raw
 	}
 }

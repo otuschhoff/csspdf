@@ -347,3 +347,52 @@ func TestSVGZeroDashArrayNegativeRectRadiusClipUseMaskContentUnitsAndImageZeroDi
 		t.Fatalf("expected deduplicated RGBA data-URI <image> (with width=0 skipped) to embed 2 /Subtype /Image objects (RGB + SMask), got %d", count)
 	}
 }
+
+func TestSVGTextTspanInterleavingChunkAnchorAndImportantStyles(t *testing.T) {
+	t.Parallel()
+
+	svgMarkup := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120">
+  <style>.imp-fill { fill: #2563eb !important; }</style>
+  <rect class="imp-fill" x="5" y="5" width="20" height="10" style="stroke: #dc2626 !important; stroke-width: 1"/>
+  <text x="10" y="35">Hello <tspan font-weight="bold">World</tspan>!</text>
+  <text x="100" y="65" text-anchor="middle">
+    Logo <tspan font-style="italic">  SVG  </tspan>
+  </text>
+  <text x="10" y="90">LineA<tspan x="10" y="108">LineB</tspan></text>
+</svg>`
+
+	doc, err := ParseString(svgMarkup, DefaultLimits())
+	if err != nil {
+		t.Fatalf("ParseString failed: %v", err)
+	}
+	pdf := newTestPDF()
+	if rErr := RenderToBox(t.Context(), pdf, doc, 0, 0, 200, 120, Options{}); rErr != nil {
+		t.Fatalf("RenderToBox failed: %v", rErr)
+	}
+	var out bytes.Buffer
+	if oErr := pdf.Output(&out); oErr != nil {
+		t.Fatalf("pdf.Output failed: %v", oErr)
+	}
+	pdfBytes := out.Bytes()
+	if vErr := pdfcpuapi.Validate(t.Context(), bytes.NewReader(pdfBytes), statelessPDFCPUConfig(t), nil); vErr != nil {
+		t.Fatalf("pdfcpu validation failed: %v", vErr)
+	}
+	stream := string(pdfBytes)
+
+	// Verify interleaved <text>/<tspan> source order: "(Hello )" -> "(World)" -> "(!)".
+	idxHello := strings.Index(stream, "(Hello )")
+	idxWorld := strings.Index(stream, "(World)")
+	idxBang := strings.Index(stream, "(!)")
+	if idxHello < 0 || idxWorld <= idxHello || idxBang <= idxWorld {
+		t.Fatalf("expected source-order runs '(Hello )' < '(World)' < '(!)', indices=(%d, %d, %d)\n%s", idxHello, idxWorld, idxBang, stream)
+	}
+
+	// Verify SVG 1.1 §10.15 cross-run whitespace collapse ("(Logo )" + "(SVG)" with no trailing space)
+	// and !important style parsing (#2563eb -> 0.145 0.388 0.922 rg).
+	if !strings.Contains(stream, "(Logo )") || !strings.Contains(stream, "(SVG)") || !strings.Contains(stream, "(LineA)") || !strings.Contains(stream, "(LineB)") {
+		t.Fatalf("missing expected SVG text chunks in stream:\n%s", stream)
+	}
+	if !strings.Contains(stream, "0.145 0.388 0.922 rg") {
+		t.Fatalf("expected !important fill #2563eb in stream:\n%s", stream)
+	}
+}

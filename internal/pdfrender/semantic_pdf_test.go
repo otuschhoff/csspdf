@@ -339,3 +339,40 @@ func TestCSSColorFunctionsNamedColorsAndASCIIBitsetGlyphRegistry(t *testing.T) {
 		}
 	}
 }
+
+func TestTableCaptionFirstPageOnlyMultiSubTextLinesAndNestedInlineCells(t *testing.T) {
+	t.Parallel()
+
+	var rows strings.Builder
+	rows.WriteString(`<tr><td><div>MainLine</div><div>SubLineOne</div><div>SubLineTwo</div></td><td><span class="pill"><strong>NESTED_BADGE</strong></span></td></tr>`)
+	for i := range 35 {
+		fmt.Fprintf(&rows, `<tr><td>Row-%02d</td><td>Val-%02d</td></tr>`, i, i)
+	}
+	sheet, err := templateload.PrepareStylesheet(`table { width: 100%; } .pill { background-color: #059669; color: #ffffff; padding: 2pt 4pt; }`)
+	if err != nil {
+		t.Fatalf("PrepareStylesheet failed: %v", err)
+	}
+	htmlFrag := `<table><caption>LEDGER_CAPTION</caption><thead><tr><th>ColA</th><th>ColB</th></tr></thead><tbody>` + rows.String() + `</tbody></table>`
+	elems, err := pdfdom.ParseHTMLDocFlowPrepared(htmlFrag, sheet)
+	if err != nil {
+		t.Fatalf("ParseHTMLDocFlowPrepared failed: %v", err)
+	}
+
+	layout := newFlowTestLayout(t)
+	if rErr := RenderDocTemplateFlow(t.Context(), layout, elems); rErr != nil {
+		t.Fatalf("RenderDocTemplateFlow failed: %v", rErr)
+	}
+	var out bytes.Buffer
+	if oErr := layout.PDF.Output(&out); oErr != nil {
+		t.Fatalf("PDF.Output failed: %v", oErr)
+	}
+	pages := validateAndExtractPDF(t, out.Bytes(), 3)
+	for _, wantP1 := range []string{"(LEDGER_CAPTION)", "(MainLine)", "(SubLineOne)", "(SubLineTwo)", "(NESTED_BADGE)"} {
+		if !strings.Contains(pages[0], wantP1) {
+			t.Fatalf("page 1 stream missing %q:\n%s", wantP1, pages[0])
+		}
+	}
+	if strings.Contains(pages[1], "(LEDGER_CAPTION)") || strings.Contains(pages[2], "(LEDGER_CAPTION)") {
+		t.Fatalf("table caption must appear only on page 1, but also appeared on continuation pages")
+	}
+}

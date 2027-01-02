@@ -17,10 +17,19 @@ func htmlBuildTable(node *html.Node, options ParseOptions) (*ElemTable, error) {
 		var element PDFElementNode
 		var err error
 		switch child.Data {
+		case "caption":
+			if _, hasTitle := table.Attribute("title"); !hasTitle {
+				if caption := tmpl.CollectText(child); caption != "" {
+					table.SetAttribute("title", caption)
+				}
+			}
+			continue
 		case "colgroup":
 			element, err = htmlBuildColgroup(child)
 		case "thead", "tbody", "tfoot":
 			element, err = htmlBuildTableSection(child, options)
+		case "tr":
+			element, err = htmlBuildTr(child, options)
 		default:
 			continue
 		}

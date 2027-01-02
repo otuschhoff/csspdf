@@ -35,6 +35,7 @@ func (l *LayoutPDF) TableDefFromElement(table *pdfdom.ElemTable, availableWidth 
 }
 
 func applyTableStyle(tableDef *TableDef, table *pdfdom.ElemTable) {
+	tableDef.Title = firstTrimmedAttribute(table, "title")
 	tableDef.TableLayout = strings.ToLower(firstTrimmedAttribute(table, "tableLayout", "table-layout"))
 	tableDef.BorderCollapse = strings.ToLower(firstTrimmedAttribute(table, "borderCollapse", "border-collapse"))
 	tableDef.BorderSpacing = htmlLengthToFloat(table, "borderSpacing", "border-spacing")
@@ -395,8 +396,18 @@ func (l *LayoutPDF) applyCellText(cell *CellDef, elem pdfdom.PDFElementNode, exp
 	}
 	cell.Text = l.ResolvePDFTextNode(textChildren[0])
 	applyMainCellTextStyle(cell, textChildren[0].Style, explicitAlign)
-	if len(textChildren) > 1 {
+	if len(textChildren) == 2 {
 		cell.SubText = l.ResolvePDFTextNode(textChildren[1])
+		applySubCellTextStyle(cell, textChildren[1].Style)
+	} else if len(textChildren) > 2 {
+		var subBuf strings.Builder
+		for idx := 1; idx < len(textChildren); idx++ {
+			if idx > 1 {
+				subBuf.WriteByte('\n')
+			}
+			subBuf.WriteString(l.ResolvePDFTextNode(textChildren[idx]))
+		}
+		cell.SubText = subBuf.String()
 		applySubCellTextStyle(cell, textChildren[1].Style)
 	}
 }

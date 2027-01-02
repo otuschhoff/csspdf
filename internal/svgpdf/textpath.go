@@ -74,9 +74,9 @@ func resolveTextPathOffset(rawOffset string, totalLen, textWidth float64, textAn
 		}
 	}
 	switch textAnchor {
-	case "middle":
+	case textAnchorMiddle:
 		offset -= textWidth / 2
-	case "end":
+	case textAnchorEnd:
 		offset -= textWidth
 	}
 	return offset

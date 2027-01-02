@@ -80,6 +80,11 @@ type TrustedFileResolver struct{}
 
 // ReadFile reads a regular host file up to maxBytes.
 func (TrustedFileResolver) ReadFile(ctx context.Context, name string, maxBytes int64) ([]byte, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("read resource %q: %w", name, err)
+		}
+	}
 	//nolint:gosec // TrustedFileResolver intentionally opens caller-supplied host paths
 	file, err := os.Open(name)
 	if err != nil {

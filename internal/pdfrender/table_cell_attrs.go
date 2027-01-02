@@ -151,6 +151,26 @@ func (l *LayoutPDF) ResolvePDFTextNode(node *pdfdom.PDFTextNode) string {
 	if node == nil {
 		return ""
 	}
+	base := l.resolveLeafPDFText(node)
+	if len(node.Children) == 0 {
+		return base
+	}
+	var buf strings.Builder
+	buf.WriteString(base)
+	for idx, child := range node.Children {
+		childText, ok := child.(*pdfdom.PDFTextNode)
+		if !ok {
+			continue
+		}
+		if idx < len(node.ChildLineBreaks) && node.ChildLineBreaks[idx] && buf.Len() > 0 {
+			buf.WriteByte('\n')
+		}
+		buf.WriteString(l.ResolvePDFTextNode(childText))
+	}
+	return buf.String()
+}
+
+func (l *LayoutPDF) resolveLeafPDFText(node *pdfdom.PDFTextNode) string {
 	if node.I18nKey == "" {
 		return node.Text
 	}

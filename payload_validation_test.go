@@ -82,3 +82,18 @@ func TestFlowValidate_RejectsNonFiniteRuntimeOffsets(t *testing.T) {
 		}
 	}
 }
+
+func TestIsValidPayloadPathEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	for _, valid := range []string{"a", "_root", "A1_b2", "meta.author_1._id"} {
+		if !isValidPayloadPath(valid) {
+			t.Fatalf("expected %q to be a valid payload path", valid)
+		}
+	}
+	for _, invalid := range []string{"", ".", ".a", "a.", "a..b", "1start", "a.2seg", "a-b", "a b", "ä"} {
+		if isValidPayloadPath(invalid) {
+			t.Fatalf("expected %q to be rejected as an invalid payload path", invalid)
+		}
+	}
+}

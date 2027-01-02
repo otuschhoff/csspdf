@@ -118,6 +118,9 @@ func TestFileResolversHandleNilContextAndMaxInt64Limit(t *testing.T) {
 	if _, err := confined.ReadFile(canceledCtx, "ok.txt", 100); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled from ConfinedFileResolver.ReadFile, got %v", err)
 	}
+	if _, err := trusted.ReadFile(canceledCtx, filepath.Join(root, "missing.txt"), 100); !errors.Is(err, context.Canceled) || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected TrustedFileResolver.ReadFile to honor canceled ctx before os.Open, got %v", err)
+	}
 	var nilLimit *LimitError
 	if nilLimit.Error() != "" || nilLimit.Is(ErrLimitExceeded) {
 		t.Fatal("nil *LimitError returned non-empty error or matched ErrLimitExceeded")
